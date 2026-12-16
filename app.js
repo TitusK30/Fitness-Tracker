@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_PROJECT_URL, SUPABASE_ANON_PUBLIC_KEY } from "./config.js";
+import { SUPABASE_PROJECT_URL, SUPABASE_ANON_PUBLIC_KEY, USERNAME_LOGIN_DOMAIN } from "./config.js";
 
 const supabase = createClient(SUPABASE_PROJECT_URL, SUPABASE_ANON_PUBLIC_KEY);
 
@@ -16,28 +16,40 @@ const element = (id) => document.getElementById(id);
 
 
 // ============================================================
-// Sign in with an emailed 6-digit code
+// Sign in with a username and passcode (no email for people to deal with)
 // ============================================================
-// A code (not a magic link) is used because tapping a link in Mail opens Safari,
-// not the Home Screen app, so the app would never see the sign-in.
+// Supabase's password sign-in wants an email-shaped login. We build a stand-in from the
+// username (see USERNAME_LOGIN_DOMAIN in config.js). Nothing is ever emailed to it.
 
-element("email-form").addEventListener("submit", async (event) => {
+const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
+
+function buildLoginFromUsername() {
+  const username = element("username-input").value.trim().toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) {
+    showSignInMessage("Usernames are 3-20 letters, numbers or _ (no spaces).");
+    return null;
+  }
+  return `${username}@${USERNAME_LOGIN_DOMAIN}`;
+}
+
+element("sign-in-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const emailAddress = element("email-input").value.trim();
-  const { error } = await supabase.auth.signInWithOtp({ email: emailAddress });
-  if (error) return showSignInMessage(error.message);
-  element("code-form").hidden = false;
-  showSignInMessage("Check your email for a 6-digit code.");
+  const login = buildLoginFromUsername();
+  if (!login) return;
+  const { error } = await supabase.auth.signInWithPassword({ email: login, password: element("passcode-input").value });
+  if (error) showSignInMessage(error.message === "Invalid login credentials"
+    ? "Wrong username or passcode."
+    : error.message);
 });
 
-element("code-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const { error } = await supabase.auth.verifyOtp({
-    email: element("email-input").value.trim(),
-    token: element("code-input").value.trim(),
-    type: "email",
-  });
-  if (error) return showSignInMessage(error.message);
+element("create-account-button").addEventListener("click", async () => {
+  if (!element("sign-in-form").reportValidity()) return;
+  const login = buildLoginFromUsername();
+  if (!login) return;
+  const { error } = await supabase.auth.signUp({ email: login, password: element("passcode-input").value });
+  if (error) showSignInMessage(error.message.includes("already registered")
+    ? "That username is taken. Try another."
+    : error.message);
 });
 
 element("sign-out-button").addEventListener("click", () => supabase.auth.signOut());

@@ -13,18 +13,18 @@
 </head>
 <body>
 
-  <!-- Sign in: email a 6-digit code, type it here (works inside the Home Screen app) -->
+  <!-- Sign in: a username and passcode. No email. -->
   <section id="sign-in-screen" hidden>
     <h1>Fitness Tracker</h1>
-    <form id="email-form">
-      <label>Email <input id="email-input" type="email" required autocomplete="email"></label>
-      <button type="submit">Email me a code</button>
+    <form id="sign-in-form">
+      <label>Username <input id="username-input" required minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+      <label>Passcode <input id="passcode-input" type="password" required minlength="6" autocomplete="current-password"></label>
+      <div class="row">
+        <button type="submit">Sign in</button>
+        <button type="button" id="create-account-button" class="secondary">Create account</button>
+      </div>
     </form>
-    <form id="code-form" hidden>
-      <label>6-digit code <input id="code-input" inputmode="numeric" autocomplete="one-time-code" required></label>
-      <button type="submit">Sign in</button>
-    </form>
-    <p id="sign-in-message" class="muted"></p>
+    <p id="sign-in-message" class="muted">New here? Pick a username (3-20 letters, numbers or _) and a passcode of 6 or more characters, then tap Create account.</p>
   </section>
 
   <!-- Main app -->
