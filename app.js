@@ -24,31 +24,18 @@ const element = (id) => document.getElementById(id);
 
 
 // ============================================================
-// Sign in with an emailed 6-digit code
+// No sign-in: each phone quietly gets its own private account
 // ============================================================
-// A code (not a magic link) is used because tapping a link in Mail opens Safari,
-// not the Home Screen app, so the app would never see the sign-in.
+// Supabase "anonymous sign-in" makes an account with no email, username or passcode.
+// It is remembered on this phone. Delete the app or clear its data and that account
+// (and its workouts) is gone, which is the intended trade-off.
 
-element("email-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const emailAddress = element("email-input").value.trim();
-  const { error } = await supabase.auth.signInWithOtp({ email: emailAddress });
-  if (error) return showSignInMessage(error.message);
-  element("code-form").hidden = false;
-  showSignInMessage("Check your email for a 6-digit code.");
-});
-
-element("code-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const { error } = await supabase.auth.verifyOtp({
-    email: element("email-input").value.trim(),
-    token: element("code-input").value.trim(),
-    type: "email",
-  });
-  if (error) return showSignInMessage(error.message);
-});
-
-element("sign-out-button").addEventListener("click", () => supabase.auth.signOut());
+async function createPhoneAccountIfNeeded() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) return;
+  const { error } = await supabase.auth.signInAnonymously();
+  if (error) showSignInMessage(`Could not set up: ${error.message}`);
+}
 
 function showSignInMessage(messageText) {
   element("sign-in-message").textContent = messageText;
@@ -62,6 +49,8 @@ supabase.auth.onAuthStateChange((authEventName, session) => {
   const isFreshSignIn = authEventName === "INITIAL_SESSION" || authEventName === "SIGNED_IN";
   if (isSignedIn && isFreshSignIn) loadAppData();
 });
+
+createPhoneAccountIfNeeded();
 
 async function loadAppData() {
   await Promise.all([loadActivityTypes(), loadExercises()]);

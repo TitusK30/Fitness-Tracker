@@ -13,25 +13,16 @@
 </head>
 <body>
 
-  <!-- Sign in: email a 6-digit code, type it here (works inside the Home Screen app) -->
-  <section id="sign-in-screen" hidden>
+  <!-- Shown only while the phone's private account is being set up (or if setup fails) -->
+  <section id="sign-in-screen">
     <h1>Fitness Tracker</h1>
-    <form id="email-form">
-      <label>Email <input id="email-input" type="email" required autocomplete="email"></label>
-      <button type="submit">Email me a code</button>
-    </form>
-    <form id="code-form" hidden>
-      <label>6-digit code <input id="code-input" inputmode="numeric" autocomplete="one-time-code" required></label>
-      <button type="submit">Sign in</button>
-    </form>
-    <p id="sign-in-message" class="muted"></p>
+    <p id="sign-in-message" class="muted">Setting up...</p>
   </section>
 
   <!-- Main app -->
   <section id="app-screen" hidden>
     <header>
       <h1>Fitness Tracker</h1>
-      <button id="sign-out-button" class="link-button">Sign out</button>
     </header>
 
     <!-- Today's planned workout, from the active weekly plan -->
