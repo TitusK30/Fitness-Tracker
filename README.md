@@ -22,8 +22,8 @@ Plain HTML, CSS and JavaScript (no build step), with Supabase as the backend.
 ## One-time setup
 1. **Create a Supabase project** at supabase.com (free tier).
 2. **Create the tables:** Supabase > SQL Editor > New query > paste `supabase/schema.sql` > Run.
-3. **Turn on sign-in codes:** Supabase > Authentication > Emails > "Magic Link" template. Add `{{ .Token }}` to the email body so it includes the 6-digit code.
-   (A code is used instead of a link, because a link opens Safari instead of the Home Screen app.)
+3. **Turn on anonymous sign-ins:** Supabase > Authentication > Sign In / Providers > **Anonymous Sign-Ins** ON > Save.
+   (There is no sign-in screen. Each phone quietly gets its own private account, kept on that phone. Delete the app or clear its data and that account and its workouts are gone.)
 4. **Connect the app:** copy Project URL and the `anon` `public` key from Supabase > Project Settings > API into `config.js`.
    Never use the `service_role` key here.
 5. **Host it:** GitHub repo > Settings > Pages > Deploy from branch `main`, folder `/ (root)`.
