@@ -13,25 +13,16 @@
 </head>
 <body>
 
-  <!-- Sign in: a username and passcode. No email. -->
-  <section id="sign-in-screen" hidden>
+  <!-- Shown only while the phone's private account is being set up (or if setup fails) -->
+  <section id="sign-in-screen">
     <h1>Fitness Tracker</h1>
-    <form id="sign-in-form">
-      <label>Username <input id="username-input" required minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-      <label>Passcode <input id="passcode-input" type="password" required minlength="6" autocomplete="current-password"></label>
-      <div class="row">
-        <button type="submit">Sign in</button>
-        <button type="button" id="create-account-button" class="secondary">Create account</button>
-      </div>
-    </form>
-    <p id="sign-in-message" class="muted">New here? Pick a username (3-20 letters, numbers or _) and a passcode of 6 or more characters, then tap Create account.</p>
+    <p id="sign-in-message" class="muted">Setting up...</p>
   </section>
 
   <!-- Main app -->
   <section id="app-screen" hidden>
     <header>
       <h1>Fitness Tracker</h1>
-      <button id="sign-out-button" class="link-button">Sign out</button>
     </header>
 
     <button id="open-log-form-button" class="big-button">+ Log workout</button>

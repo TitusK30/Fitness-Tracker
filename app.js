@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_PROJECT_URL, SUPABASE_ANON_PUBLIC_KEY, USERNAME_LOGIN_DOMAIN } from "./config.js";
+import { SUPABASE_PROJECT_URL, SUPABASE_ANON_PUBLIC_KEY } from "./config.js";
 
 const supabase = createClient(SUPABASE_PROJECT_URL, SUPABASE_ANON_PUBLIC_KEY);
 
@@ -16,43 +16,18 @@ const element = (id) => document.getElementById(id);
 
 
 // ============================================================
-// Sign in with a username and passcode (no email for people to deal with)
+// No sign-in: each phone quietly gets its own private account
 // ============================================================
-// Supabase's password sign-in wants an email-shaped login. We build a stand-in from the
-// username (see USERNAME_LOGIN_DOMAIN in config.js). Nothing is ever emailed to it.
+// Supabase "anonymous sign-in" makes an account with no email, username or passcode.
+// It is remembered on this phone. Delete the app or clear its data and that account
+// (and its workouts) is gone, which is the intended trade-off.
 
-const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
-
-function buildLoginFromUsername() {
-  const username = element("username-input").value.trim().toLowerCase();
-  if (!USERNAME_PATTERN.test(username)) {
-    showSignInMessage("Usernames are 3-20 letters, numbers or _ (no spaces).");
-    return null;
-  }
-  return `${username}@${USERNAME_LOGIN_DOMAIN}`;
+async function createPhoneAccountIfNeeded() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) return;
+  const { error } = await supabase.auth.signInAnonymously();
+  if (error) showSignInMessage(`Could not set up: ${error.message}`);
 }
-
-element("sign-in-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const login = buildLoginFromUsername();
-  if (!login) return;
-  const { error } = await supabase.auth.signInWithPassword({ email: login, password: element("passcode-input").value });
-  if (error) showSignInMessage(error.message === "Invalid login credentials"
-    ? "Wrong username or passcode."
-    : error.message);
-});
-
-element("create-account-button").addEventListener("click", async () => {
-  if (!element("sign-in-form").reportValidity()) return;
-  const login = buildLoginFromUsername();
-  if (!login) return;
-  const { error } = await supabase.auth.signUp({ email: login, password: element("passcode-input").value });
-  if (error) showSignInMessage(error.message.includes("already registered")
-    ? "That username is taken. Try another."
-    : error.message);
-});
-
-element("sign-out-button").addEventListener("click", () => supabase.auth.signOut());
 
 function showSignInMessage(messageText) {
   element("sign-in-message").textContent = messageText;
@@ -66,6 +41,8 @@ supabase.auth.onAuthStateChange((authEventName, session) => {
   const isFreshSignIn = authEventName === "INITIAL_SESSION" || authEventName === "SIGNED_IN";
   if (isSignedIn && isFreshSignIn) loadAppData();
 });
+
+createPhoneAccountIfNeeded();
 
 async function loadAppData() {
   await Promise.all([loadActivityTypes(), loadExercises()]);

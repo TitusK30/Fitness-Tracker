@@ -22,8 +22,8 @@ Plain HTML, CSS and JavaScript (no build step), with Supabase as the backend.
 ## One-time setup
 1. **Create a Supabase project** at supabase.com (free tier).
 2. **Create the tables:** Supabase > SQL Editor > New query > paste `supabase/schema.sql` > Run.
-3. **Turn off email confirmation:** Supabase > Authentication > Sign In / Providers > Email > switch **Confirm email** OFF > Save.
-   (Sign-in is a username and passcode. No real email is ever used or sent.)
+3. **Turn on anonymous sign-ins:** Supabase > Authentication > Sign In / Providers > **Anonymous Sign-Ins** ON > Save.
+   (There is no sign-in screen. Each phone quietly gets its own private account, kept on that phone. Delete the app or clear its data and that account and its workouts are gone.)
 4. **Connect the app:** copy Project URL and the `anon` `public` key from Supabase > Project Settings > API into `config.js`.
    Never use the `service_role` key here.
 5. **Host it:** GitHub repo > Settings > Pages > Deploy from branch `main`, folder `/ (root)`.
