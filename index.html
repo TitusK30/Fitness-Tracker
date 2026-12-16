@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Fitness">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <title>Fitness Tracker</title>
+</head>
+<body>
+
+  <!-- Sign in: email a 6-digit code, type it here (works inside the Home Screen app) -->
+  <section id="sign-in-screen" hidden>
+    <h1>Fitness Tracker</h1>
+    <form id="email-form">
+      <label>Email <input id="email-input" type="email" required autocomplete="email"></label>
+      <button type="submit">Email me a code</button>
+    </form>
+    <form id="code-form" hidden>
+      <label>6-digit code <input id="code-input" inputmode="numeric" autocomplete="one-time-code" required></label>
+      <button type="submit">Sign in</button>
+    </form>
+    <p id="sign-in-message" class="muted"></p>
+  </section>
+
+  <!-- Main app -->
+  <section id="app-screen" hidden>
+    <header>
+      <h1>Fitness Tracker</h1>
+      <button id="sign-out-button" class="link-button">Sign out</button>
+    </header>
+
+    <button id="open-log-form-button" class="big-button">+ Log workout</button>
+
+    <!-- Log a workout: pick a type and the fields change -->
+    <form id="log-workout-form" class="card" hidden>
+      <h2>Log workout</h2>
+
+      <label>Type
+        <select id="activity-type-select" required></select>
+      </label>
+      <button type="button" id="add-custom-type-button" class="link-button">+ Add a custom type</button>
+
+      <!-- Type-specific fields are drawn here by app.js -->
+      <div id="type-specific-fields"></div>
+
+      <label>Duration (minutes, optional) <input id="duration-input" type="number" min="0" step="1" inputmode="numeric"></label>
+
+      <label>When
+        <select id="when-select">
+          <option value="now">Just now</option>
+          <option value="earlier">Earlier (last 24 hours)</option>
+        </select>
+      </label>
+      <label id="performed-at-label" hidden>Date and time <input id="performed-at-input" type="datetime-local"></label>
+
+      <label>How it felt (optional)
+        <select id="how-it-felt-select">
+          <option value="">Skip</option>
+          <option value="1">1 · Rough</option>
+          <option value="2">2</option>
+          <option value="3">3 · Okay</option>
+          <option value="4">4</option>
+          <option value="5">5 · Great</option>
+        </select>
+      </label>
+
+      <label>Note (optional) <input id="note-input" maxlength="200" placeholder="One line"></label>
+
+      <div class="row">
+        <button type="submit">Save workout</button>
+        <button type="button" id="cancel-log-button" class="secondary">Cancel</button>
+      </div>
+      <p id="log-message" class="muted"></p>
+    </form>
+
+    <h2>History</h2>
+    <div id="history-list"></div>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
