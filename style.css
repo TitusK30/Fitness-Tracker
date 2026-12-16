@@ -61,7 +61,11 @@ button.secondary { background: #30363d; color: var(--text); }
 .lift-line { display: grid; grid-template-columns: 2fr 1fr 1fr 1.2fr auto; gap: 6px; align-items: end; margin-top: 8px; }
 .lift-line input, .lift-line select { padding: 8px 6px; }
 .lift-line .remove-line-button { background: none; color: var(--danger); padding: 8px 4px; }
+.lift-line .exercise-note-input { grid-column: 1 / -1; }
 
 .history-item { background: var(--card); border-radius: 10px; padding: 12px; margin-bottom: 8px; }
 .history-item-top { display: flex; justify-content: space-between; gap: 8px; }
 .history-item .delete-workout-button { background: none; color: var(--muted); padding: 0; font-weight: 400; font-size: 14px; }
+
+.saved-workout-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--card); border-radius: 10px; padding: 12px; margin-bottom: 8px; }
+.saved-workout-item .link-button { padding: 0 0 0 12px; }

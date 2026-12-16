@@ -34,11 +34,17 @@
       <button id="sign-out-button" class="link-button">Sign out</button>
     </header>
 
+    <!-- Today's planned workout, from the active weekly plan -->
+    <div id="today-card" class="card" hidden></div>
+
     <button id="open-log-form-button" class="big-button">+ Log workout</button>
 
     <!-- Log a workout: pick a type and the fields change -->
     <form id="log-workout-form" class="card" hidden>
-      <h2>Log workout</h2>
+      <h2 id="log-form-title">Log workout</h2>
+
+      <!-- Only shown when building a saved workout -->
+      <label id="saved-workout-name-label" hidden>Workout name <input id="saved-workout-name-input" placeholder="Push Day"></label>
 
       <label>Type
         <select id="activity-type-select" required></select>
@@ -48,8 +54,10 @@
       <!-- Type-specific fields are drawn here by app.js -->
       <div id="type-specific-fields"></div>
 
-      <label>Duration (minutes, optional) <input id="duration-input" type="number" min="0" step="1" inputmode="numeric"></label>
+      <label id="duration-label">Duration (minutes, optional) <input id="duration-input" type="number" min="0" step="1" inputmode="numeric"></label>
 
+      <!-- Only shown when logging (not when building a saved workout) -->
+      <div id="log-only-fields">
       <label>When
         <select id="when-select">
           <option value="now">Just now</option>
@@ -70,12 +78,37 @@
       </label>
 
       <label>Note (optional) <input id="note-input" maxlength="200" placeholder="One line"></label>
+      </div>
 
       <div class="row">
-        <button type="submit">Save workout</button>
+        <button type="submit" id="log-form-submit-button">Save workout</button>
         <button type="button" id="cancel-log-button" class="secondary">Cancel</button>
       </div>
       <p id="log-message" class="muted"></p>
+    </form>
+
+    <!-- Saved workouts: named groups of exercises with targets -->
+    <h2>My workouts</h2>
+    <div id="saved-workouts-list"></div>
+    <button id="new-saved-workout-button" class="link-button">+ New workout</button>
+
+    <!-- Weekly plan: saved workouts arranged Mon-Sun -->
+    <h2>My week</h2>
+    <form id="plan-form" class="card">
+      <label>Plan name <input id="plan-name-input" required value="My plan"></label>
+      <div id="plan-day-selects"></div>
+      <label>Length
+        <select id="plan-length-select">
+          <option value="repeat">Repeat every week</option>
+          <option value="weeks">Run for a set number of weeks</option>
+        </select>
+      </label>
+      <label id="plan-weeks-label" hidden>Number of weeks <input id="plan-weeks-input" type="number" min="1" step="1" inputmode="numeric"></label>
+      <div class="row">
+        <button type="submit">Save plan</button>
+        <button type="button" id="delete-plan-button" class="secondary" hidden>Delete plan</button>
+      </div>
+      <p id="plan-message" class="muted"></p>
     </form>
 
     <h2>History</h2>
