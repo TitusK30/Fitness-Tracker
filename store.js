@@ -1,0 +1,67 @@
+// Everything lives on this phone, in localStorage (like the Bible app).
+// Delete the app or clear its data and it is gone. That is by design.
+
+const STORAGE_KEY = "fitness-tracker-data";
+
+// Activity types are a list, not hardcoded in the screens. "fields" says which extra inputs
+// the log form shows: exercise_sets, distance_miles, laps, stroke, activity_name.
+export const BUILT_IN_ACTIVITY_TYPES = [
+  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  color: "#ff7a1a" },
+  { id: "run",        name: "Run",        fields: ["distance_miles"], color: "#3fb68b" },
+  { id: "bike",       name: "Bike",       fields: ["distance_miles"], color: "#4c9aff" },
+  { id: "swim",       name: "Swim",       fields: ["laps", "stroke"], color: "#22c3d6" },
+  { id: "basketball", name: "Basketball", fields: [],                 color: "#f0b429" },
+  { id: "other",      name: "Other",      fields: ["activity_name"],  color: "#a78bfa" },
+];
+
+export const BUILT_IN_EXERCISES = ["Bench Press", "Squat", "Deadlift", "Overhead Press", "Barbell Row", "Pull-up"];
+export const SWIM_STROKES = ["Freestyle", "Backstroke", "Breaststroke", "Butterfly", "Mixed"];
+const CUSTOM_TYPE_COLOR = "#e879a8";
+
+function loadSavedData() {
+  const emptyData = { customActivityTypes: [], customExercises: [], workouts: [], savedWorkouts: [], plan: null };
+  try {
+    return { ...emptyData, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") };
+  } catch {
+    return emptyData;
+  }
+}
+
+export const data = loadSavedData();
+
+export function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+export function newId() {
+  return crypto.randomUUID();
+}
+
+export function getAllActivityTypes() {
+  return [...BUILT_IN_ACTIVITY_TYPES, ...data.customActivityTypes];
+}
+
+export function findActivityType(activityTypeId) {
+  return getAllActivityTypes().find((activityType) => activityType.id === activityTypeId);
+}
+
+export function addCustomActivityType(name, tracksDistance) {
+  const newActivityType = {
+    id: newId(), name, fields: tracksDistance ? ["distance_miles"] : [], color: CUSTOM_TYPE_COLOR,
+  };
+  data.customActivityTypes.push(newActivityType);
+  saveData();
+  return newActivityType;
+}
+
+export function getAllExerciseNames() {
+  return [...new Set([...BUILT_IN_EXERCISES, ...data.customExercises])].sort();
+}
+
+// Any new exercise name typed on a lift line is remembered for next time.
+export function rememberExerciseNames(exerciseNames) {
+  const knownNames = getAllExerciseNames().map((exerciseName) => exerciseName.toLowerCase());
+  for (const exerciseName of exerciseNames) {
+    if (!knownNames.includes(exerciseName.toLowerCase())) data.customExercises.push(exerciseName);
+  }
+}

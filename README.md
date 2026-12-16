@@ -1,37 +1,29 @@
 # Fitness Tracker
 
-A Home Screen web app for iPhone that tracks workouts for a small crew of friends.
-Plain HTML, CSS and JavaScript (no build step), with Supabase as the backend.
+A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaScript (no build step, no account).
 
-## What's built (Step 1)
-- Activity types stored as a list in the database: Lift, Run, Bike, Swim, Basketball, Other, plus custom types anyone can add
-- Exercises for lifting (built-in list plus your own)
-- One "Log workout" button: pick a type and the fields change
-- 24-hour backfill, enforced by the database
-- History, newest first, grouped by day in Central time
+## How it works
+- **Everything lives on the phone** (localStorage), like the Holy Bible app. No sign-in. Delete the app or clear its data and the workouts go with it.
+- Share the app by sending its link. Anyone can tap Share > Add to Home Screen.
+- Works offline after the first open.
+- Friends and crews (Step 4) will join with a short app code. That is the only part that will use an online database (Supabase).
 
-## What's built (Step 2)
-- Saved workouts: a named group of exercises with targets (sets, reps, weight, distance, laps, duration) and per-exercise notes
-- Start a saved workout to log it pre-filled. Swap or change anything before saving; the saved workout stays the same.
-- Weekly plan: pick a saved workout or Rest for each day Mon-Sun. Repeat weekly or run for a set number of weeks.
-- Today card: "Today: Push Day" with a Start button, then "Done ✅" once logged
+## What's built
+- **Today:** "Today: Push Day" with a Start button, then "Done ✅"
+- **Log workout:** pick a type (Lift, Run, Bike, Swim, Basketball, Other, or your own) and the fields change. Duration, how it felt (1-5), a note, and a 24-hour backfill.
+- **History:** newest first, grouped by day in Central time
+- **Workouts:** save a named workout like Push Day, with targets and notes per exercise
+- **Week:** arrange saved workouts Mon-Sun, repeat forever or for a set number of weeks
 
 ## Files
 | File | What it does |
 |---|---|
-| `index.html` | The screens |
-| `app.js` | All app logic |
-| `style.css` | Look and feel |
-| `config.js` | Your Supabase URL and anon key |
-| `supabase/schema.sql` | Step 1 tables and row-level security rules |
-| `supabase/step-2-workouts-and-plans.sql` | Step 2 tables (saved workouts, plans) |
+| `index.html` | The page shell and the log sheet |
+| `app.js` | The screens and all button logic |
+| `store.js` | Saved data, activity types, exercises |
+| `dates.js` | Central-time week and day helpers |
+| `style.css` | Look and feel (light and dark automatically) |
+| `sw.js` | Offline support |
 
-## One-time setup
-1. **Create a Supabase project** at supabase.com (free tier).
-2. **Create the tables:** Supabase > SQL Editor > New query > paste `supabase/schema.sql` > Run. Then do the same with `supabase/step-2-workouts-and-plans.sql`.
-3. **Turn on anonymous sign-ins:** Supabase > Authentication > Sign In / Providers > **Anonymous Sign-Ins** ON > Save.
-   (There is no sign-in screen. Each phone quietly gets its own private account, kept on that phone. Delete the app or clear its data and that account and its workouts are gone.)
-4. **Connect the app:** copy Project URL and the `anon` `public` key from Supabase > Project Settings > API into `config.js`.
-   Never use the `service_role` key here.
-5. **Host it:** GitHub repo > Settings > Pages > Deploy from branch `main`, folder `/ (root)`.
-6. **Add to Home Screen:** open the Pages URL in Safari > Share > Add to Home Screen.
+## Put it online
+GitHub repo > Settings > Pages > Deploy from branch `main`, folder `/ (root)`. The link is `https://<your-name>.github.io/Fitness-Tracker/`.
