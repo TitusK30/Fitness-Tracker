@@ -11,6 +11,14 @@ const SWIM_STROKE_OPTIONS = ["Freestyle", "Backstroke", "Breaststroke", "Butterf
 
 let allActivityTypes = [];
 let allExercises = [];
+let allSavedWorkouts = [];
+let activePlan = null;        // the one active weekly plan, with its plan_days
+let recentWorkouts = [];      // newest logged workouts, used by History and the Today card
+
+// The log form does two jobs: logging a workout, or building a saved workout.
+let logFormMode = "log";              // "log" or "saved-workout"
+let savedWorkoutIdBeingEdited = null; // set when editing an existing saved workout
+let startedFromSavedWorkoutId = null; // set when logging a saved workout via Start
 
 const element = (id) => document.getElementById(id);
 
@@ -46,6 +54,7 @@ createPhoneAccountIfNeeded();
 
 async function loadAppData() {
   await Promise.all([loadActivityTypes(), loadExercises()]);
+  await Promise.all([loadSavedWorkouts(), loadActivePlan()]);
   await loadHistory();
 }
 
@@ -111,7 +120,7 @@ function drawTypeSpecificFields() {
       fieldsContainer.insertAdjacentHTML("beforeend", `
         <div id="lift-lines"></div>
         <button type="button" id="add-lift-line-button" class="link-button">+ Add exercise</button>`);
-      element("add-lift-line-button").addEventListener("click", addLiftLine);
+      element("add-lift-line-button").addEventListener("click", () => addLiftLine());
       addLiftLine();
     }
     if (fieldName === "distance_miles") {
@@ -149,6 +158,7 @@ function collectTypeSpecificDetails() {
         sets: Number(liftLine.querySelector(".sets-input").value) || null,
         reps: Number(liftLine.querySelector(".reps-input").value) || null,
         weight_lbs: Number(liftLine.querySelector(".weight-input").value) || null,
+        exercise_note: liftLine.querySelector(".exercise-note-input").value.trim() || null,
       }))
       .filter((exerciseSet) => exerciseSet.exercise_name);
   }
@@ -158,6 +168,21 @@ function collectTypeSpecificDetails() {
   if (element("activity-name-input")) details.activity_name = element("activity-name-input").value.trim();
 
   return details;
+}
+
+// The reverse of collectTypeSpecificDetails: puts saved values back into the inputs.
+function fillTypeSpecificFields(details) {
+  if (element("lift-lines") && details.exercise_sets?.length) {
+    element("lift-lines").innerHTML = "";
+    for (const exerciseSet of details.exercise_sets) addLiftLine(exerciseSet);
+  }
+  const fillInput = (inputId, savedValue) => {
+    if (element(inputId) && savedValue != null) element(inputId).value = savedValue;
+  };
+  fillInput("distance-miles-input", details.distance_miles);
+  fillInput("laps-input", details.laps);
+  fillInput("stroke-select", details.stroke);
+  fillInput("activity-name-input", details.activity_name);
 }
 
 
@@ -180,7 +205,7 @@ function buildExerciseOptionsHtml() {
   return `<option value="">Exercise</option>${exerciseOptionsHtml}<option value="${ADD_NEW_EXERCISE_OPTION}">+ New exercise...</option>`;
 }
 
-function addLiftLine() {
+function addLiftLine(prefilledExerciseSet = {}) {
   element("lift-lines").insertAdjacentHTML("beforeend", `
     <div class="lift-line">
       <select class="exercise-select">${buildExerciseOptionsHtml()}</select>
@@ -188,9 +213,23 @@ function addLiftLine() {
       <input class="reps-input" type="number" min="0" placeholder="Reps" inputmode="numeric">
       <input class="weight-input" type="number" min="0" step="0.5" placeholder="Lbs" inputmode="decimal">
       <button type="button" class="remove-line-button" aria-label="Remove">✕</button>
+      <input class="exercise-note-input" maxlength="100" placeholder="Exercise note (optional), e.g. slow tempo">
     </div>`);
 
   const newLiftLine = element("lift-lines").lastElementChild;
+  const exerciseSelect = newLiftLine.querySelector(".exercise-select");
+  if (prefilledExerciseSet.exercise_name) {
+    // Keep an exercise that is no longer in the list (it may have been deleted).
+    if (![...exerciseSelect.options].some((option) => option.value === prefilledExerciseSet.exercise_name)) {
+      exerciseSelect.add(new Option(prefilledExerciseSet.exercise_name), 1);
+    }
+    exerciseSelect.value = prefilledExerciseSet.exercise_name;
+  }
+  newLiftLine.querySelector(".sets-input").value = prefilledExerciseSet.sets ?? "";
+  newLiftLine.querySelector(".reps-input").value = prefilledExerciseSet.reps ?? "";
+  newLiftLine.querySelector(".weight-input").value = prefilledExerciseSet.weight_lbs ?? "";
+  newLiftLine.querySelector(".exercise-note-input").value = prefilledExerciseSet.exercise_note ?? "";
+
   newLiftLine.querySelector(".remove-line-button").addEventListener("click", () => newLiftLine.remove());
   newLiftLine.querySelector(".exercise-select").addEventListener("change", handleExerciseChoice);
 }
@@ -221,12 +260,42 @@ async function handleExerciseChoice(event) {
 // Logging a workout
 // ============================================================
 
-element("open-log-form-button").addEventListener("click", () => {
-  element("log-workout-form").hidden = false;
-  element("open-log-form-button").hidden = true;
-});
+element("open-log-form-button").addEventListener("click", () => openLogForm({ mode: "log" }));
 
 element("cancel-log-button").addEventListener("click", closeLogForm);
+
+// mode "log": log a workout. Pass startingSavedWorkout to pre-fill it (Start button).
+// mode "saved-workout": build a saved workout. Pass savedWorkoutToEdit to edit one.
+function openLogForm({ mode, startingSavedWorkout = null, savedWorkoutToEdit = null }) {
+  logFormMode = mode;
+  startedFromSavedWorkoutId = startingSavedWorkout?.id ?? null;
+  savedWorkoutIdBeingEdited = savedWorkoutToEdit?.id ?? null;
+
+  const isBuildingSavedWorkout = mode === "saved-workout";
+  element("log-form-title").textContent = isBuildingSavedWorkout
+    ? (savedWorkoutToEdit ? "Edit workout" : "New workout")
+    : (startingSavedWorkout ? `Log: ${startingSavedWorkout.name}` : "Log workout");
+  element("log-form-submit-button").textContent = isBuildingSavedWorkout ? "Save to My workouts" : "Save workout";
+  element("saved-workout-name-label").hidden = !isBuildingSavedWorkout;
+  element("saved-workout-name-input").required = isBuildingSavedWorkout;
+  element("log-only-fields").hidden = isBuildingSavedWorkout;
+  element("duration-label").firstChild.textContent = isBuildingSavedWorkout
+    ? "Target duration (minutes, optional) "
+    : "Duration (minutes, optional) ";
+
+  const savedWorkoutToFillFrom = startingSavedWorkout ?? savedWorkoutToEdit;
+  if (savedWorkoutToFillFrom) {
+    element("saved-workout-name-input").value = savedWorkoutToFillFrom.name;
+    element("activity-type-select").value = savedWorkoutToFillFrom.activity_type_id;
+    drawTypeSpecificFields();
+    fillTypeSpecificFields(savedWorkoutToFillFrom.target_details);
+    element("duration-input").value = savedWorkoutToFillFrom.target_duration_minutes ?? "";
+  }
+
+  element("log-workout-form").hidden = false;
+  element("open-log-form-button").hidden = true;
+  element("log-workout-form").scrollIntoView({ behavior: "smooth" });
+}
 
 function closeLogForm() {
   element("log-workout-form").reset();
@@ -235,6 +304,9 @@ function closeLogForm() {
   drawTypeSpecificFields();
   element("log-workout-form").hidden = true;
   element("open-log-form-button").hidden = false;
+  logFormMode = "log";
+  startedFromSavedWorkoutId = null;
+  savedWorkoutIdBeingEdited = null;
 }
 
 // "Earlier" shows a date picker limited to the 24-hour backfill window.
@@ -252,6 +324,8 @@ element("when-select").addEventListener("change", () => {
 
 element("log-workout-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (logFormMode === "saved-workout") return saveSavedWorkout();
+
   const isEarlier = element("when-select").value === "earlier";
   const performedAtTime = isEarlier ? new Date(element("performed-at-input").value) : new Date();
   const durationInputValue = element("duration-input").value;
@@ -264,6 +338,7 @@ element("log-workout-form").addEventListener("submit", async (event) => {
     how_it_felt: howItFeltValue ? Number(howItFeltValue) : null,
     note: element("note-input").value.trim() || null,
     details: collectTypeSpecificDetails(),
+    saved_workout_id: startedFromSavedWorkoutId,
   });
 
   if (error) {
@@ -283,12 +358,14 @@ element("log-workout-form").addEventListener("submit", async (event) => {
 // ============================================================
 
 async function loadHistory() {
-  const { data: recentWorkouts, error } = await supabase
+  const { data, error } = await supabase
     .from("workouts")
     .select("*, activity_types(name)")
     .order("performed_at", { ascending: false })
     .limit(HISTORY_WORKOUT_LIMIT);
   if (error) return alertError(error);
+  recentWorkouts = data;
+  drawTodayCard();
 
   const historyList = element("history-list");
   if (recentWorkouts.length === 0) {
@@ -331,7 +408,8 @@ function buildHistoryItemHtml(workout) {
     .map((exerciseSet) => {
       const setsAndReps = [exerciseSet.sets, exerciseSet.reps].filter(Boolean).join("×");
       const weight = exerciseSet.weight_lbs ? ` @ ${exerciseSet.weight_lbs} lb` : "";
-      return `<div class="muted">${escapeHtml(exerciseSet.exercise_name)} ${setsAndReps}${weight}</div>`;
+      const exerciseNote = exerciseSet.exercise_note ? ` (${exerciseSet.exercise_note})` : "";
+      return `<div class="muted">${escapeHtml(`${exerciseSet.exercise_name} ${setsAndReps}${weight}${exerciseNote}`)}</div>`;
     })
     .join("");
 
@@ -367,8 +445,254 @@ async function deleteWorkout(workoutId) {
 
 
 // ============================================================
+// Saved workouts (a named group of exercises with targets, e.g. "Push Day")
+// ============================================================
+
+async function loadSavedWorkouts() {
+  const { data, error } = await supabase.from("saved_workouts").select("*").order("name");
+  if (error) return alertError(error);
+  allSavedWorkouts = data;
+  drawSavedWorkoutsList();
+  drawPlanForm();
+  drawTodayCard();
+}
+
+function drawSavedWorkoutsList() {
+  const savedWorkoutsList = element("saved-workouts-list");
+  if (allSavedWorkouts.length === 0) {
+    savedWorkoutsList.innerHTML = `<p class="muted">No saved workouts yet. Build one, like "Push Day", to reuse it and put it in your week.</p>`;
+    return;
+  }
+  savedWorkoutsList.innerHTML = allSavedWorkouts
+    .map((savedWorkout) => `
+      <div class="saved-workout-item" data-saved-workout-id="${savedWorkout.id}">
+        <strong>${escapeHtml(savedWorkout.name)}</strong>
+        <span>
+          <button class="link-button start-saved-workout-button">Start</button>
+          <button class="link-button edit-saved-workout-button">Edit</button>
+          <button class="link-button delete-saved-workout-button">Delete</button>
+        </span>
+      </div>`)
+    .join("");
+
+  for (const savedWorkoutItem of savedWorkoutsList.querySelectorAll(".saved-workout-item")) {
+    const savedWorkout = findSavedWorkout(savedWorkoutItem.dataset.savedWorkoutId);
+    savedWorkoutItem.querySelector(".start-saved-workout-button")
+      .addEventListener("click", () => openLogForm({ mode: "log", startingSavedWorkout: savedWorkout }));
+    savedWorkoutItem.querySelector(".edit-saved-workout-button")
+      .addEventListener("click", () => openLogForm({ mode: "saved-workout", savedWorkoutToEdit: savedWorkout }));
+    savedWorkoutItem.querySelector(".delete-saved-workout-button")
+      .addEventListener("click", () => deleteSavedWorkout(savedWorkout));
+  }
+}
+
+element("new-saved-workout-button").addEventListener("click", () => openLogForm({ mode: "saved-workout" }));
+
+function findSavedWorkout(savedWorkoutId) {
+  return allSavedWorkouts.find((savedWorkout) => savedWorkout.id === savedWorkoutId);
+}
+
+async function saveSavedWorkout() {
+  const durationInputValue = element("duration-input").value;
+  const savedWorkoutFields = {
+    name: element("saved-workout-name-input").value.trim(),
+    activity_type_id: element("activity-type-select").value,
+    target_duration_minutes: durationInputValue ? Number(durationInputValue) : null,
+    target_details: collectTypeSpecificDetails(),
+  };
+
+  const { error } = savedWorkoutIdBeingEdited
+    ? await supabase.from("saved_workouts").update(savedWorkoutFields).eq("id", savedWorkoutIdBeingEdited)
+    : await supabase.from("saved_workouts").insert(savedWorkoutFields);
+  if (error) {
+    element("log-message").textContent = error.message;
+    return;
+  }
+  closeLogForm();
+  await loadSavedWorkouts();
+}
+
+async function deleteSavedWorkout(savedWorkout) {
+  if (!confirm(`Delete "${savedWorkout.name}"? Any plan days using it become rest days. Logged history stays.`)) return;
+  const { error } = await supabase.from("saved_workouts").delete().eq("id", savedWorkout.id);
+  if (error) return alertError(error);
+  await Promise.all([loadSavedWorkouts(), loadActivePlan()]);
+}
+
+
+// ============================================================
+// Weekly plan (saved workouts arranged Mon-Sun; a blank day is a rest day)
+// ============================================================
+
+const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+async function loadActivePlan() {
+  const { data, error } = await supabase
+    .from("plans")
+    .select("*, plan_days(*)")
+    .eq("is_active", true)
+    .maybeSingle();
+  if (error) return alertError(error);
+  activePlan = data;
+  drawPlanForm();
+  drawTodayCard();
+}
+
+function drawPlanForm() {
+  const savedWorkoutOptionsHtml = allSavedWorkouts
+    .map((savedWorkout) => `<option value="${savedWorkout.id}">${escapeHtml(savedWorkout.name)}</option>`)
+    .join("");
+
+  element("plan-day-selects").innerHTML = DAY_NAMES_MONDAY_FIRST
+    .map((dayName, dayIndex) => `
+      <label>${dayName}
+        <select class="plan-day-select" data-day-of-week="${dayIndex + 1}">
+          <option value="">Rest</option>${savedWorkoutOptionsHtml}
+        </select>
+      </label>`)
+    .join("");
+
+  element("delete-plan-button").hidden = !activePlan;
+  if (!activePlan) return;
+
+  element("plan-name-input").value = activePlan.name;
+  for (const planDay of activePlan.plan_days) {
+    document.querySelector(`.plan-day-select[data-day-of-week="${planDay.day_of_week}"]`).value = planDay.saved_workout_id;
+  }
+  const runsForSetWeeks = Boolean(activePlan.number_of_weeks);
+  element("plan-length-select").value = runsForSetWeeks ? "weeks" : "repeat";
+  element("plan-weeks-label").hidden = !runsForSetWeeks;
+  element("plan-weeks-input").value = activePlan.number_of_weeks ?? "";
+}
+
+element("plan-length-select").addEventListener("change", () => {
+  element("plan-weeks-label").hidden = element("plan-length-select").value !== "weeks";
+});
+
+element("plan-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const runsForSetWeeks = element("plan-length-select").value === "weeks";
+  const planFields = {
+    name: element("plan-name-input").value.trim(),
+    number_of_weeks: runsForSetWeeks ? Number(element("plan-weeks-input").value) || null : null,
+  };
+
+  // A new plan starts on Monday of this week. Editing keeps the original start.
+  let planId = activePlan?.id;
+  if (planId) {
+    const { error } = await supabase.from("plans").update(planFields).eq("id", planId);
+    if (error) return showPlanMessage(error.message);
+  } else {
+    const { data: newPlan, error } = await supabase
+      .from("plans")
+      .insert({ ...planFields, start_date: getMondayOfThisCentralWeek() })
+      .select()
+      .single();
+    if (error) return showPlanMessage(error.message);
+    planId = newPlan.id;
+  }
+
+  // Replace the plan's days with what's picked now.
+  const { error: deleteDaysError } = await supabase.from("plan_days").delete().eq("plan_id", planId);
+  if (deleteDaysError) return showPlanMessage(deleteDaysError.message);
+
+  const pickedPlanDays = [...document.querySelectorAll(".plan-day-select")]
+    .filter((planDaySelect) => planDaySelect.value)
+    .map((planDaySelect) => ({
+      plan_id: planId,
+      day_of_week: Number(planDaySelect.dataset.dayOfWeek),
+      saved_workout_id: planDaySelect.value,
+    }));
+  if (pickedPlanDays.length) {
+    const { error: insertDaysError } = await supabase.from("plan_days").insert(pickedPlanDays);
+    if (insertDaysError) return showPlanMessage(insertDaysError.message);
+  }
+
+  showPlanMessage("Plan saved.");
+  await loadActivePlan();
+});
+
+element("delete-plan-button").addEventListener("click", async () => {
+  if (!confirm("Delete this plan? Your saved workouts and history stay.")) return;
+  const { error } = await supabase.from("plans").delete().eq("id", activePlan.id);
+  if (error) return showPlanMessage(error.message);
+  element("plan-form").reset();
+  showPlanMessage("");
+  await loadActivePlan();
+});
+
+function showPlanMessage(messageText) {
+  element("plan-message").textContent = messageText;
+}
+
+
+// ============================================================
+// Today card ("Today: Push Day", tap Start)
+// ============================================================
+
+function drawTodayCard() {
+  const todayCard = element("today-card");
+  todayCard.hidden = !activePlan;
+  if (!activePlan) return;
+
+  const daysSincePlanStart = countDaysBetween(activePlan.start_date, getTodayCentralDate());
+  const planHasEnded = activePlan.number_of_weeks && daysSincePlanStart >= activePlan.number_of_weeks * 7;
+  if (planHasEnded) {
+    todayCard.innerHTML = `<strong>${escapeHtml(activePlan.name)}</strong> has finished. Edit it below to run it again or delete it.`;
+    return;
+  }
+
+  const todaysPlanDay = activePlan.plan_days.find((planDay) => planDay.day_of_week === getTodayCentralDayOfWeek());
+  const todaysSavedWorkout = todaysPlanDay && findSavedWorkout(todaysPlanDay.saved_workout_id);
+  if (!todaysSavedWorkout) {
+    todayCard.innerHTML = `<strong>Today: Rest day</strong><div class="muted">Any workout you log still counts.</div>`;
+    return;
+  }
+
+  const isDoneToday = recentWorkouts.some((workout) =>
+    workout.saved_workout_id === todaysSavedWorkout.id &&
+    getCentralDate(workout.performed_at) === getTodayCentralDate());
+
+  todayCard.innerHTML = `
+    <div class="history-item-top">
+      <strong>Today: ${escapeHtml(todaysSavedWorkout.name)}</strong>
+      ${isDoneToday ? `<span>Done ✅</span>` : `<button id="start-todays-workout-button">Start</button>`}
+    </div>`;
+  element("start-todays-workout-button")?.addEventListener("click", () =>
+    openLogForm({ mode: "log", startingSavedWorkout: todaysSavedWorkout }));
+}
+
+
+// ============================================================
 // Small helpers
 // ============================================================
+
+// "YYYY-MM-DD" for a moment, as the calendar date in Central time.
+function getCentralDate(timestamp) {
+  return new Date(timestamp).toLocaleDateString("en-CA", { timeZone: CREW_TIME_ZONE });
+}
+
+function getTodayCentralDate() {
+  return getCentralDate(new Date());
+}
+
+// 1 = Monday ... 7 = Sunday, in Central time.
+function getTodayCentralDayOfWeek() {
+  const sundayIsZero = new Date(`${getTodayCentralDate()}T12:00:00Z`).getUTCDay();
+  return sundayIsZero === 0 ? 7 : sundayIsZero;
+}
+
+function getMondayOfThisCentralWeek() {
+  const todayAtNoonUtc = new Date(`${getTodayCentralDate()}T12:00:00Z`);
+  todayAtNoonUtc.setUTCDate(todayAtNoonUtc.getUTCDate() - (getTodayCentralDayOfWeek() - 1));
+  return todayAtNoonUtc.toISOString().slice(0, 10);
+}
+
+// Whole days from one "YYYY-MM-DD" date to another.
+function countDaysBetween(startDate, endDate) {
+  const millisecondsPerDay = 24 * 60 * 60 * 1000;
+  return Math.round((new Date(`${endDate}T12:00:00Z`) - new Date(`${startDate}T12:00:00Z`)) / millisecondsPerDay);
+}
 
 function formatCentralDay(timestamp) {
   return new Date(timestamp).toLocaleDateString("en-US", {
