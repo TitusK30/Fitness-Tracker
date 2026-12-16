@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Fitness">
   <link rel="apple-touch-icon" href="icon-180.png">
@@ -13,98 +15,66 @@
 </head>
 <body>
 
-  <!-- Shown only while the phone's private account is being set up (or if setup fails) -->
-  <section id="sign-in-screen">
-    <h1>Fitness Tracker</h1>
-    <p id="sign-in-message" class="muted">Setting up...</p>
-  </section>
+  <!-- The current tab is drawn in here by app.js -->
+  <main id="screen"></main>
 
-  <!-- Main app -->
-  <section id="app-screen" hidden>
-    <header>
-      <h1>Fitness Tracker</h1>
-    </header>
+  <nav id="tab-bar">
+    <button data-action="go-tab" data-tab="today">Today</button>
+    <button data-action="go-tab" data-tab="history">History</button>
+    <button data-action="go-tab" data-tab="workouts">Workouts</button>
+    <button data-action="go-tab" data-tab="week">Week</button>
+  </nav>
 
-    <!-- Today's planned workout, from the active weekly plan -->
-    <div id="today-card" class="card" hidden></div>
+  <!-- Log sheet: slides up to log a workout, or to build a saved workout -->
+  <div id="log-sheet" hidden>
+    <form id="log-form">
+      <header class="sheet-header">
+        <button type="button" id="cancel-log-button" class="text-button">Cancel</button>
+        <h2 id="sheet-title">Log workout</h2>
+        <button type="submit" class="text-button strong">Save</button>
+      </header>
 
-    <button id="open-log-form-button" class="big-button">+ Log workout</button>
+      <div class="sheet-body">
+        <input id="saved-workout-name-input" placeholder="Workout name, like Push Day" maxlength="40" hidden>
 
-    <!-- Log a workout: pick a type and the fields change -->
-    <form id="log-workout-form" class="card" hidden>
-      <h2 id="log-form-title">Log workout</h2>
+        <div id="type-chips" class="chips"></div>
+        <div id="new-type-row" class="card" hidden>
+          <input id="new-type-name-input" placeholder="New type, like Hike or Yoga" maxlength="30">
+          <label class="check-row"><input id="new-type-distance-checkbox" type="checkbox"> Track distance</label>
+          <button type="button" id="add-type-button" class="small-button">Add type</button>
+        </div>
 
-      <!-- Only shown when building a saved workout -->
-      <label id="saved-workout-name-label" hidden>Workout name <input id="saved-workout-name-input" placeholder="Push Day"></label>
+        <div id="type-fields"></div>
 
-      <label>Type
-        <select id="activity-type-select" required></select>
-      </label>
-      <button type="button" id="add-custom-type-button" class="link-button">+ Add a custom type</button>
+        <label>Duration in minutes (optional)
+          <input id="duration-input" type="number" min="0" step="1" inputmode="numeric">
+        </label>
 
-      <!-- Type-specific fields are drawn here by app.js -->
-      <div id="type-specific-fields"></div>
+        <div id="log-only-fields">
+          <div class="segmented" id="when-toggle">
+            <button type="button" data-when="now" class="selected">Just now</button>
+            <button type="button" data-when="earlier">Earlier (last 24h)</button>
+          </div>
+          <input id="performed-at-input" type="datetime-local" hidden>
 
-      <label id="duration-label">Duration (minutes, optional) <input id="duration-input" type="number" min="0" step="1" inputmode="numeric"></label>
+          <p class="field-label">How it felt (optional)</p>
+          <div id="felt-buttons" class="felt">
+            <button type="button" data-felt="1">1</button>
+            <button type="button" data-felt="2">2</button>
+            <button type="button" data-felt="3">3</button>
+            <button type="button" data-felt="4">4</button>
+            <button type="button" data-felt="5">5</button>
+          </div>
 
-      <!-- Only shown when logging (not when building a saved workout) -->
-      <div id="log-only-fields">
-      <label>When
-        <select id="when-select">
-          <option value="now">Just now</option>
-          <option value="earlier">Earlier (last 24 hours)</option>
-        </select>
-      </label>
-      <label id="performed-at-label" hidden>Date and time <input id="performed-at-input" type="datetime-local"></label>
+          <input id="note-input" placeholder="Note (optional)" maxlength="200">
+        </div>
 
-      <label>How it felt (optional)
-        <select id="how-it-felt-select">
-          <option value="">Skip</option>
-          <option value="1">1 · Rough</option>
-          <option value="2">2</option>
-          <option value="3">3 · Okay</option>
-          <option value="4">4</option>
-          <option value="5">5 · Great</option>
-        </select>
-      </label>
-
-      <label>Note (optional) <input id="note-input" maxlength="200" placeholder="One line"></label>
+        <p id="log-message" class="error"></p>
       </div>
-
-      <div class="row">
-        <button type="submit" id="log-form-submit-button">Save workout</button>
-        <button type="button" id="cancel-log-button" class="secondary">Cancel</button>
-      </div>
-      <p id="log-message" class="muted"></p>
     </form>
+  </div>
 
-    <!-- Saved workouts: named groups of exercises with targets -->
-    <h2>My workouts</h2>
-    <div id="saved-workouts-list"></div>
-    <button id="new-saved-workout-button" class="link-button">+ New workout</button>
-
-    <!-- Weekly plan: saved workouts arranged Mon-Sun -->
-    <h2>My week</h2>
-    <form id="plan-form" class="card">
-      <label>Plan name <input id="plan-name-input" required value="My plan"></label>
-      <div id="plan-day-selects"></div>
-      <label>Length
-        <select id="plan-length-select">
-          <option value="repeat">Repeat every week</option>
-          <option value="weeks">Run for a set number of weeks</option>
-        </select>
-      </label>
-      <label id="plan-weeks-label" hidden>Number of weeks <input id="plan-weeks-input" type="number" min="1" step="1" inputmode="numeric"></label>
-      <div class="row">
-        <button type="submit">Save plan</button>
-        <button type="button" id="delete-plan-button" class="secondary" hidden>Delete plan</button>
-      </div>
-      <p id="plan-message" class="muted"></p>
-    </form>
-
-    <h2>History</h2>
-    <div id="history-list"></div>
-  </section>
+  <datalist id="exercise-options"></datalist>
 
   <script type="module" src="app.js"></script>
 </body>
