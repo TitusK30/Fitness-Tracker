@@ -62,6 +62,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   border-radius: 0 0 22px 22px;
 }
 .header-band-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.header-title { flex: 1; min-width: 0; }
+.menu-button {
+  flex: none; align-self: flex-start; display: grid; place-items: center;
+  width: 40px; height: 40px; margin: -2px 0 0 -8px; border-radius: 50%; color: #fff;
+}
+.menu-button:active { background: rgba(255, 255, 255, 0.14); }
+.menu-button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .header-subtitle { color: #c4d6ea; font-size: 15px; margin-top: 2px; }
 
 .progress-ring { position: relative; width: 64px; height: 64px; flex: none; }
@@ -88,7 +95,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* ---------- Tab bar ---------- */
 #tab-bar {
-  position: fixed; inset: auto 0 0 0;
+  position: fixed; inset: auto 0 calc(-1 * var(--missing-bottom-strip, 0px)) 0;
   display: flex; justify-content: space-around;
   height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
   padding: 6px 4px env(safe-area-inset-bottom);
@@ -97,6 +104,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   border-top: 1px solid var(--card-edge);
   z-index: 10;
 }
+/* Same color carried past the bottom edge, so no strip of page ever shows under the bar */
+#tab-bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--card); }
 #tab-bar button {
   flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
   font-size: 12px; font-weight: 600; color: var(--muted);
@@ -106,6 +115,29 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tab-icon circle { fill: currentColor; stroke: none; }
 #tab-bar button.selected { color: var(--blue); }
 #tab-bar button.selected .tab-icon { background: rgba(61, 155, 233, 0.18); }
+
+/* ---------- Side menu (three-bar button) ---------- */
+#side-menu {
+  position: fixed; inset: 0; z-index: 30;
+  background: rgba(0, 0, 0, 0.55);
+  transition: background 0.25s, visibility 0.25s;
+}
+#side-menu.side-menu-closed { background: transparent; visibility: hidden; }
+#side-menu-panel {
+  position: absolute; top: 0; bottom: 0; left: 0; width: min(78vw, 300px);
+  display: flex; flex-direction: column; gap: 4px;
+  padding: calc(env(safe-area-inset-top) + 24px) 12px 24px;
+  background: var(--card); border-right: 1px solid var(--card-edge);
+  transition: transform 0.25s ease-out;
+}
+#side-menu.side-menu-closed #side-menu-panel { transform: translateX(-100%); }
+#side-menu-panel button {
+  display: flex; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 14px;
+  font-size: 19px; font-weight: 600; color: var(--muted); text-align: left;
+}
+#side-menu-panel button.selected { color: var(--blue); background: rgba(61, 155, 233, 0.12); }
+#side-menu-panel .tab-icon { width: 40px; }
+#side-menu-panel .tab-icon svg { width: 25px; height: 25px; }
 
 /* ---------- Cards ---------- */
 .card {
