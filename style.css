@@ -330,3 +330,72 @@ input[type="checkbox"] { display: inline-block; width: auto; margin: 0 8px 0 0; 
 .empty-state { text-align: center; color: var(--muted); }
 .empty-state .figure-stage { margin: 8px 0; width: 100%; }
 .empty-state p { font-size: 17px; font-weight: 600; }
+
+/* ---------- Plan blocks (numbered workouts, numbered moves, circles to check off) ---------- */
+.plan-block { padding-bottom: 0; }
+.plan-block-top { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; }
+.plan-block-title { flex: 1; min-width: 0; }
+.plan-block-title .time-tag { font-size: 14px; }
+.block-number {
+  flex: none; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: #fff; color: var(--background);
+  font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 18px;
+}
+.block-number.small { width: 22px; height: 22px; font-size: 13px; color: #fff; }
+.all-done { color: var(--type-color); font-weight: 700; font-size: 15px; }
+.plan-block-top .icon-button { flex: none; background: var(--card-inner); }
+.plan-block .exercise-list { margin-bottom: 0; }
+.plan-block-footer { margin: 0 -14px; padding: 0 14px; border-top: 1px solid var(--card-edge); }
+.plan-block-footer .primary-button { margin: 12px 0; }
+.plan-block-footer .done-banner { margin: 12px 0; }
+
+.plan-row { display: flex; align-items: center; border-bottom: 1px solid var(--card-edge); }
+.plan-row:last-child { border-bottom: 0; }
+.plan-row .exercise-row { border-bottom: 0; flex: 1; min-width: 0; }
+.plan-row .check-circle + .exercise-row { padding-left: 8px; }
+.row-number { color: var(--type-color); }
+.check-circle {
+  flex: none; width: 30px; height: 30px; margin-left: 14px; border-radius: 50%;
+  border: 2.5px solid var(--type-color); color: #fff; font-weight: 700; font-size: 16px;
+}
+.plan-row.is-checked .check-circle { background: var(--type-color); }
+.plan-row.is-checked .exercise-row-text { opacity: 0.55; }
+
+.order-card { padding: 12px 14px; }
+.order-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
+.order-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px 4px 4px; border-radius: 999px;
+  background: var(--card-inner); border: 1px solid var(--card-edge);
+  font-size: 15px; font-weight: 600;
+}
+.order-chip small { color: var(--muted); font-size: 13px; }
+.order-arrow { color: var(--muted); }
+.order-progress { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.order-progress-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--card-inner); overflow: hidden; }
+.order-progress-bar span { display: block; height: 100%; background: var(--blue); border-radius: 3px; transition: width 0.3s; }
+
+/* Plan tab: day picker in the band, add tiles under the day */
+button.week-strip-day { color: #c4d6ea; }
+.week-strip-day.is-picked { color: #fff; }
+.week-strip-day.is-picked .week-strip-dot { border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35); }
+.rest-card { flex-direction: row; justify-content: center; }
+.rest-card .figure-stage { width: 56px; }
+.add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.add-tile {
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  padding: 6px 10px 6px 6px; border-radius: 14px;
+  background: var(--card); border: 1px dashed var(--card-edge);
+  font-size: 15px; font-weight: 700;
+}
+.add-tile .figure-stage.small { width: 40px; height: 40px; }
+.add-tile span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-tile .add-plus { color: var(--type-color); font-size: 24px; line-height: 1; font-weight: 400; }
+
+.move-target {
+  margin: 12px 0 0; padding: 12px 14px; border-radius: 12px;
+  background: var(--card-inner); border: 1px solid var(--card-edge); font-weight: 600;
+}
+#mark-done-button { margin-bottom: 0; }
+.plan-block-footer .quiet-button { display: block; margin: 4px 0 4px auto; }
