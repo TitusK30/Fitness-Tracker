@@ -45,3 +45,10 @@ export function toDateTimeLocalValue(dateValue) {
   const localTime = new Date(dateValue.getTime() - dateValue.getTimezoneOffset() * 60 * 1000);
   return localTime.toISOString().slice(0, 16);
 }
+
+// "YYYY-MM-DD" plus a number of days, as "YYYY-MM-DD".
+export function addDaysToDate(startDate, numberOfDays) {
+  const dateAtNoonUtc = new Date(`${startDate}T12:00:00Z`);
+  dateAtNoonUtc.setUTCDate(dateAtNoonUtc.getUTCDate() + numberOfDays);
+  return dateAtNoonUtc.toISOString().slice(0, 10);
+}

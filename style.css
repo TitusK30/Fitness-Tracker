@@ -1,27 +1,26 @@
-:root {
-  --background: #111418;
-  --card: #1b2027;
-  --card-edge: #2a313b;
-  --text: #f2f4f7;
-  --muted: #8b95a1;
-  --accent: #ff7a1a;
-  --accent-text: #1a0e02;
-  --danger: #f85149;
-  --tab-bar-height: 64px;
-  color-scheme: dark;
-}
+/* Dark navy look with a blue header band, rounded cards, colored type pills, and stick figures. */
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --background: #f5f6f8;
-    --card: #ffffff;
-    --card-edge: #e3e6ea;
-    --text: #15181d;
-    --muted: #68727e;
-    --accent: #e8650a;
-    --accent-text: #ffffff;
-    color-scheme: light;
-  }
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url(fonts/barlow-400.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url(fonts/barlow-600.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 700; font-display: swap; src: url(fonts/barlow-700.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url(fonts/barlow-semi-condensed-700.woff2) format("woff2"); }
+
+:root {
+  --background: #0b141a;
+  --card: #111e28;
+  --card-edge: #1e3443;
+  --card-inner: #0d1820;
+  --figure-stage: #0a1217;
+  --header-band: #0d407a;
+  --header-band-light: #1559a3;
+  --text: #f2f5f7;
+  --muted: #8c9ba7;
+  --blue: #3d9be9;
+  --action: #f2482f;     /* the red-orange "do it" color, also the weight plates */
+  --done: #1fa35b;
+  --danger: #f2482f;
+  --tab-bar-height: 66px;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -31,66 +30,233 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--text);
-  font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  font: 17px/1.35 "Barlow", -apple-system, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 #screen {
   max-width: 560px;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 20px) 16px calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 32px);
+  padding-bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 28px);
 }
+.tab-body { padding: 16px 14px 0; }
 
-h1 { font-size: 32px; font-weight: 700; margin: 0 0 2px; letter-spacing: -0.02em; }
+.display-title {
+  font-family: "Barlow Semi Condensed", "Barlow", sans-serif;
+  font-weight: 700; letter-spacing: 0.005em; line-height: 1.1;
+  margin: 0;
+}
+h1.display-title { font-size: 34px; }
+h2.display-title { font-size: 25px; }
 h2 { font-size: 17px; margin: 0; }
-.subtitle { color: var(--muted); margin: 0 0 20px; }
-.muted { color: var(--muted); font-size: 15px; }
+.muted { color: var(--muted); font-size: 14px; }
 .error { color: var(--danger); font-size: 15px; min-height: 1em; }
 .field-label { color: var(--muted); font-size: 14px; margin: 18px 0 6px; }
 
-button { font: inherit; color: inherit; background: none; border: 0; padding: 0; touch-action: manipulation; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; touch-action: manipulation; cursor: pointer; }
+
+/* ---------- Header band (blue, runs under the status bar) ---------- */
+.header-band {
+  background: linear-gradient(160deg, var(--header-band-light), var(--header-band) 70%);
+  padding: calc(env(safe-area-inset-top) + 18px) 18px 16px;
+  border-radius: 0 0 22px 22px;
+}
+.header-band-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.header-subtitle { color: #c4d6ea; font-size: 15px; margin-top: 2px; }
+
+.progress-ring { position: relative; width: 64px; height: 64px; flex: none; }
+.progress-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.progress-ring circle { fill: none; stroke-width: 6; }
+.ring-track { stroke: rgba(255, 255, 255, 0.18); }
+.ring-fill { stroke: #fff; stroke-linecap: round; transition: stroke-dasharray 0.4s; }
+.progress-ring span {
+  position: absolute; inset: 0; display: flex; align-items: baseline; justify-content: center; padding-top: 18px;
+  font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 21px;
+}
+.progress-ring small { font-size: 13px; opacity: 0.7; }
+
+.week-strip { display: flex; justify-content: space-between; margin-top: 16px; }
+.week-strip-day { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #c4d6ea; }
+.week-strip-dot {
+  width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  font-size: 14px; font-weight: 700; color: #fff;
+}
+.week-strip-day.is-today { color: #fff; }
+.week-strip-day.is-today .week-strip-dot { border-color: #fff; }
 
 /* ---------- Tab bar ---------- */
 #tab-bar {
   position: fixed; inset: auto 0 0 0;
   display: flex; justify-content: space-around;
   height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
-  background: color-mix(in srgb, var(--background) 85%, transparent);
+  padding: 6px 4px env(safe-area-inset-bottom);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
   border-top: 1px solid var(--card-edge);
   z-index: 10;
 }
-#tab-bar button { flex: 1; font-size: 13px; font-weight: 600; color: var(--muted); }
-#tab-bar button.selected { color: var(--accent); }
+#tab-bar button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+.tab-icon { display: grid; place-items: center; width: 52px; height: 32px; border-radius: 16px; transition: background 0.2s; }
+.tab-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tab-icon circle { fill: currentColor; stroke: none; }
+#tab-bar button.selected { color: var(--blue); }
+#tab-bar button.selected .tab-icon { background: rgba(61, 155, 233, 0.18); }
 
-/* ---------- Cards and buttons ---------- */
+/* ---------- Cards ---------- */
 .card {
   background: var(--card);
   border: 1px solid var(--card-edge);
-  border-radius: 16px;
-  padding: 16px;
+  border-radius: 18px;
+  padding: 14px;
   margin-bottom: 12px;
 }
 .card-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.card-heading { margin-bottom: 10px; }
+.card-heading-tags { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.card-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.card-actions .icon-button { margin-left: auto; }
 
+.hero-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px; }
+.hero-card .figure-stage { width: 100%; }
+
+.type-pill {
+  display: inline-block; padding: 3px 11px; border-radius: 999px;
+  font-size: 14px; font-weight: 700; color: #fff;
+}
+.time-tag { font-size: 14px; font-weight: 700; color: var(--text); }
+
+.stat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.stat-chip {
+  padding: 5px 10px; border-radius: 10px;
+  background: var(--card-inner); border: 1px solid var(--card-edge);
+  font-size: 14px; font-weight: 600;
+}
+
+.done-banner {
+  margin-top: 12px; padding: 14px; border-radius: 14px; text-align: center;
+  background: rgba(31, 163, 91, 0.15); color: #43d07f;
+  font-family: "Barlow Semi Condensed", sans-serif; font-size: 20px; font-weight: 700;
+}
+
+/* ---------- Stick figures ---------- */
+.figure-stage {
+  position: relative; flex: none;
+  background: var(--figure-stage); border-radius: 12px; overflow: hidden;
+}
+.figure-stage.small { width: 56px; height: 56px; border-radius: 10px; }
+.figure-stage.medium { height: 150px; }
+.figure-stage.large { height: 290px; border-radius: 16px; }
+.figure { width: 100%; height: 100%; overflow: visible; }
+.figure-stage .figure { position: absolute; inset: 0; }
+.figure-stage.small .figure { padding: 4px; }
+.figure-stage.medium .figure, .figure-stage.large .figure { padding: 12px 0 6px; }
+.figure .limb { stroke: #fff; stroke-width: 5.5; stroke-linecap: round; }
+.figure .limb.far { stroke: #b9c4cc; }
+.figure .head { fill: #fff; }
+.figure .floor { stroke: #2b3b47; stroke-width: 1.5; }
+.figure .props { stroke: #5f7180; stroke-width: 3; stroke-linecap: round; fill: #5f7180; }
+.figure .props .water { fill: rgba(35, 130, 224, 0.28); stroke: none; }
+.figure .plate { fill: var(--action); }
+.figure .plate-hole { fill: #fff; }
+.figure .ball { fill: #ee8a1f; }
+.figure .ball-seam { stroke: #7a3b06; stroke-width: 1; fill: none; }
+
+/* An exercise line: figure, name, target, arrow */
+.exercise-list { display: flex; flex-direction: column; border-top: 1px solid var(--card-edge); margin: 0 -14px; }
+.exercise-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  padding: 10px 14px; border-bottom: 1px solid var(--card-edge);
+}
+.exercise-row:last-child { border-bottom: 0; }
+.exercise-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.exercise-row-text strong { font-size: 17px; }
+.chevron { color: var(--muted); font-size: 24px; line-height: 1; }
+.plan-card .exercise-list:last-child, .workout-card .exercise-list:last-child { margin-bottom: -14px; }
+
+/* ---------- Buttons ---------- */
 .primary-button {
   display: block; width: 100%;
-  padding: 16px;
+  padding: 15px; margin: 12px 0 14px;
   border-radius: 14px;
-  background: var(--accent); color: var(--accent-text);
+  background: var(--action); color: #fff;
   font-size: 18px; font-weight: 700;
-  margin: 8px 0 16px;
+  box-shadow: 0 6px 18px rgba(242, 72, 47, 0.25);
 }
-.small-button {
-  padding: 8px 14px; border-radius: 10px;
-  background: var(--accent); color: var(--accent-text);
-  font-size: 15px; font-weight: 700;
+.small-button { padding: 9px 20px; border-radius: 12px; background: var(--action); color: #fff; font-size: 16px; font-weight: 700; }
+.pill-button {
+  padding: 9px 18px; border-radius: 12px;
+  background: var(--card-inner); border: 1px solid var(--card-edge);
+  font-size: 16px; font-weight: 600;
 }
+.pill-button.selected { background: var(--blue); border-color: var(--blue); color: #fff; }
+.icon-button { width: 34px; height: 34px; border-radius: 50%; color: var(--muted); font-size: 15px; }
 .quiet-button { padding: 8px 10px; color: var(--muted); font-size: 15px; }
-.quiet-button.accent { color: var(--accent); font-weight: 600; }
-.text-button { color: var(--accent); font-size: 17px; }
+.quiet-button.accent { color: var(--blue); font-weight: 600; }
+.text-button { color: var(--blue); font-size: 17px; }
 .text-button.strong { font-weight: 700; }
+
+/* ---------- History ---------- */
+.day-heading {
+  font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 19px;
+  margin: 20px 2px 8px;
+}
+.day-heading:first-child { margin-top: 4px; }
+.workout-card-top { display: flex; gap: 12px; align-items: center; }
+.workout-card-body { flex: 1; min-width: 0; }
+.workout-title { font-weight: 700; font-size: 18px; }
+.workout-card .exercise-list { margin-top: 12px; }
+.workout-note { margin-top: 10px; color: var(--muted); font-size: 15px; }
+
+/* ---------- Week ---------- */
+.week-card { padding: 4px 14px; }
+.week-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--card-edge); margin: 0; color: var(--text); }
+.week-row:last-child { border-bottom: 0; }
+.week-row-date {
+  width: 40px; display: flex; flex-direction: column;
+  font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 24px; line-height: 1;
+}
+.week-row-date small { font-family: "Barlow", sans-serif; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.week-row.is-today .week-row-date { color: var(--blue); }
+.week-row select { flex: 1; margin: 0; padding: 9px 12px; border-radius: 999px; font-weight: 700; font-size: 16px; }
+.week-weeks-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0; color: var(--text); font-size: 17px; }
+.week-weeks-row input { width: 45%; margin: 0; }
+
+/* ---------- Moves ---------- */
+.move-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.move-tile {
+  display: flex; flex-direction: column; gap: 2px; text-align: left;
+  background: var(--card); border: 1px solid var(--card-edge); border-radius: 16px; padding: 8px 8px 10px;
+}
+.move-tile .figure-stage { margin-bottom: 6px; }
+.move-tile strong { font-size: 16px; padding: 0 4px; }
+.move-tile .muted { font-size: 13px; padding: 0 4px; }
+
+#move-sheet {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(3, 8, 12, 0.6);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  animation: fade-in 0.18s ease-out;
+}
+.move-sheet-panel {
+  position: relative; width: 100%; max-width: 560px;
+  background: var(--card); border: 1px solid var(--card-edge); border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+  padding: 14px 14px calc(env(safe-area-inset-bottom) + 26px);
+  animation: slide-up 0.25s ease-out;
+}
+.move-sheet-panel .close-button {
+  position: absolute; top: 24px; right: 24px; z-index: 1;
+  width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 14px;
+}
+.move-controls { display: flex; justify-content: center; gap: 10px; margin: 12px 0 16px; }
+#move-sheet-muscles { margin: 4px 0 0; font-size: 15px; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- Forms ---------- */
 label { display: block; color: var(--muted); font-size: 14px; margin-top: 18px; }
@@ -99,30 +265,34 @@ input, select {
   margin-top: 6px; padding: 12px;
   font: inherit; font-size: 17px; /* 16px+ stops iPhone Safari zooming in */
   color: var(--text);
-  background: var(--card);
+  background: var(--card-inner);
   border: 1px solid var(--card-edge);
   border-radius: 12px;
 }
+input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
 input[type="checkbox"] { display: inline-block; width: auto; margin: 0 8px 0 0; }
 .check-row { display: flex; align-items: center; margin: 12px 0; color: var(--text); }
 
-.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
-.chip {
-  flex: none; padding: 9px 16px; border-radius: 999px;
-  background: var(--card); border: 1px solid var(--card-edge);
-  font-size: 16px; font-weight: 600;
+/* Activity type picker: a grid of figure tiles */
+.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 0 12px; }
+.type-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 4px 8px; border-radius: 14px;
+  background: var(--card); border: 2px solid var(--card-edge);
+  font-size: 14px; font-weight: 700;
 }
-.chip.selected { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-.chip.add-chip { color: var(--accent); }
+.type-tile .figure { width: 46px; height: 46px; }
+.type-tile.selected { border-color: var(--type-color); background: color-mix(in srgb, var(--type-color) 22%, var(--card)); }
+.add-chip { color: var(--blue); justify-content: center; }
+.add-plus { font-size: 30px; line-height: 46px; font-weight: 400; }
 
-.segmented { display: flex; background: var(--card); border: 1px solid var(--card-edge); border-radius: 12px; padding: 3px; margin-top: 18px; }
+.segmented { display: flex; background: var(--card-inner); border: 1px solid var(--card-edge); border-radius: 12px; padding: 3px; margin-top: 18px; }
 .segmented button { flex: 1; padding: 9px; border-radius: 9px; font-size: 15px; font-weight: 600; color: var(--muted); }
-.segmented button.selected { background: var(--accent); color: var(--accent-text); }
+.segmented button.selected { background: var(--blue); color: #fff; }
 
 .felt { display: flex; gap: 8px; }
-.felt button { flex: 1; padding: 12px 0; border-radius: 12px; background: var(--card); border: 1px solid var(--card-edge); font-weight: 700; }
-.felt button.selected { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.felt button { flex: 1; padding: 12px 0; border-radius: 12px; background: var(--card-inner); border: 1px solid var(--card-edge); font-weight: 700; }
+.felt button.selected { background: var(--blue); border-color: var(--blue); color: #fff; }
 
 #note-input, #saved-workout-name-input { margin-top: 18px; }
 #saved-workout-name-input { margin-top: 0; margin-bottom: 14px; font-weight: 700; }
@@ -133,7 +303,7 @@ input[type="checkbox"] { display: inline-block; width: auto; margin: 0 8px 0 0; 
 .lift-line .numbers { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
 .remove-line-button { align-self: end; padding: 10px; color: var(--danger); font-size: 18px; }
 
-/* ---------- Sheet ---------- */
+/* ---------- Log sheet ---------- */
 #log-sheet {
   position: fixed; inset: 0; z-index: 30;
   background: var(--background);
@@ -143,20 +313,16 @@ input[type="checkbox"] { display: inline-block; width: auto; margin: 0 8px 0 0; 
 #log-sheet[hidden] { display: none; }
 @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet-header {
-  position: sticky; top: 0;
+  position: sticky; top: 0; z-index: 1;
   display: flex; justify-content: space-between; align-items: center;
   padding: calc(env(safe-area-inset-top) + 14px) 16px 14px;
-  background: var(--background);
-  border-bottom: 1px solid var(--card-edge);
+  background: var(--header-band);
 }
+.sheet-header h2 { font-family: "Barlow Semi Condensed", sans-serif; font-size: 21px; }
+.sheet-header .text-button { color: #fff; }
+.sheet-header button[type="submit"] { background: var(--action); padding: 6px 16px; border-radius: 10px; }
 .sheet-body { max-width: 560px; margin: 0 auto; padding: 16px 16px calc(env(safe-area-inset-bottom) + 48px); }
 
-/* ---------- Lists ---------- */
-.day-heading { color: var(--muted); font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin: 22px 0 8px; }
-.workout-card { display: flex; gap: 12px; }
-.type-bar { flex: none; width: 5px; border-radius: 3px; }
-.workout-card-body { flex: 1; min-width: 0; }
-.workout-title { font-weight: 700; }
-.week-day-label { display: flex; justify-content: space-between; align-items: center; color: var(--text); font-size: 17px; margin-top: 0; padding: 6px 0; }
-.week-day-label select { width: 55%; margin: 0; padding: 9px; }
-.empty-state { text-align: center; color: var(--muted); padding: 40px 12px; }
+.empty-state { text-align: center; color: var(--muted); }
+.empty-state .figure-stage { margin: 8px 0; width: 100%; }
+.empty-state p { font-size: 17px; font-weight: 600; }

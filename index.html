@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
+  <meta name="theme-color" content="#0b141a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Fitness">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="fonts/barlow-semi-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <title>Fitness Tracker</title>
 </head>
@@ -19,11 +20,36 @@
   <main id="screen"></main>
 
   <nav id="tab-bar">
-    <button data-action="go-tab" data-tab="today">Today</button>
-    <button data-action="go-tab" data-tab="history">History</button>
-    <button data-action="go-tab" data-tab="workouts">Workouts</button>
-    <button data-action="go-tab" data-tab="week">Week</button>
+    <button data-action="go-tab" data-tab="today">
+      <span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Today
+    </button>
+    <button data-action="go-tab" data-tab="history">
+      <span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span>History
+    </button>
+    <button data-action="go-tab" data-tab="workouts">
+      <span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M3 12h18M6 8v8M9 9.5v5M18 8v8M15 9.5v5"/></svg></span>Workouts
+    </button>
+    <button data-action="go-tab" data-tab="week">
+      <span class="tab-icon"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span>Week
+    </button>
+    <button data-action="go-tab" data-tab="moves">
+      <span class="tab-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/></svg></span>Moves
+    </button>
   </nav>
+
+  <!-- Move sheet: a big animated stick figure for one exercise -->
+  <div id="move-sheet" hidden>
+    <div class="move-sheet-panel">
+      <button type="button" class="close-button" data-action="close-move" aria-label="Close">✕</button>
+      <div id="move-sheet-figure" class="figure-stage large"></div>
+      <div class="move-controls">
+        <button type="button" id="pause-move-button" class="pill-button">❚❚ Pause</button>
+        <button type="button" id="slow-move-button" class="pill-button">Slow motion</button>
+      </div>
+      <h2 id="move-sheet-name" class="display-title"></h2>
+      <p id="move-sheet-muscles" class="muted"></p>
+    </div>
+  </div>
 
   <!-- Log sheet: slides up to log a workout, or to build a saved workout -->
   <div id="log-sheet" hidden>

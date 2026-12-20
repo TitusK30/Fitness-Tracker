@@ -5,8 +5,9 @@ import {
 } from "./store.js";
 import {
   getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, getMondayOfThisCentralWeek,
-  countDaysBetween, formatCentralDay, formatCentralTime, toDateTimeLocalValue,
+  countDaysBetween, formatCentralDay, formatCentralTime, toDateTimeLocalValue, addDaysToDate,
 } from "./dates.js";
+import { MOVES, findMove, findMoveIdForExercise, findMoveIdForActivityType, buildFigureSvg } from "./figures.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
 const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -33,7 +34,7 @@ function drawCurrentTab() {
   for (const tabButton of document.querySelectorAll("#tab-bar button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
-  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab };
+  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, moves: drawMovesTab };
   screenElement.innerHTML = tabDrawers[currentTab]();
   window.scrollTo(0, 0);
 }
@@ -58,7 +59,66 @@ document.addEventListener("click", (event) => {
   if (action === "delete-workout") deleteWorkout(id);
   if (action === "save-plan") savePlan();
   if (action === "delete-plan") deletePlan();
+  if (action === "open-move") openMoveSheet(actionButton.dataset.move);
+  if (action === "close-move") closeMoveSheet();
 });
+
+
+// ============================================================
+// Shared look: the blue band at the top of every tab, pills, figures
+// ============================================================
+
+function buildHeaderBandHtml(title, subtitle = "", rightSideHtml = "", bottomHtml = "") {
+  return `
+    <header class="header-band">
+      <div class="header-band-row">
+        <div>
+          <h1 class="display-title">${title}</h1>
+          ${subtitle ? `<div class="header-subtitle">${subtitle}</div>` : ""}
+        </div>
+        ${rightSideHtml}
+      </div>
+      ${bottomHtml}
+    </header>`;
+}
+
+function buildTypePillHtml(activityType) {
+  return `<span class="type-pill" style="background:${activityType?.color ?? "#5b6b78"}">${escapeHtml(activityType?.name ?? "Workout")}</span>`;
+}
+
+function getMoveIdForType(activityType) {
+  return findMoveIdForActivityType(activityType?.id, activityType?.name);
+}
+
+// A dark rounded box with a stick figure standing on a floor line.
+function buildFigureStageHtml(moveId, size = "small") {
+  return `<div class="figure-stage ${size}">${buildFigureSvg(moveId, { isStill: size === "small" })}</div>`;
+}
+
+// One exercise line: figure, name, sets x reps. Tap to watch the move.
+function buildExerciseRowHtml(exerciseSet) {
+  const moveId = findMoveIdForExercise(exerciseSet.exercise_name);
+  const setsAndReps = exerciseSet.sets && exerciseSet.reps ? `${exerciseSet.sets} × ${exerciseSet.reps}`
+    : exerciseSet.sets ? `${exerciseSet.sets} sets`
+    : exerciseSet.reps ? `${exerciseSet.reps} reps` : "";
+  const weight = exerciseSet.weight_lbs ? `${exerciseSet.weight_lbs} lb` : "";
+  const target = [setsAndReps, weight].filter(Boolean).join(" · ");
+  return `
+    <button class="exercise-row" data-action="open-move" data-move="${moveId}">
+      ${buildFigureStageHtml(moveId)}
+      <span class="exercise-row-text">
+        <strong>${escapeHtml(exerciseSet.exercise_name)}</strong>
+        ${target ? `<span class="muted">${escapeHtml(target)}</span>` : ""}
+      </span>
+      <span class="chevron">›</span>
+    </button>`;
+}
+
+function buildStatChipsHtml(statTexts) {
+  const nonEmptyStats = statTexts.filter(Boolean);
+  if (nonEmptyStats.length === 0) return "";
+  return `<div class="stat-chips">${nonEmptyStats.map((statText) => `<span class="stat-chip">${escapeHtml(statText)}</span>`).join("")}</div>`;
+}
 
 
 // ============================================================
@@ -66,33 +126,79 @@ document.addEventListener("click", (event) => {
 // ============================================================
 
 function drawTodayTab() {
-  const todayLabel = formatCentralDay(new Date());
+  const mondayDate = getMondayOfThisCentralWeek();
+  const todayDate = getTodayCentralDate();
+  const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
+  const activeDaysThisWeek = thisWeekDates.filter((date) => findWorkoutsOnDate(date).length > 0).length;
+
+  const weekStripHtml = `
+    <div class="week-strip">
+      ${thisWeekDates.map((date, dayIndex) => {
+        const firstWorkoutThatDay = findWorkoutsOnDate(date)[0];
+        const dayColor = firstWorkoutThatDay ? findActivityType(firstWorkoutThatDay.activityTypeId)?.color ?? "#5b6b78" : "";
+        return `
+          <div class="week-strip-day ${date === todayDate ? "is-today" : ""}">
+            <span>${DAY_NAMES_MONDAY_FIRST[dayIndex][0]}</span>
+            <span class="week-strip-dot" ${dayColor ? `style="background:${dayColor};border-color:${dayColor}"` : ""}>
+              ${firstWorkoutThatDay ? "✓" : Number(date.slice(8))}
+            </span>
+          </div>`;
+      }).join("")}
+    </div>`;
+
   return `
-    <h1>Today</h1>
-    <p class="subtitle">${todayLabel}</p>
-    ${buildTodayCardHtml()}
-    <button class="primary-button" data-action="log-workout">+ Log workout</button>`;
+    ${buildHeaderBandHtml("Today", formatCentralDay(new Date()), buildProgressRingHtml(activeDaysThisWeek, 7), weekStripHtml)}
+    <div class="tab-body">
+      ${buildTodayCardHtml()}
+      <button class="primary-button" data-action="log-workout">+ Log workout</button>
+    </div>`;
+}
+
+function findWorkoutsOnDate(centralDate) {
+  return data.workouts.filter((workout) => getCentralDate(workout.performedAt) === centralDate);
+}
+
+// A ring that fills as the week fills up, with the count in the middle.
+function buildProgressRingHtml(doneCount, totalCount) {
+  const ringCircumference = 2 * Math.PI * 26;
+  const filledLength = ringCircumference * Math.min(doneCount / totalCount, 1);
+  return `
+    <div class="progress-ring">
+      <svg viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="26" class="ring-track"/>
+        ${doneCount > 0 ? `<circle cx="32" cy="32" r="26" class="ring-fill" stroke-dasharray="${filledLength} ${ringCircumference}"/>` : ""}
+      </svg>
+      <span>${doneCount}<small>/${totalCount}</small></span>
+    </div>`;
 }
 
 function buildTodayCardHtml() {
   const plan = data.plan;
   if (!plan) {
     return `
-      <div class="card card-row">
-        <div><strong>No plan yet</strong><div class="muted">Arrange saved workouts across your week.</div></div>
-        <button class="small-button" data-action="go-tab" data-tab="week">Plan week</button>
+      <div class="card hero-card">
+        ${buildFigureStageHtml("jumpingjack", "medium")}
+        <button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>
       </div>`;
   }
 
   const daysSincePlanStart = countDaysBetween(plan.startDate, getTodayCentralDate());
   const planHasEnded = plan.numberOfWeeks && daysSincePlanStart >= plan.numberOfWeeks * 7;
   if (planHasEnded) {
-    return `<div class="card"><strong>${escapeHtml(plan.name)}</strong> has finished.<div class="muted">Edit it in the Week tab to run it again.</div></div>`;
+    return `
+      <div class="card hero-card">
+        <h2 class="display-title">Plan finished 🎉</h2>
+        <button class="pill-button" data-action="go-tab" data-tab="week">Run it again</button>
+      </div>`;
   }
 
   const todaysSavedWorkout = findSavedWorkout(plan.days[getTodayCentralDayOfWeek()]);
   if (!todaysSavedWorkout) {
-    return `<div class="card"><strong>Rest day</strong><div class="muted">Any workout you log still counts.</div></div>`;
+    return `
+      <div class="card hero-card">
+        ${buildFigureStageHtml("stretch", "medium")}
+        <h2 class="display-title">Rest day</h2>
+      </div>`;
   }
 
   const isDoneToday = data.workouts.some((workout) =>
@@ -100,11 +206,51 @@ function buildTodayCardHtml() {
     getCentralDate(workout.performedAt) === getTodayCentralDate());
 
   return `
-    <div class="card card-row">
-      <div><div class="muted">Today's plan</div><strong>${escapeHtml(todaysSavedWorkout.name)}</strong></div>
+    <div class="card plan-card ${isDoneToday ? "is-done" : ""}">
+      ${buildSavedWorkoutTopHtml(todaysSavedWorkout)}
+      ${buildSavedWorkoutRowsHtml(todaysSavedWorkout)}
       ${isDoneToday
-        ? `<strong>Done ✅</strong>`
-        : `<button class="small-button" data-action="start-saved-workout" data-id="${todaysSavedWorkout.id}">Start</button>`}
+        ? `<div class="done-banner">✓ Done</div>`
+        : `<button class="primary-button" data-action="start-saved-workout" data-id="${todaysSavedWorkout.id}">Start</button>`}
+    </div>`;
+}
+
+// Name, type pill and time: the top of a saved workout card.
+function buildSavedWorkoutTopHtml(savedWorkout) {
+  const activityType = findActivityType(savedWorkout.activityTypeId);
+  return `
+    <div class="card-heading">
+      <h2 class="display-title">${escapeHtml(savedWorkout.name)}</h2>
+      <div class="card-heading-tags">
+        ${buildTypePillHtml(activityType)}
+        ${savedWorkout.targetDurationMinutes ? `<span class="time-tag">◷ ${savedWorkout.targetDurationMinutes} min</span>` : ""}
+      </div>
+    </div>`;
+}
+
+// Lifts list each exercise with its figure. Other types show one row with the targets.
+function buildSavedWorkoutRowsHtml(savedWorkout) {
+  const targetDetails = savedWorkout.targetDetails ?? {};
+  const exerciseSets = targetDetails.exercise_sets ?? [];
+  if (exerciseSets.length) {
+    return `<div class="exercise-list">${exerciseSets.map(buildExerciseRowHtml).join("")}</div>`;
+  }
+  const activityType = findActivityType(savedWorkout.activityTypeId);
+  const moveId = getMoveIdForType(activityType);
+  const targets = [
+    targetDetails.activity_name,
+    targetDetails.distance_miles && `${targetDetails.distance_miles} mi`,
+    targetDetails.laps && `${targetDetails.laps} laps`,
+    targetDetails.stroke,
+  ].filter(Boolean).join(" · ");
+  return `
+    <div class="exercise-list">
+      <button class="exercise-row" data-action="open-move" data-move="${moveId}">
+        ${buildFigureStageHtml(moveId)}
+        <span class="exercise-row-text"><strong>${escapeHtml(activityType?.name ?? "Workout")}</strong>
+          ${targets ? `<span class="muted">${escapeHtml(targets)}</span>` : ""}</span>
+        <span class="chevron">›</span>
+      </button>
     </div>`;
 }
 
@@ -116,10 +262,11 @@ function buildTodayCardHtml() {
 function drawHistoryTab() {
   const newestFirst = [...data.workouts].sort((a, b) => b.performedAt.localeCompare(a.performedAt));
   if (newestFirst.length === 0) {
-    return `<h1>History</h1><p class="empty-state">No workouts yet.<br>Tap Today, then Log workout.</p>`;
+    return `${buildHeaderBandHtml("History")}
+      <div class="tab-body empty-state">${buildFigureStageHtml("run", "medium")}<p>No workouts yet</p></div>`;
   }
 
-  let historyHtml = `<h1>History</h1>`;
+  let historyHtml = `${buildHeaderBandHtml("History", `${newestFirst.length} workout${newestFirst.length === 1 ? "" : "s"}`)}<div class="tab-body">`;
   let previousDayLabel = "";
   for (const workout of newestFirst) {
     const dayLabel = formatCentralDay(workout.performedAt);
@@ -129,49 +276,46 @@ function drawHistoryTab() {
     }
     historyHtml += buildWorkoutCardHtml(workout);
   }
-  return historyHtml;
+  return historyHtml + `</div>`;
 }
 
 function buildWorkoutCardHtml(workout) {
   const activityType = findActivityType(workout.activityTypeId);
   const typeName = activityType?.name ?? "Workout";
   const details = workout.details ?? {};
-  const displayTitle = details.activity_name ? `${typeName}: ${details.activity_name}` : typeName;
 
-  const summaryParts = [];
-  if (details.distance_miles) summaryParts.push(`${details.distance_miles} mi`);
-  if (details.laps) summaryParts.push(`${details.laps} laps`);
-  if (details.stroke) summaryParts.push(details.stroke);
-  if (workout.durationMinutes) summaryParts.push(`${workout.durationMinutes} min`);
+  const workoutTitle = details.activity_name || findSavedWorkout(workout.savedWorkoutId)?.name || typeName;
   const paceOrSpeed = describePaceOrSpeed(typeName, details.distance_miles, workout.durationMinutes);
-  if (paceOrSpeed) summaryParts.push(paceOrSpeed);
-  if (workout.howItFelt) summaryParts.push(`felt ${workout.howItFelt}/5`);
+  const statsHtml = buildStatChipsHtml([
+    details.distance_miles && `${details.distance_miles} mi`,
+    details.laps && `${details.laps} laps`,
+    details.stroke,
+    workout.durationMinutes && `◷ ${workout.durationMinutes} min`,
+    paceOrSpeed,
+    workout.howItFelt && `${"●".repeat(workout.howItFelt)}${"○".repeat(5 - workout.howItFelt)}`,
+  ]);
 
   return `
     <div class="card workout-card">
-      <div class="type-bar" style="background:${activityType?.color ?? "#888"}"></div>
-      <div class="workout-card-body">
-        <div class="card-row">
-          <span class="workout-title">${escapeHtml(displayTitle)}</span>
-          <span class="muted">${formatCentralTime(workout.performedAt)}</span>
+      <div class="workout-card-top">
+        ${buildFigureStageHtml(getMoveIdForType(activityType))}
+        <div class="workout-card-body">
+          <div class="card-row">
+            <span class="workout-title">${escapeHtml(workoutTitle)}</span>
+            <button class="icon-button" data-action="delete-workout" data-id="${workout.id}" aria-label="Delete workout">✕</button>
+          </div>
+          <div class="card-heading-tags">${workoutTitle === typeName ? "" : buildTypePillHtml(activityType)}<span class="muted">${formatCentralTime(workout.performedAt)}</span></div>
         </div>
-        ${summaryParts.length ? `<div class="muted">${escapeHtml(summaryParts.join(" · "))}</div>` : ""}
-        ${buildExerciseSetsHtml(details.exercise_sets)}
-        ${workout.note ? `<div>${escapeHtml(workout.note)}</div>` : ""}
-        <button class="quiet-button" data-action="delete-workout" data-id="${workout.id}">Delete</button>
       </div>
+      ${statsHtml}
+      ${buildExerciseSetsHtml(details.exercise_sets)}
+      ${workout.note ? `<div class="workout-note">${escapeHtml(workout.note)}</div>` : ""}
     </div>`;
 }
 
 function buildExerciseSetsHtml(exerciseSets = []) {
-  return exerciseSets
-    .map((exerciseSet) => {
-      const setsAndReps = [exerciseSet.sets, exerciseSet.reps].filter(Boolean).join("×");
-      const weight = exerciseSet.weight_lbs ? ` @ ${exerciseSet.weight_lbs} lb` : "";
-      const exerciseNote = exerciseSet.exercise_note ? ` (${exerciseSet.exercise_note})` : "";
-      return `<div class="muted">${escapeHtml(`${exerciseSet.exercise_name} ${setsAndReps}${weight}${exerciseNote}`)}</div>`;
-    })
-    .join("");
+  if (exerciseSets.length === 0) return "";
+  return `<div class="exercise-list">${exerciseSets.map(buildExerciseRowHtml).join("")}</div>`;
 }
 
 // Pace (min per mile) for runs and distance types, speed (mph) for bike rides.
@@ -204,28 +348,23 @@ function drawWorkoutsTab() {
   const savedWorkoutCardsHtml = [...data.savedWorkouts]
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((savedWorkout) => `
-      <div class="card">
-        <div class="card-row">
-          <strong>${escapeHtml(savedWorkout.name)}</strong>
+      <div class="card plan-card">
+        ${buildSavedWorkoutTopHtml(savedWorkout)}
+        ${buildSavedWorkoutRowsHtml(savedWorkout)}
+        <div class="card-actions">
           <button class="small-button" data-action="start-saved-workout" data-id="${savedWorkout.id}">Start</button>
+          <button class="pill-button" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
+          <button class="icon-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}" aria-label="Delete workout">✕</button>
         </div>
-        <div class="muted">${escapeHtml(describeSavedWorkout(savedWorkout))}</div>
-        <button class="quiet-button accent" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
-        <button class="quiet-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}">Delete</button>
       </div>`)
     .join("");
 
   return `
-    <h1>Workouts</h1>
-    <p class="subtitle">Build one, like Push Day, then start it any time.</p>
-    <button class="primary-button" data-action="new-saved-workout">+ New workout</button>
-    ${savedWorkoutCardsHtml || `<p class="empty-state">No saved workouts yet.</p>`}`;
-}
-
-function describeSavedWorkout(savedWorkout) {
-  const typeName = findActivityType(savedWorkout.activityTypeId)?.name ?? "Workout";
-  const exerciseNames = (savedWorkout.targetDetails.exercise_sets ?? []).map((exerciseSet) => exerciseSet.exercise_name);
-  return exerciseNames.length ? `${typeName}: ${exerciseNames.join(", ")}` : typeName;
+    ${buildHeaderBandHtml("Workouts", "Build it once, start it any time")}
+    <div class="tab-body">
+      <button class="primary-button" data-action="new-saved-workout">+ New workout</button>
+      ${savedWorkoutCardsHtml || `<div class="empty-state">${buildFigureStageHtml("bench", "medium")}<p>No saved workouts yet</p></div>`}
+    </div>`;
 }
 
 function deleteSavedWorkout(savedWorkoutId) {
@@ -249,40 +388,49 @@ function deleteSavedWorkout(savedWorkoutId) {
 function drawWeekTab() {
   if (data.savedWorkouts.length === 0) {
     return `
-      <h1>Week</h1>
-      <p class="empty-state">Build a workout first, then arrange it across your week.<br><br>
-        <button class="small-button" data-action="go-tab" data-tab="workouts">Go to Workouts</button></p>`;
+      ${buildHeaderBandHtml("Week")}
+      <div class="tab-body empty-state">${buildFigureStageHtml("overhead", "medium")}
+        <p>Build a workout first</p>
+        <button class="pill-button" data-action="go-tab" data-tab="workouts">Go to Workouts</button></div>`;
   }
 
   const plan = data.plan;
+  const mondayDate = getMondayOfThisCentralWeek();
+  const todayDate = getTodayCentralDate();
   const dayRowsHtml = DAY_NAMES_MONDAY_FIRST
     .map((dayName, dayIndex) => {
       const dayOfWeek = dayIndex + 1;
+      const date = addDaysToDate(mondayDate, dayIndex);
       const plannedId = plan?.days[dayOfWeek];
+      const plannedType = findActivityType(findSavedWorkout(plannedId)?.activityTypeId);
       const savedWorkoutOptionsHtml = data.savedWorkouts
         .map((savedWorkout) =>
           `<option value="${savedWorkout.id}" ${savedWorkout.id === plannedId ? "selected" : ""}>${escapeHtml(savedWorkout.name)}</option>`)
         .join("");
       return `
-        <label class="week-day-label">${dayName}
-          <select class="plan-day-select" data-day-of-week="${dayOfWeek}">
+        <label class="week-row ${date === todayDate ? "is-today" : ""}">
+          <span class="week-row-date"><small>${dayName.slice(0, 3)}</small>${Number(date.slice(8))}</span>
+          <select class="plan-day-select" data-day-of-week="${dayOfWeek}"
+            style="${plannedType ? `background-color:${plannedType.color};border-color:${plannedType.color}` : ""}">
             <option value="">Rest</option>${savedWorkoutOptionsHtml}
           </select>
+          ${buildFigureStageHtml(plannedType ? getMoveIdForType(plannedType) : "stretch")}
         </label>`;
     })
     .join("");
 
   return `
-    <h1>Week</h1>
-    <p class="subtitle">Pick a workout for each day. Blank is a rest day.</p>
-    <div class="card">${dayRowsHtml}</div>
-    <div class="card">
-      <label class="week-day-label">Weeks to run
-        <input id="plan-weeks-input" type="number" min="1" step="1" inputmode="numeric" placeholder="Forever" value="${plan?.numberOfWeeks ?? ""}" style="width:55%;margin:0">
-      </label>
-    </div>
-    <button class="primary-button" data-action="save-plan">Save plan</button>
-    ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}`;
+    ${buildHeaderBandHtml("Week", "Monday to Sunday")}
+    <div class="tab-body">
+      <div class="card week-card">${dayRowsHtml}</div>
+      <div class="card">
+        <label class="week-weeks-row">Weeks to run
+          <input id="plan-weeks-input" type="number" min="1" step="1" inputmode="numeric" placeholder="Forever" value="${plan?.numberOfWeeks ?? ""}">
+        </label>
+      </div>
+      <button class="primary-button" data-action="save-plan">Save plan</button>
+      ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
+    </div>`;
 }
 
 function savePlan() {
@@ -308,6 +456,55 @@ function deletePlan() {
   saveData();
   drawCurrentTab();
 }
+
+
+// ============================================================
+// Moves tab (every stick figure, tap one to watch it big)
+// ============================================================
+
+function drawMovesTab() {
+  const moveTilesHtml = MOVES.map((move) => `
+    <button class="move-tile" data-action="open-move" data-move="${move.id}">
+      <div class="figure-stage medium">${buildFigureSvg(move.id)}</div>
+      <strong>${escapeHtml(move.name)}</strong>
+      <span class="muted">${escapeHtml(move.muscles)}</span>
+    </button>`).join("");
+  return `
+    ${buildHeaderBandHtml("Moves", "Tap one to watch it")}
+    <div class="tab-body"><div class="move-grid">${moveTilesHtml}</div></div>`;
+}
+
+function openMoveSheet(moveId) {
+  const move = findMove(moveId);
+  if (!move) return;
+  element("move-sheet-figure").innerHTML = buildFigureSvg(move.id);
+  element("move-sheet-name").textContent = move.name;
+  element("move-sheet-muscles").textContent = move.muscles;
+  element("pause-move-button").textContent = "❚❚ Pause";
+  element("slow-move-button").classList.remove("selected");
+  element("move-sheet").hidden = false;
+}
+
+function closeMoveSheet() {
+  element("move-sheet").hidden = true;
+  element("move-sheet-figure").innerHTML = "";
+}
+
+// Tapping the dark area around the panel closes it too.
+element("move-sheet").addEventListener("click", (event) => {
+  if (event.target === element("move-sheet")) closeMoveSheet();
+});
+
+element("pause-move-button").addEventListener("click", () => {
+  const bigFigure = element("move-sheet-figure").querySelector("svg");
+  const isNowPaused = bigFigure.toggleAttribute("data-paused");
+  element("pause-move-button").textContent = isNowPaused ? "▶ Play" : "❚❚ Pause";
+});
+
+element("slow-move-button").addEventListener("click", () => {
+  const bigFigure = element("move-sheet-figure").querySelector("svg");
+  element("slow-move-button").classList.toggle("selected", bigFigure.toggleAttribute("data-slow"));
+});
 
 
 // ============================================================
@@ -359,11 +556,18 @@ element("cancel-log-button").addEventListener("click", closeSheet);
 
 function drawTypeChips() {
   const typeChipsHtml = getAllActivityTypes()
-    .map((activityType) => `
-      <button type="button" class="chip ${activityType.id === selectedActivityTypeId ? "selected" : ""}"
-        data-type-id="${activityType.id}">${escapeHtml(activityType.name)}</button>`)
+    .map((activityType) => {
+      const isSelected = activityType.id === selectedActivityTypeId;
+      return `
+      <button type="button" class="chip type-tile ${isSelected ? "selected" : ""}" data-type-id="${activityType.id}"
+        style="--type-color:${activityType.color}">
+        ${buildFigureSvg(getMoveIdForType(activityType), { isStill: !isSelected })}
+        <span>${escapeHtml(activityType.name)}</span>
+      </button>`;
+    })
     .join("");
-  element("type-chips").innerHTML = typeChipsHtml + `<button type="button" class="chip add-chip" data-type-id="__new__">+ New</button>`;
+  element("type-chips").innerHTML = typeChipsHtml +
+    `<button type="button" class="chip type-tile add-chip" data-type-id="__new__"><span class="add-plus">+</span><span>New</span></button>`;
 }
 
 element("type-chips").addEventListener("click", (event) => {
