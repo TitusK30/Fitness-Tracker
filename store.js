@@ -6,17 +6,20 @@ const STORAGE_KEY = "fitness-tracker-data";
 // Activity types are a list, not hardcoded in the screens. "fields" says which extra inputs
 // the log form shows: exercise_sets, distance_miles, laps, stroke, activity_name.
 export const BUILT_IN_ACTIVITY_TYPES = [
-  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  color: "#ff7a1a" },
-  { id: "run",        name: "Run",        fields: ["distance_miles"], color: "#3fb68b" },
-  { id: "bike",       name: "Bike",       fields: ["distance_miles"], color: "#4c9aff" },
-  { id: "swim",       name: "Swim",       fields: ["laps", "stroke"], color: "#22c3d6" },
-  { id: "basketball", name: "Basketball", fields: [],                 color: "#f0b429" },
-  { id: "other",      name: "Other",      fields: ["activity_name"],  color: "#a78bfa" },
+  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  color: "#6c4ee6" },
+  { id: "run",        name: "Run",        fields: ["distance_miles"], color: "#1fa35b" },
+  { id: "bike",       name: "Bike",       fields: ["distance_miles"], color: "#ee8a1f" },
+  { id: "swim",       name: "Swim",       fields: ["laps", "stroke"], color: "#2382e0" },
+  { id: "basketball", name: "Basketball", fields: [],                 color: "#d4572b" },
+  { id: "other",      name: "Other",      fields: ["activity_name"],  color: "#159c92" },
 ];
 
-export const BUILT_IN_EXERCISES = ["Bench Press", "Squat", "Deadlift", "Overhead Press", "Barbell Row", "Pull-up"];
+export const BUILT_IN_EXERCISES = [
+  "Bench Press", "Squat", "Deadlift", "Overhead Press", "Barbell Row", "Pull-up",
+  "Push-up", "Lunge", "Biceps Curl", "Plank",
+];
 export const SWIM_STROKES = ["Freestyle", "Backstroke", "Breaststroke", "Butterfly", "Mixed"];
-const CUSTOM_TYPE_COLOR = "#e879a8";
+const CUSTOM_TYPE_COLOR = "#c84f94";
 
 function loadSavedData() {
   const emptyData = { customActivityTypes: [], customExercises: [], workouts: [], savedWorkouts: [], plan: null };

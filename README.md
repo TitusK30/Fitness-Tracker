@@ -14,6 +14,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **History:** newest first, grouped by day in Central time
 - **Workouts:** save a named workout like Push Day, with targets and notes per exercise
 - **Week:** arrange saved workouts Mon-Sun, repeat forever or for a set number of weeks
+- **Moves:** animated stick figures for each exercise. Tap any exercise to watch it, pause, or slow it down
 
 ## Files
 | File | What it does |
@@ -22,7 +23,8 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `app.js` | The screens and all button logic |
 | `store.js` | Saved data, activity types, exercises |
 | `dates.js` | Central-time week and day helpers |
-| `style.css` | Look and feel (light and dark automatically) |
+| `figures.js` | The animated stick figures (two poses per move) |
+| `style.css` | Look and feel (dark navy, blue header, Barlow font in `fonts/`) |
 | `sw.js` | Offline support |
 
 ## Put it online

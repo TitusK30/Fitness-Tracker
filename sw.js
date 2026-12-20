@@ -1,7 +1,10 @@
 // Keeps the app working offline (gyms often have bad signal).
 // Network first, so updates arrive as soon as there is a connection; the saved copy is the fallback.
 const CACHE_NAME = "fitness-tracker-files";
-const FILES_TO_KEEP = ["./", "index.html", "style.css", "app.js", "store.js", "dates.js", "manifest.webmanifest", "icon-180.png"];
+const FILES_TO_KEEP = [
+  "./", "index.html", "style.css", "app.js", "store.js", "dates.js", "figures.js", "manifest.webmanifest", "icon-180.png",
+  "fonts/barlow-400.woff2", "fonts/barlow-600.woff2", "fonts/barlow-700.woff2", "fonts/barlow-semi-condensed-700.woff2",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(FILES_TO_KEEP)));
