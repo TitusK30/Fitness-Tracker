@@ -31,8 +31,52 @@ const screenElement = element("screen");
 // Tabs
 // ============================================================
 
+// The one list of tabs. The bottom bar and the side menu are both built from it,
+// so a new tab only needs adding here (plus its drawer in drawCurrentTab).
+const TABS = [
+  { name: "today", label: "Today", iconSvg: `<path d="M5 12.5l4.5 4.5L19 7.5"/>` },
+  { name: "history", label: "History", iconSvg: `<path d="M5 7h14M5 12h14M5 17h14"/>` },
+  { name: "workouts", label: "Workouts", iconSvg: `<path d="M3 12h18M6 8v8M9 9.5v5M18 8v8M15 9.5v5"/>` },
+  { name: "week", label: "Plan", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
+  { name: "moves", label: "Moves", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
+];
+
+function buildTabButtonsHtml() {
+  return TABS.map((tab) => `
+    <button data-action="go-tab" data-tab="${tab.name}">
+      <span class="tab-icon"><svg viewBox="0 0 24 24">${tab.iconSvg}</svg></span>${tab.label}
+    </button>`).join("");
+}
+element("tab-bar").innerHTML = buildTabButtonsHtml();
+element("side-menu-panel").innerHTML = buildTabButtonsHtml();
+
+function openSideMenu() {
+  element("side-menu").classList.remove("side-menu-closed");
+  element("side-menu").setAttribute("aria-hidden", "false");
+}
+function closeSideMenu() {
+  element("side-menu").classList.add("side-menu-closed");
+  element("side-menu").setAttribute("aria-hidden", "true");
+}
+// Tapping the dark area beside the menu closes it.
+element("side-menu").addEventListener("click", (event) => {
+  if (event.target === element("side-menu")) closeSideMenu();
+});
+
+// iOS Home Screen apps can report a screen shorter than the real one, which leaves a strip
+// under the bottom bar. Measure that strip and push the bar down over it.
+function fitTabBarToScreenBottom() {
+  const isHomeScreenApp = navigator.standalone === true;
+  const isPortrait = window.innerHeight > window.innerWidth;
+  const missingStripHeight = isHomeScreenApp && isPortrait ? screen.height - window.innerHeight : 0;
+  const stripToCover = missingStripHeight > 0 && missingStripHeight < 120 ? missingStripHeight : 0;
+  document.documentElement.style.setProperty("--missing-bottom-strip", `${stripToCover}px`);
+}
+fitTabBarToScreenBottom();
+window.addEventListener("resize", fitTabBarToScreenBottom);
+
 function drawCurrentTab() {
-  for (const tabButton of document.querySelectorAll("#tab-bar button")) {
+  for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-panel button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
   const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, moves: drawMovesTab };
@@ -52,7 +96,8 @@ document.addEventListener("click", (event) => {
   if (!actionButton) return;
   const { action, id, tab } = actionButton.dataset;
 
-  if (action === "go-tab") goToTab(tab);
+  if (action === "go-tab") { closeSideMenu(); goToTab(tab); }
+  if (action === "open-side-menu") openSideMenu();
   if (action === "log-workout") openSheet({ mode: "log" });
   if (action === "start-saved-workout") openSheet({ mode: "log", startingSavedWorkout: findSavedWorkout(id) });
   if (action === "new-saved-workout") openSheet({ mode: "saved-workout" });
@@ -78,7 +123,10 @@ function buildHeaderBandHtml(title, subtitle = "", rightSideHtml = "", bottomHtm
   return `
     <header class="header-band">
       <div class="header-band-row">
-        <div>
+        <button class="menu-button" data-action="open-side-menu" aria-label="Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="header-title">
           <h1 class="display-title">${title}</h1>
           ${subtitle ? `<div class="header-subtitle">${subtitle}</div>` : ""}
         </div>
