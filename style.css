@@ -164,6 +164,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .figure .plate { fill: var(--action); }
 .figure .plate-hole { fill: #fff; }
 .figure .ball { fill: #ee8a1f; }
+.figure .board { fill: #e8f1f8; }
+.figure .cable { stroke: #8193a1; stroke-width: 1; }
 .figure .ball-seam { stroke: #7a3b06; stroke-width: 1; fill: none; }
 
 /* An exercise line: figure, name, target, arrow */
@@ -227,6 +229,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .week-weeks-row input { width: 45%; margin: 0; }
 
 /* ---------- Moves ---------- */
+.move-group-title { font-family: "Barlow Semi Condensed", sans-serif; font-size: 21px; margin: 18px 0 10px; }
+.move-group-title:first-child { margin-top: 0; }
 .move-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .move-tile {
   display: flex; flex-direction: column; gap: 2px; text-align: left;

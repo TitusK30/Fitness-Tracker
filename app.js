@@ -462,16 +462,21 @@ function deletePlan() {
 // Moves tab (every stick figure, tap one to watch it big)
 // ============================================================
 
+const MOVE_GROUPS_IN_ORDER = ["Strength", "Core", "Cardio", "Warm-up", "Stretches"];
+
 function drawMovesTab() {
-  const moveTilesHtml = MOVES.map((move) => `
-    <button class="move-tile" data-action="open-move" data-move="${move.id}">
-      <div class="figure-stage medium">${buildFigureSvg(move.id)}</div>
-      <strong>${escapeHtml(move.name)}</strong>
-      <span class="muted">${escapeHtml(move.muscles)}</span>
-    </button>`).join("");
+  const groupsHtml = MOVE_GROUPS_IN_ORDER.map((groupName) => {
+    const moveTilesHtml = MOVES.filter((move) => move.group === groupName).map((move) => `
+      <button class="move-tile" data-action="open-move" data-move="${move.id}">
+        <div class="figure-stage medium">${buildFigureSvg(move.id)}</div>
+        <strong>${escapeHtml(move.name)}</strong>
+        <span class="muted">${escapeHtml(move.muscles)}</span>
+      </button>`).join("");
+    return `<h2 class="move-group-title">${groupName}</h2><div class="move-grid">${moveTilesHtml}</div>`;
+  }).join("");
   return `
     ${buildHeaderBandHtml("Moves", "Tap one to watch it")}
-    <div class="tab-body"><div class="move-grid">${moveTilesHtml}</div></div>`;
+    <div class="tab-body">${groupsHtml}</div>`;
 }
 
 function openMoveSheet(moveId) {
