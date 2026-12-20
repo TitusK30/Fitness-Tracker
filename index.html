@@ -19,26 +19,13 @@
   <!-- The current tab is drawn in here by app.js -->
   <main id="screen"></main>
 
-  <nav id="tab-bar">
-    <button data-action="go-tab" data-tab="today">
-      <span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Today
-    </button>
-    <button data-action="go-tab" data-tab="history">
-      <span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></span>History
-    </button>
-    <button data-action="go-tab" data-tab="workouts">
-      <span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M3 12h18M6 8v8M9 9.5v5M18 8v8M15 9.5v5"/></svg></span>Workouts
-    </button>
-    <button data-action="go-tab" data-tab="week">
-      <span class="tab-icon"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span>Plan
-    </button>
-    <button data-action="go-tab" data-tab="moves">
-      <span class="tab-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/></svg></span>Moves
-    </button>
-    <button data-action="go-tab" data-tab="crew">
-      <span class="tab-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/></svg></span>Crew
-    </button>
-  </nav>
+  <!-- Both are filled from the TABS list in app.js, so they always show the same tabs -->
+  <nav id="tab-bar"></nav>
+
+  <!-- Side menu: slides in from the left when the three-bar button is tapped -->
+  <div id="side-menu" class="side-menu-closed" aria-hidden="true">
+    <nav id="side-menu-panel"></nav>
+  </div>
 
   <!-- Move sheet: a big animated stick figure for one exercise -->
   <div id="move-sheet" hidden>
