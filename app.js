@@ -8,6 +8,9 @@ import {
   countDaysBetween, formatCentralDay, formatCentralTime, toDateTimeLocalValue, addDaysToDate,
 } from "./dates.js";
 import { MOVES, findMove, findMoveIdForExercise, findMoveIdForActivityType, buildFigureSvg } from "./figures.js";
+import {
+  drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrateLoggedWorkout, refreshCrewsInBackground,
+} from "./crew-screens.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
 const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -35,8 +38,16 @@ function drawCurrentTab() {
   for (const tabButton of document.querySelectorAll("#tab-bar button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
-  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, moves: drawMovesTab };
+  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, moves: drawMovesTab, crew: drawCrewTab };
   screenElement.innerHTML = tabDrawers[currentTab]();
+}
+
+// Redraw from other files (crew screens). onlyTab skips it when another tab is showing,
+// and a background redraw never wipes a box you are typing in.
+export function redrawCurrentTab({ onlyTab = null } = {}) {
+  if (onlyTab && onlyTab !== currentTab) return;
+  if (onlyTab && screenElement.contains(document.activeElement) && document.activeElement.matches("input")) return;
+  drawCurrentTab();
 }
 
 // Redraws keep the scroll spot (checking a row off); switching tabs starts at the top.
@@ -44,6 +55,7 @@ function goToTab(tabName) {
   currentTab = tabName;
   drawCurrentTab();
   window.scrollTo(0, 0);
+  if (tabName === "crew") refreshCrewsInBackground();
 }
 
 // One click handler for every button on the tabs. Each button says what it does in data-action.
@@ -74,7 +86,7 @@ document.addEventListener("click", (event) => {
 // Shared look: the blue band at the top of every tab, pills, figures
 // ============================================================
 
-function buildHeaderBandHtml(title, subtitle = "", rightSideHtml = "", bottomHtml = "") {
+export function buildHeaderBandHtml(title, subtitle = "", rightSideHtml = "", bottomHtml = "") {
   return `
     <header class="header-band">
       <div class="header-band-row">
@@ -97,7 +109,7 @@ function getMoveIdForType(activityType) {
 }
 
 // A dark rounded box with a stick figure standing on a floor line.
-function buildFigureStageHtml(moveId, size = "small") {
+export function buildFigureStageHtml(moveId, size = "small") {
   return `<div class="figure-stage ${size}">${buildFigureSvg(moveId, { isStill: size === "small" })}</div>`;
 }
 
@@ -140,7 +152,7 @@ function drawTodayTab() {
   const mondayDate = getMondayOfThisCentralWeek();
   const todayDate = getTodayCentralDate();
   const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
-  const activeDaysThisWeek = thisWeekDates.filter((date) => findWorkoutsOnDate(date).length > 0).length;
+  const activeDaysThisWeek = countMyWorkoutDaysThisWeek();
 
   const weekStripHtml = `
     <div class="week-strip">
@@ -158,11 +170,17 @@ function drawTodayTab() {
     </div>`;
 
   return `
-    ${buildHeaderBandHtml("Today", formatCentralDay(new Date()), buildProgressRingHtml(activeDaysThisWeek, 7), weekStripHtml)}
+    ${buildHeaderBandHtml("Today", formatCentralDay(new Date()),
+      `<div class="header-right">${buildTodayStreakButtonHtml()}${buildProgressRingHtml(activeDaysThisWeek, getMyWeeklyGoal())}</div>`, weekStripHtml)}
     <div class="tab-body">
       ${buildTodayCardHtml()}
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
     </div>`;
+}
+
+function countMyWorkoutDaysThisWeek() {
+  const mondayDate = getMondayOfThisCentralWeek();
+  return DAY_NAMES_MONDAY_FIRST.filter((dayName, dayIndex) => findWorkoutsOnDate(addDaysToDate(mondayDate, dayIndex)).length > 0).length;
 }
 
 function findWorkoutsOnDate(centralDate) {
@@ -952,6 +970,7 @@ function saveLoggedWorkout(durationMinutes, details) {
     return;
   }
 
+  const workoutDaysBefore = countMyWorkoutDaysThisWeek();
   data.workouts.push({
     id: newId(),
     activityTypeId: selectedActivityTypeId,
@@ -965,6 +984,8 @@ function saveLoggedWorkout(durationMinutes, details) {
   saveData();
   closeSheet();
   goToTab("history");
+  celebrateLoggedWorkout(workoutDaysBefore, countMyWorkoutDaysThisWeek());
+  refreshCrewsInBackground();
 }
 
 function saveSavedWorkout(targetDurationMinutes, targetDetails) {

@@ -35,6 +35,9 @@
     <button data-action="go-tab" data-tab="moves">
       <span class="tab-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/></svg></span>Moves
     </button>
+    <button data-action="go-tab" data-tab="crew">
+      <span class="tab-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/></svg></span>Crew
+    </button>
   </nav>
 
   <!-- Move sheet: a big animated stick figure for one exercise -->
@@ -50,6 +53,14 @@
       <p id="move-sheet-muscles" class="muted"></p>
       <p id="move-sheet-target" class="move-target" hidden></p>
       <button type="button" id="mark-done-button" class="primary-button" hidden>Mark as done</button>
+    </div>
+  </div>
+
+  <!-- Info sheet: streak, a friend, or your name and color (filled in by crew-screens.js) -->
+  <div id="info-sheet" hidden>
+    <div class="move-sheet-panel">
+      <button type="button" class="close-button" data-action="close-info" aria-label="Close">✕</button>
+      <div class="info-sheet-body"></div>
     </div>
   </div>
 
