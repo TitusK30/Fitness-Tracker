@@ -27,6 +27,59 @@ export const RACE_DISTANCES = [
   { label: "Half", miles: 13.1 }, { label: "Full", miles: 26.2 },
 ];
 
+// Extra conditions a goal can add, all met in the same set (or the same workout) to count.
+//   "225 lb" + reps 5 = a set of 5 or more at 225 or more
+//   + sets 3 = three such sets in one workout
+// "per" says where the condition is checked: "set" or "workout".
+export const GOAL_CONDITIONS = [
+  { id: "reps", label: "Reps", unit: "reps", per: "set", kinds: ["heavier"], startValue: 5, steps: [1, 5] },
+  { id: "weight", label: "Weight", unit: "lb", per: "set", kinds: ["reps"], startValue: 135, steps: [5, 25] },
+  { id: "sets", label: "Sets", unit: "sets", per: "workout", kinds: ["heavier", "reps"], startValue: 3, steps: [1] },
+  { id: "underMinutes", label: "Under", unit: "min", per: "workout", kinds: ["farther"], scopes: ["one"], startValue: 30, steps: [0.25, 1], isClock: true },
+  { id: "minMiles", label: "Miles", unit: "mi", per: "workout", kinds: ["time", "showup"], startValue: 3, steps: [0.5, 1] },
+  { id: "minMinutes", label: "Minutes", unit: "min", per: "workout", kinds: ["showup"], startValue: 30, steps: [5, 15] },
+];
+
+export function findGoalCondition(conditionId) {
+  return GOAL_CONDITIONS.find((condition) => condition.id === conditionId);
+}
+
+// The conditions this kind and scope of goal can take.
+export function getConditionsForGoal(goal) {
+  return GOAL_CONDITIONS.filter((condition) =>
+    condition.kinds.includes(goal.kind) && (!condition.scopes || condition.scopes.includes(goal.scope)));
+}
+
+// Only the goal's conditions that still fit its kind and scope (older goals have none).
+function getActiveConditions(goal) {
+  const allowedIds = getConditionsForGoal(goal).map((condition) => condition.id);
+  return (goal.conditions ?? []).filter((condition) => allowedIds.includes(condition.id));
+}
+
+function getConditionValue(goal, conditionId) {
+  return getActiveConditions(goal).find((condition) => condition.id === conditionId)?.value ?? null;
+}
+
+// True when one workout meets every workout-level condition (time, miles, minutes).
+function meetsWorkoutConditions(goal, workout) {
+  const underMinutes = getConditionValue(goal, "underMinutes");
+  const minMiles = getConditionValue(goal, "minMiles");
+  const minMinutes = getConditionValue(goal, "minMinutes");
+  if (underMinutes != null && !(workout.durationMinutes > 0 && workout.durationMinutes <= underMinutes)) return false;
+  if (minMiles != null && !((workout.details?.distance_miles ?? 0) >= minMiles)) return false;
+  if (minMinutes != null && !((workout.durationMinutes ?? 0) >= minMinutes)) return false;
+  return true;
+}
+
+// True when one set meets every set-level condition (reps, weight).
+function meetsSetConditions(goal, exerciseSet) {
+  const minReps = getConditionValue(goal, "reps");
+  const minWeight = getConditionValue(goal, "weight");
+  if (minReps != null && !((exerciseSet.reps ?? 0) >= minReps)) return false;
+  if (minWeight != null && !((exerciseSet.weight_lbs ?? 0) >= minWeight)) return false;
+  return true;
+}
+
 export function findGoalKind(kindId) {
   return GOAL_KINDS.find((goalKind) => goalKind.id === kindId);
 }
@@ -82,16 +135,25 @@ function getGoalWeekMondays(goal) {
 
 // The number a goal is judged on, from a list of workouts. null means nothing logged yet.
 export function measureGoal(goal, workouts = data.workouts) {
-  const matchingWorkouts = workouts.filter((workout) => isWorkoutOfGoalType(workout, goal));
+  const matchingWorkouts = workouts.filter((workout) => isWorkoutOfGoalType(workout, goal) && meetsWorkoutConditions(goal, workout));
   const sinceStart = matchingWorkouts.filter((workout) => getCentralDate(workout.performedAt) >= goal.startDate);
   const largestOf = (numbers) => (numbers.length ? Math.max(...numbers) : null);
   const sumOf = (numbers) => numbers.reduce((total, number) => total + number, 0);
 
   if (goal.kind === "heavier" || goal.kind === "reps") {
+    // Only sets that meet every condition count, so a heavy single never counts toward "225 for 5".
     const fieldName = goal.kind === "heavier" ? "weight_lbs" : "reps";
-    const matchingSets = workouts.flatMap((workout) => workout.details?.exercise_sets ?? [])
-      .filter((exerciseSet) => exerciseSet[fieldName] && isSameExercise(exerciseSet.exercise_name, goal.exerciseName));
-    return largestOf(matchingSets.map((exerciseSet) => exerciseSet[fieldName]));
+    const setsNeeded = getConditionValue(goal, "sets") ?? 1;
+    // With "3 sets", a workout's number is its 3rd best qualifying set (lines can repeat a set: "3 × 5").
+    const bestPerWorkout = workouts.map((workout) => {
+      const qualifyingValues = (workout.details?.exercise_sets ?? [])
+        .filter((exerciseSet) => exerciseSet[fieldName] && isSameExercise(exerciseSet.exercise_name, goal.exerciseName) && meetsSetConditions(goal, exerciseSet))
+        // A line of "3 × 5 @ 185" is three sets.
+        .flatMap((exerciseSet) => Array(Math.max(exerciseSet.sets ?? 1, 1)).fill(exerciseSet[fieldName]))
+        .sort((first, second) => second - first);
+      return qualifyingValues[setsNeeded - 1] ?? null;
+    });
+    return largestOf(bestPerWorkout.filter((value) => value != null));
   }
   if (goal.kind === "farther") {
     const distanceField = getDistanceField(goal.activityTypeId);
