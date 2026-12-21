@@ -1,6 +1,6 @@
 // Race plan on screen: the race card on the Plan tab (weeks, D1 ... DN on their weekdays, projected finish,
 // the latest change with Undo), today's D# block on Today, the setup sheet, and the
-// knee / heart / recovery taps in the log sheet. All the math is in race-plan.js.
+// the recovery tap in the log sheet. All the math is in race-plan.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
@@ -8,7 +8,7 @@ import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 import {
   RACE_TYPES, getEffectiveWeeks, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
-  undoChange, undoDaySwap, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
+  undoChange, undoDaySwap, reviewFinishedWeeks, projectFinish, getGoalSplits, makeRacePlanDraft,
   saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
   getRaceDayOnDate, getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays,
 } from "./race-plan.js";
@@ -108,7 +108,6 @@ export function buildRaceCardHtml() {
 
   return `
     <div class="card race-card">
-      ${hasRecentHeartSymptoms() ? buildHeartNoteHtml() : ""}
       ${racePlan.showPlanUpdatedNote ? `
         <div class="race-week-change race-updated-note"><span>⟳ Plan updated: long swims start at your mile, never below what you can already do</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
@@ -117,11 +116,6 @@ export function buildRaceCardHtml() {
       ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
       ${buildProjectionHtml(racePlan)}
-      ${racePlan.flags?.heart ? `
-        <button class="switch-row race-cleared-row" data-race-action="toggle-cleared">
-          <span class="switch-icon">❤️</span><span class="switch-text">Cleared for intervals</span>
-          <span class="switch ${racePlan.clearedForIntervals ? "on" : ""}"></span>
-        </button>` : ""}
       <button class="race-safety-link" data-race-action="open-safety">ⓘ Safety · training aid, not medical advice</button>
     </div>`;
 }
@@ -205,7 +199,6 @@ function buildDaySessionsHtml(day, weekNumber, { canLog }) {
     const tagsHtml = [
       `<span class="race-style-tag">${STYLE_LABELS[session.style]}</span>`,
       session.isOptional ? `<span class="race-style-tag quiet">Optional</span>` : "",
-      session.isStandIn ? `<span class="race-style-tag heart">❤️ until cleared</span>` : "",
     ].join("");
     const rightHtml = loggedWorkout ? `<span class="race-done-mark">✓</span>`
       : canLog ? buildDoneAndEditButtonsHtml(`data-race-action="log-session" data-week="${weekNumber}" data-day="${day.dayNumber}" data-session="${sessionIndex}"`,
@@ -297,15 +290,6 @@ function buildProjectionHtml(racePlan) {
     </div>`;
 }
 
-function buildHeartNoteHtml() {
-  return `
-    <div class="race-heart-note">
-      <b>❤️ Heart symptoms logged</b>
-      <span>Stop hard training. Check in with your cardiologist before intervals. Chest pain, fainting or palpitations that won't settle: call 911.</span>
-      <button class="pill-button" data-race-action="dismiss-heart-note">I've been checked</button>
-    </div>`;
-}
-
 
 // ============================================================
 // Today: the D# placed on today's weekday (nothing waits on the day before)
@@ -317,13 +301,11 @@ export function buildRaceTodayHtml() {
   const weeks = getEffectiveWeeks(racePlan);
   const currentWeekNumber = getCurrentWeekNumber(racePlan);
   if (currentWeekNumber > weeks.length) return "";
-  const heartNoteHtml = hasRecentHeartSymptoms() ? `<div class="card">${buildHeartNoteHtml()}</div>` : "";
 
   if (currentWeekNumber < 1) {
     const firstDay = getWeekProgress(1).dayStates[0];
     return `
-      ${heartNoteHtml}
-      <div class="card plan-block race-today">
+        <div class="card plan-block race-today">
         <div class="plan-block-top"><span class="block-number">D1</span>
           <div class="plan-block-title"><h2 class="display-title">${formatWeekday(firstDay.date)} ${formatShortDate(firstDay.date)}</h2><span class="time-tag">🏁 Race plan</span></div></div>
         ${buildDaySessionsHtml(firstDay, 1, { canLog: false })}
@@ -339,14 +321,12 @@ export function buildRaceTodayHtml() {
   if (!todaysDay) {
     const nextDay = weekProgress.dayStates.find((day) => day.date > getTodayCentralDate());
     return `
-      ${heartNoteHtml}
-      <div class="card race-rest-line">
+        <div class="card race-rest-line">
         <span>☾</span>${nextDay ? `<span class="race-day-tag">D${nextDay.dayNumber} ${formatWeekday(nextDay.date)}</span>` : ""}
         <span class="card-heading-tags">${weekTagHtml}</span>
       </div>`;
   }
   return `
-    ${heartNoteHtml}
     <div class="card plan-block race-today ${todaysDay.isDone ? "is-done" : ""}" style="--type-color:${SPORT_LOOKS[todaysDay.sessions[0].sport].color}">
       <div class="plan-block-top">
         <span class="block-number">${todaysDay.isRaceDay ? "🏁" : todaysDay.isDone ? "✓" : `D${todaysDay.dayNumber}`}</span>
@@ -361,28 +341,23 @@ export function buildRaceTodayHtml() {
 
 
 // ============================================================
-// Log sheet: knee / heart / recovery taps (shown while a race plan is on)
+// Log sheet: recovery tap (shown while a race plan is on)
 // ============================================================
 
 let raceCheckDraft = {};
 
 const CHECK_ROWS = [
-  { key: "knee", icon: "🦵", flag: "knee", choices: [["fine", "Fine"], ["sore", "Sore"], ["worse", "Worse"]] },
-  { key: "heart", icon: "❤️", flag: "heart", choices: [["fine", "Fine"], ["symptoms", "Symptoms"]] },
-  { key: "recovery", icon: "🔋", flag: null, choices: [["good", "Good"], ["ok", "OK"], ["poor", "Poor"]] },
+  { key: "recovery", icon: "🔋", choices: [["good", "Good"], ["ok", "OK"], ["poor", "Poor"]] },
 ];
 
 function drawRaceCheckFields() {
   const container = element("race-check-fields");
-  const racePlan = data.racePlan;
-  const rows = CHECK_ROWS.filter((row) => !row.flag || racePlan?.flags?.[row.flag]);
-  container.innerHTML = rows.map((row) => `
+  container.innerHTML = CHECK_ROWS.map((row) => `
     <div class="race-check-row">
       <span class="race-check-icon">${row.icon}</span>
       <div class="segmented">${row.choices.map(([value, label]) => `
-        <button type="button" class="${raceCheckDraft[row.key] === value ? "selected" : ""} ${value === "symptoms" || value === "worse" || value === "poor" ? "warn" : ""}" data-race-check="${row.key}" data-value="${value}">${label}</button>`).join("")}</div>
-    </div>`).join("")
-    + (raceCheckDraft.heart === "symptoms" ? `<div class="race-heart-note in-sheet"><b>Stop the session.</b><span>Severe or lasting symptoms: call 911. Otherwise check in with your cardiologist before training hard again.</span></div>` : "");
+        <button type="button" class="${raceCheckDraft[row.key] === value ? "selected" : ""} ${value === "poor" ? "warn" : ""}" data-race-check="${row.key}" data-value="${value}">${label}</button>`).join("")}</div>
+    </div>`).join("");
 }
 
 // Called each time the log sheet opens.
@@ -409,7 +384,7 @@ element("race-check-fields").addEventListener("click", (event) => {
 
 
 // ============================================================
-// Setup sheet: race, date, goal, starting point, days a week, watch-outs
+// Setup sheet: race, date, goal, starting point, days a week
 // ============================================================
 
 function openRaceSetup() {
@@ -502,17 +477,6 @@ function drawRaceSetup() {
       ${buildSmallStepperHtml("baseline.runMinutesPerMile", baseline.runMinutesPerMile, "/mi", 0.25, true)}
     </div>`;
 
-  const flagsHtml = `
-    <div class="deadline-chips">
-      <button type="button" class="pill-button ${raceDraft.flags.knee ? "selected" : ""}" data-race-action="toggle-flag" data-flag="knee">🦵 Knee / tendon</button>
-      <button type="button" class="pill-button ${raceDraft.flags.heart ? "selected" : ""}" data-race-action="toggle-flag" data-flag="heart">❤️ Heart rhythm</button>
-    </div>
-    ${raceDraft.flags.heart ? `
-      <button type="button" class="switch-row race-cleared-row" data-race-action="toggle-draft-cleared">
-        <span class="switch-icon">❤️</span><span class="switch-text">Cleared for intervals</span>
-        <span class="switch ${raceDraft.clearedForIntervals ? "on" : ""}"></span>
-      </button>` : ""}`;
-
   const shortBuildWarnings = isImported ? [] : buildWeekRowsFromAnswers(raceDraft).warnings;
   const warningNames = { swimYards: "swim", bikeMiles: "ride", longRunMiles: "long run", easyRunMiles: "easy run", brickMinutes: "brick" };
   const shortBuildHtml = shortBuildWarnings.length ? `<div class="plan-warning"><span>⚠️ Short build: ${[...new Set(shortBuildWarnings.map((name) => warningNames[name]))].join(", ")} peak lower</span></div>` : "";
@@ -525,8 +489,6 @@ function drawRaceSetup() {
     ${goalHtml}
     <p class="sheet-label">📍 Where you are now</p>
     ${startingPointHtml}
-    <p class="sheet-label">⚠️ Watch-outs</p>
-    ${flagsHtml}
     ${shortBuildHtml}
     <p class="sheet-label">Preview</p>
     <div class="card race-card">${buildProjectionHtml(raceDraft)}</div>
@@ -592,8 +554,6 @@ function openSafetySheet() {
     <div class="race-safety-list">
       <p><b>🛑 Stop</b> for chest pain, fainting, dizziness, unusual breathlessness, or palpitations that won't settle.</p>
       <p><b>🚑 Call 911</b> for severe or sudden symptoms.</p>
-      <p><b>❤️ Intervals</b> only after your cardiologist clears you. Until then the app swaps them for steady work.</p>
-      <p><b>🦵 Knee</b> pain that changes your stride or is worse next day: stop running and check with your PT.</p>
       <p><b>↻ Missed days</b> are never doubled up.</p>
       <p class="muted">A training aid, not medical advice. Your doctor's limits come first.</p>
     </div>`;
@@ -648,11 +608,6 @@ document.addEventListener("click", (event) => {
     }
     if (raceAction === "pick-goal") raceDraft.goalMinutes = actionButton.dataset.goal === "time" ? (raceDraft.goalMinutes ?? Math.round(projectFinish(raceDraft).totalMinutes * 0.85 / 5) * 5) : null;
     if (raceAction === "step") { stepDraftField(actionButton.dataset.field, Number(actionButton.dataset.step)); navigator.vibrate?.(8); }
-    if (raceAction === "toggle-flag") {
-      raceDraft.flags[actionButton.dataset.flag] = !raceDraft.flags[actionButton.dataset.flag];
-      if (actionButton.dataset.flag === "heart") raceDraft.clearedForIntervals = !raceDraft.flags.heart;
-    }
-    if (raceAction === "toggle-draft-cleared") raceDraft.clearedForIntervals = !raceDraft.clearedForIntervals;
     if (raceAction === "remove-plan") {
       if (!confirm("Remove the race plan? Your logged workouts stay.")) return;
       removeRacePlan();
@@ -669,12 +624,7 @@ document.addEventListener("click", (event) => {
   if (raceAction === "open-day") selectedDayNumber = Number(actionButton.dataset.day);
   if (raceAction === "undo-swap") undoDaySwap(actionButton.dataset.swapKey);
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);
-  if (raceAction === "toggle-cleared") {
-    data.racePlan.clearedForIntervals = !data.racePlan.clearedForIntervals;
-    saveData();
-  }
   if (raceAction === "dismiss-updated-note") { data.racePlan.showPlanUpdatedNote = false; saveData(); }
-  if (raceAction === "dismiss-heart-note") { data.racePlan.heartNoteDismissedAt = new Date().toISOString(); saveData(); }
   if (raceAction === "remove-plan") {
     if (!confirm("Remove the race plan? Your logged workouts stay.")) return;
     removeRacePlan();

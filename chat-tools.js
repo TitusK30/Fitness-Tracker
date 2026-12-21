@@ -234,12 +234,12 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     },
 
     race_check_in: {
-      help: `{"do":"race_check_in","knee":"fine|sore|worse","heart":"fine|symptoms","recovery":"good|ok|poor"}
-  The race plan check-in, saved on the most recent logged workout (so use it after log_workout in the same reply). Leave out what they did not say. Heart "symptoms" is only recorded; tell them to stop and see their doctor.`,
+      help: `{"do":"race_check_in","recovery":"good|ok|poor"}
+  The race plan check-in, saved on the most recent logged workout (so use it after log_workout in the same reply). Leave out what they did not say.`,
       run(action) {
         const latestWorkout = [...data.workouts].sort((first, second) => second.performedAt.localeCompare(first.performedAt))[0];
         if (!latestWorkout) throw new Error("Log a workout first, then I can attach the check-in.");
-        const checkChoices = { knee: ["fine", "sore", "worse"], heart: ["fine", "symptoms"], recovery: ["good", "ok", "poor"] };
+        const checkChoices = { recovery: ["good", "ok", "poor"] };
         const raceCheck = { ...latestWorkout.raceCheck };
         for (const [key, allowed] of Object.entries(checkChoices)) if (allowed.includes(action[key])) raceCheck[key] = action[key];
         if (!Object.keys(raceCheck).length) throw new Error("What should the check-in say?");
