@@ -20,7 +20,7 @@ const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) 
 const element = (id) => document.getElementById(id);
 const GRAY = "#5b6b78";
 
-let goalsTabView = "goals"; // "goals" or "awards"
+let goalsTabView = "goals"; // "goals", "awards", "bests" or "body"
 const openGoalIds = new Set();     // goal cards opened to show checkpoints and dates
 const openAwardNames = new Set();  // award cards opened to show every medal
 let isShowingDoneGoals = false;
@@ -97,6 +97,7 @@ export function drawGoalsTab() {
   const viewSwitchHtml = `
     <div class="band-switch">
       <button class="${goalsTabView === "goals" ? "selected" : ""}" data-goal-action="switch-view" data-view="goals">Goals</button>
+      <button class="${goalsTabView === "awards" ? "selected" : ""}" data-goal-action="switch-view" data-view="awards">Awards</button>
       <button class="${goalsTabView === "bests" ? "selected" : ""}" data-goal-action="switch-view" data-view="bests">Bests</button>
       <button class="${goalsTabView === "body" ? "selected" : ""}" data-goal-action="switch-view" data-view="body">Body</button>
     </div>`;
