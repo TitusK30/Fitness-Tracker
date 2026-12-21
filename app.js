@@ -28,6 +28,7 @@ import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { getRaceDayOnDate } from "./race-plan.js";
 import { drawChatTab } from "./chat-screens.js";
+import { buildRecapCardHtml } from "./insights-screens.js";
 import { getMondayOfDate, addUpWorkouts, buildTotalsTilesHtml, buildActivityGridHtml } from "./week-stats.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
@@ -281,6 +282,7 @@ function drawTodayTab() {
     ${buildHeaderBandHtml("Today", formatCentralDay(new Date()),
       `<div class="header-right">${buildTodayStreakButtonHtml()}${buildProgressRingHtml(activeDaysThisWeek, getMyWeeklyGoal())}</div>`, weekStripHtml)}
     <div class="tab-body">
+      ${buildRecapCardHtml(findNextPlannedDayText())}
       ${buildRaceTodayHtml()}
       ${data.racePlan && !data.plan ? buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true }) : buildTodayCardHtml()}
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
@@ -310,6 +312,19 @@ function getPlannedLookOnDate(centralDate) {
   const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
   const firstPlanned = getPlannedSavedWorkouts(sundayIsZero === 0 ? 7 : sundayIsZero)[0];
   return firstPlanned ? { tag: "", color: findActivityType(firstPlanned.activityTypeId)?.color ?? "#5b6b78" } : null;
+}
+
+// "Tue" or "Tue · D1": the next day with something planned, for the weekly recap.
+function findNextPlannedDayText() {
+  for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
+    const date = addDaysToDate(getTodayCentralDate(), daysAhead);
+    const planned = getPlannedLookOnDate(date);
+    if (planned) {
+      const weekdayName = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
+      return planned.tag ? `${weekdayName} · ${planned.tag}` : weekdayName;
+    }
+  }
+  return "";
 }
 
 // A day of this week is done when something was logged on it, or you marked it done.

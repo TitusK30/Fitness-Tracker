@@ -14,6 +14,7 @@ import { buildStartingPointHtml, readStartingPointTap, readStartingPointTyped } 
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { popConfetti, showCheerWord } from "./crew-screens.js";
+import { buildBestsViewHtml, buildBodyViewHtml, buildRaceForecastHtml, takeNewBestCheer } from "./insights-screens.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
@@ -96,12 +97,13 @@ export function drawGoalsTab() {
   const viewSwitchHtml = `
     <div class="band-switch">
       <button class="${goalsTabView === "goals" ? "selected" : ""}" data-goal-action="switch-view" data-view="goals">Goals</button>
-      <button class="${goalsTabView === "awards" ? "selected" : ""}" data-goal-action="switch-view" data-view="awards">Awards</button>
+      <button class="${goalsTabView === "bests" ? "selected" : ""}" data-goal-action="switch-view" data-view="bests">Bests</button>
+      <button class="${goalsTabView === "body" ? "selected" : ""}" data-goal-action="switch-view" data-view="body">Body</button>
     </div>`;
   const medalCountHtml = `<button class="medal-count" data-goal-action="switch-view" data-view="awards">${buildMedalIconSvg()}<b>${earnedMedalCount}</b></button>`;
   return `
     ${buildHeaderBandHtml("Goals", "", medalCountHtml, viewSwitchHtml)}
-    <div class="tab-body">${goalsTabView === "goals" ? buildGoalListHtml() : buildAwardsHtml()}</div>`;
+    <div class="tab-body">${{ goals: () => buildRaceForecastHtml() + buildGoalListHtml(), awards: buildAwardsHtml, bests: buildBestsViewHtml, body: buildBodyViewHtml }[goalsTabView]()}</div>`;
 }
 
 function buildMedalIconSvg() {
@@ -328,6 +330,8 @@ export function celebrateNewGoalsAndAwards({ delayMilliseconds = 1500 } = {}) {
   if (newMedalKeys.length) cheers.push({ html: `${buildMedalIconSvg()}<span>New medal${newMedalKeys.length > 1 ? `s ×${newMedalKeys.length}` : ""}</span>`, isBig: true });
   data.seenAwardKeys = earnedKeys;
   saveData();
+  const newBestCheer = takeNewBestCheer();
+  if (newBestCheer) cheers.push(newBestCheer);
 
   // One cheer after another, after the workout's own 💪 has had its moment.
   cheers.forEach((cheer, cheerIndex) => setTimeout(() => {
