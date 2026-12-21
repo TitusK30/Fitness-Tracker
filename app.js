@@ -24,6 +24,7 @@ import {
 } from "./plan-schedule.js";
 import "./clear-buttons.js";
 import "./sheets.js";
+import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
@@ -37,6 +38,7 @@ let selectedSequenceDayIndex = null; // the same, for a Day 1..N plan (null = th
 let sheetMode = "log";                  // "log" or "saved-workout"
 let savedWorkoutBeingEditedId = null;   // set when editing an existing saved workout
 let startedFromSavedWorkoutId = null;   // set when logging a saved workout via Start
+let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, dayNumber, sessionIndex })
 let selectedActivityTypeId = null;
 let selectedHowItFelt = null;
 let isLoggingEarlierWorkout = false;
@@ -246,7 +248,8 @@ function drawTodayTab() {
     ${buildHeaderBandHtml("Today", formatCentralDay(new Date()),
       `<div class="header-right">${buildTodayStreakButtonHtml()}${buildProgressRingHtml(activeDaysThisWeek, getMyWeeklyGoal())}</div>`, weekStripHtml)}
     <div class="tab-body">
-      ${buildTodayCardHtml()}
+      ${buildRaceTodayHtml()}
+      ${data.racePlan && !data.plan ? buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true }) : buildTodayCardHtml()}
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
       ${buildGoalStripHtml()}
     </div>`;
@@ -617,7 +620,8 @@ function drawWeekTab() {
     return `
       ${buildHeaderBandHtml("Plan")}
       <div class="tab-body">
-        ${buildPlanGoalSectionHtml()}
+        ${buildRaceCardHtml()}
+      ${buildPlanGoalSectionHtml()}
         ${buildGoalSessionBlocksHtml(getNextDateOfWeekday(selectedPlanDayOfWeek), [])}
         <div class="empty-state">${buildFigureStageHtml("overhead", "medium")}
         <p>Build a workout first</p>
@@ -674,6 +678,7 @@ function drawWeekTab() {
     ${buildHeaderBandHtml("Plan", startsText, buildProgressRingHtml(trainingDayCount, 7), dayPickerHtml)}
     <div class="tab-body">
       ${buildPlanModeToggleHtml()}
+      ${buildRaceCardHtml()}
       ${buildPlanGoalSectionHtml()}
       <div class="day-heading">${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</div>
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
@@ -914,6 +919,7 @@ function drawSequencePlanTab() {
     ${buildHeaderBandHtml("Plan", subtitle, buildProgressRingHtml(Math.min(currentDayIndex, sequenceDays.length), sequenceDays.length), dayPickerHtml)}
     <div class="tab-body">
       ${buildPlanModeToggleHtml()}
+      ${buildRaceCardHtml()}
       ${buildPlanGoalSectionHtml()}
       ${isSequenceFinished() || pickedDayIndex === currentDayIndex ? "" : buildNextUpCardHtml(currentDayIndex)}
       ${dayHeadingHtml}
@@ -1063,6 +1069,8 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
   element("log-only-fields").hidden = isBuildingSavedWorkout;
   setWhen("now");
   setHowItFelt(null);
+  resetRaceCheckFields(mode === "log"); // knee / heart / recovery taps while a race plan is on
+  startedRaceSession = null;
 
   selectedActivityTypeId = savedWorkoutToFillFrom?.activityTypeId ?? getAllActivityTypes()[0].id;
   drawTypeChips();
@@ -1081,8 +1089,9 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
 }
 
 // Log a goal session: the sheet opens filled with the session's target (no saved workout behind it).
-export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes }) {
+export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes, raceSession = null }) {
   openSheet({ mode: "log", startingSavedWorkout: { id: null, name, activityTypeId, targetDetails, targetDurationMinutes } });
+  startedRaceSession = raceSession;
 }
 
 function closeSheet() {
@@ -1358,6 +1367,9 @@ function saveLoggedWorkout(durationMinutes, details) {
     details,
     savedWorkoutId: startedFromSavedWorkoutId,
   };
+  const raceCheck = readRaceCheck();
+  if (raceCheck) loggedWorkout.raceCheck = raceCheck;
+  if (startedRaceSession) loggedWorkout.raceSession = startedRaceSession;
   tagWorkoutWithPlanDay(loggedWorkout); // counts toward the day you're on in a Day 1..N plan
   data.workouts.push(loggedWorkout);
   advanceSequenceIfDayDone();

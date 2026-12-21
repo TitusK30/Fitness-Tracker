@@ -95,6 +95,8 @@
             <button type="button" data-felt="5">5</button>
           </div>
 
+          <div id="race-check-fields" hidden></div>
+
           <input id="note-input" placeholder="Note (optional)" maxlength="200">
         </div>
 
@@ -111,6 +113,16 @@
       <button type="button" class="text-button strong save-button" data-goal-action="save-goal">Save</button>
     </header>
     <div id="goal-sheet-body" class="sheet-body"></div>
+  </div>
+
+  <!-- Race plan setup: race, date, goal, starting point (filled in by race-plan-screens.js) -->
+  <div id="race-sheet" hidden>
+    <header class="sheet-header">
+      <button type="button" class="text-button" data-race-action="cancel-setup">Cancel</button>
+      <h2>Race plan</h2>
+      <button type="button" class="text-button strong save-button" data-race-action="save-setup">Save</button>
+    </header>
+    <div id="race-sheet-body" class="sheet-body"></div>
   </div>
 
   <!-- Move picker: every move with its stick figure, narrowed by search and the filter sheet (move-picker.js) -->
