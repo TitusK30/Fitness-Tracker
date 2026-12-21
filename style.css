@@ -1629,3 +1629,21 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 #side-menu-panel #backup-box button { min-height: 44px; font-size: 17px; }
 #backup-message, #backup-box small { margin: 0 10px; font-size: 14px; color: var(--muted); }
 #backup-confirm-buttons { display: flex; flex-direction: column; gap: 4px; }
+
+/* Saved workout (KOT Hard, Strength …) attached to a race D#: tap to fold open its moves */
+.saved-session { border-radius: 14px; margin: 4px 0; background: color-mix(in srgb, var(--type-color) 10%, var(--card-inner)); border-left: 3px solid var(--type-color); overflow: hidden; }
+.saved-session .plan-row { border: 0; padding-left: 10px; }
+.saved-session-summary { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; background: none; border: 0; color: inherit; padding: 6px 0; -webkit-tap-highlight-color: transparent; }
+.saved-session-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.saved-session-text strong { font: 700 20px "Barlow Semi Condensed", sans-serif; }
+.saved-session .type-pill { font-size: 12px; padding: 1px 9px; }
+.saved-session .time-tag { font-size: 13px; color: var(--muted); }
+.saved-session-chevron { transition: transform 0.3s var(--ease-out); }
+.saved-session.is-expanded .saved-session-chevron { transform: rotate(90deg); }
+.saved-session-figures { display: flex; align-items: center; gap: 6px; padding: 0 12px 10px 12px; }
+.saved-session-figures .figure-stage { width: 44px; height: 44px; }
+.saved-session.is-checked .saved-session-text strong { opacity: 0.6; }
+.saved-session .goal-details-inner { padding: 0 12px; }
+.saved-session.is-expanded .goal-details { grid-template-rows: 1fr; }
+.saved-session.is-expanded .goal-details-inner { opacity: 1; padding-bottom: 12px; }
+.saved-session .card-actions { margin-top: 10px; }
