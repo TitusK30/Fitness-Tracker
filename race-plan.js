@@ -13,10 +13,9 @@
 //     recovery, days done). If something is off, the next week is changed and the reason is saved,
 //     with Undo. Weeks after a change grow back toward the plan no faster than a safe weekly cap
 //     (running is the most careful). The plan never goes ABOVE the original numbers.
-import { data, saveData, newId } from "./store.js";
+import { data, saveData, newId, getSwimYards } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 
-export const POOL_LAP_YARDS = 25; // a logged swim "lap" is one 25-yard length
 
 export const RACE_TYPES = {
   sprint:  { id: "sprint",  label: "Sprint",  swimYards: 820,  bikeMiles: 12.4, runMiles: 3.1,  transitionMinutes: 4, peak: { swimYards: 1200, bikeMiles: 18, longRunMiles: 4.5, easyRunMiles: 3, brickMinutes: 20 } },
@@ -373,12 +372,12 @@ export function describeSessionAmount(session) {
   return "";
 }
 
-// Turns a session into the log sheet's fields (swim laps are 25-yard lengths).
+// Turns a session into the log sheet's fields.
 export function buildSessionLogDetails(session) {
   if (session.sport === "strength") return { exercise_sets: session.exercises.map((exercise) => ({ ...exercise })) };
   if (session.sport === "swim") {
     const totalYards = session.yards ?? session.reps * session.repYards;
-    return { laps: Math.round(totalYards / POOL_LAP_YARDS), stroke: "Freestyle" };
+    return { yards: totalYards, stroke: "Freestyle" };
   }
   return { distance_miles: session.miles ?? null };
 }
@@ -518,7 +517,7 @@ function measureWeekBests(workouts) {
   const bests = { swimYards: 0, bikeMiles: 0, longRunMiles: 0 };
   for (const workout of workouts) {
     const details = workout.details ?? {};
-    if (workout.activityTypeId === "swim") bests.swimYards = Math.max(bests.swimYards, (details.laps ?? 0) * POOL_LAP_YARDS);
+    if (workout.activityTypeId === "swim") bests.swimYards = Math.max(bests.swimYards, getSwimYards(details));
     if (workout.activityTypeId === "bike") bests.bikeMiles = Math.max(bests.bikeMiles, details.distance_miles ?? 0);
     if (workout.activityTypeId === "run") bests.longRunMiles = Math.max(bests.longRunMiles, details.distance_miles ?? 0);
   }
@@ -601,8 +600,8 @@ function getRecentWorkouts(activityTypeId, todayDate) {
 // long rests would make a middle value look slow), else the starting point you entered.
 export function getCurrentSpeeds(racePlan = data.racePlan, todayDate = getTodayCentralDate()) {
   const baseline = racePlan.baseline;
-  const swimPaces = getRecentWorkouts("swim", todayDate).filter((workout) => workout.details?.laps * POOL_LAP_YARDS >= 400)
-    .map((workout) => workout.durationMinutes / (workout.details.laps * POOL_LAP_YARDS / 100));
+  const swimPaces = getRecentWorkouts("swim", todayDate).filter((workout) => getSwimYards(workout.details) >= 400)
+    .map((workout) => workout.durationMinutes / (getSwimYards(workout.details) / 100));
   const bikeSpeeds = getRecentWorkouts("bike", todayDate).filter((workout) => workout.details?.distance_miles >= 5 && workout.durationMinutes >= 15)
     .map((workout) => workout.details.distance_miles / (workout.durationMinutes / 60));
   const runPaces = getRecentWorkouts("run", todayDate).filter((workout) => workout.details?.distance_miles >= 1)
@@ -684,7 +683,7 @@ function getWeeklyGain(racePlan, sport, nowPace, goalPace, weeksToPeak) {
 // The latest swim / ride / run you logged in the last 4 weeks with a time, as minutes per unit
 // (per 100 yd for swims, per mile for rides and runs).
 function findLatestPacedWorkout(sport, todayDate) {
-  const unitsOf = (workout) => sport === "swim" ? (workout.details?.laps ?? 0) * POOL_LAP_YARDS / 100 : workout.details?.distance_miles ?? 0;
+  const unitsOf = (workout) => sport === "swim" ? getSwimYards(workout.details) / 100 : workout.details?.distance_miles ?? 0;
   const minimumUnits = { swim: 4, bike: 5, run: 1 }[sport];
   const workout = data.workouts
     .filter((eachWorkout) => eachWorkout.activityTypeId === sport && eachWorkout.durationMinutes && unitsOf(eachWorkout) >= minimumUnits
@@ -743,7 +742,7 @@ export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePl
   // Compare: this session's own log, else your latest of that sport.
   let compared = null;
   if (loggedWorkout?.durationMinutes) {
-    const units = session.sport === "swim" ? (loggedWorkout.details?.laps ?? 0) * POOL_LAP_YARDS / 100 : loggedWorkout.details?.distance_miles ?? 0;
+    const units = session.sport === "swim" ? getSwimYards(loggedWorkout.details) / 100 : loggedWorkout.details?.distance_miles ?? 0;
     if (units > 0) compared = { minutesPerUnit: loggedWorkout.durationMinutes / units };
     goal.isLogged = true;
   }

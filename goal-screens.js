@@ -1,12 +1,12 @@
 // The Goals tab (goals, awards, records), the goal builder sheet, and the goal strip on Today and Plan.
 // Tap-first: tiles, chips, steppers and a date picker. The only typing is optional.
-import { data, saveData, getAllActivityTypes, findActivityType } from "./store.js";
+import { data, saveData, getAllActivityTypes, findActivityType, isSwimType, POOL_LAP_YARDS } from "./store.js";
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
   GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalUnit, getGoalSubjectName, measureGoal, measureGoalStart,
   hasStartingPoint, findStartFromLogs, getGoalStart, getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
-  computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal,
+  computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal, getSwimGoalUnit,
 } from "./goals.js";
 import { openMovePicker } from "./move-picker.js";
 import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart } from "./plan-progression.js";
@@ -322,9 +322,11 @@ export function openGoalSheet(goalToEdit = null, { forPlan = false } = {}) {
   isGoalSheetForPlan = forPlan;
   goalDraft = goalToEdit ? { ...goalToEdit, conditions: (goalToEdit.conditions ?? []).map((condition) => ({ ...condition })) } : {
     kind: "heavier", scope: "one", exerciseName: null, activityTypeId: "any",
-    target: null, distanceMiles: 3.1, perWeek: 3,
+    target: null, distanceMiles: 3.1, perWeek: 3, swimUnit: "yd",
     deadlineDate: addDaysToDate(getTodayCentralDate(), 56), checkpointCount: 3, conditions: [],
   };
+  // Only an older swim distance goal stays in laps; anything else that turns into a swim goal uses yards.
+  if (!(goalDraft.kind === "farther" && isSwimType(goalDraft.activityTypeId))) goalDraft.swimUnit ??= "yd";
   if (forPlan) {
     goalDraft.deadlineDate ??= addDaysToDate(getTodayCentralDate(), 56);
     goalDraft.planningWeekdays = goalToEdit?.planning?.weekdays ?? guessTrainingWeekdays();
@@ -400,7 +402,8 @@ function buildDraftStartingPointHtml(draftGoal) {
 
 function hasGoalSubjectChanged(oldGoal, newGoal) {
   const conditionsChanged = JSON.stringify(oldGoal.conditions ?? []) !== JSON.stringify(newGoal.conditions ?? []);
-  return conditionsChanged || ["kind", "scope", "exerciseName", "activityTypeId", "distanceMiles", "perWeek"].some((fieldName) => oldGoal[fieldName] !== newGoal[fieldName]);
+  return conditionsChanged || ["kind", "scope", "exerciseName", "activityTypeId", "distanceMiles", "perWeek"].some((fieldName) => oldGoal[fieldName] !== newGoal[fieldName])
+    || getGoalUnit(oldGoal) !== getGoalUnit(newGoal);
 }
 
 // A starting target a little past your best, so most goals need one or two taps.
@@ -411,8 +414,11 @@ function suggestTarget() {
   if (goalDraft.kind === "heavier") return bestSoFar ? roundGoalValue(draftGoal, bestSoFar + 10) : 135;
   if (goalDraft.kind === "reps") return bestSoFar ? bestSoFar + 5 : 10;
   if (goalDraft.kind === "faster") return bestSoFar ? roundGoalValue(draftGoal, bestSoFar * 0.95) : roundGoalValue(draftGoal, goalDraft.distanceMiles * 10);
-  if (goalDraft.kind === "farther" && goalDraft.scope === "one") return unit === "laps" ? (bestSoFar ?? 30) + 10 : bestSoFar ? Math.ceil(bestSoFar + 1) : 3.1;
-  if (goalDraft.kind === "farther") return unit === "laps" ? 1000 : 100;
+  if (goalDraft.kind === "farther" && goalDraft.scope === "one") {
+    if (unit === "yd") return bestSoFar ? roundGoalValue(draftGoal, bestSoFar + 200) : 1000;
+    return unit === "laps" ? Math.round(bestSoFar ?? 30) + 10 : bestSoFar ? Math.ceil(bestSoFar + 1) : 3.1;
+  }
+  if (goalDraft.kind === "farther") return { laps: 1000, yd: 25000 }[unit] ?? 100;
   if (goalDraft.kind === "time") return goalDraft.scope === "one" ? (bestSoFar ? roundGoalValue(draftGoal, bestSoFar + 15) : 60) : 1000;
   return 50; // show up, total
 }
@@ -424,6 +430,7 @@ function getTargetStepSizes() {
   if (goalDraft.kind === "faster") return [0.25, 1];
   if (unit === "lb") return [5, 25];
   if (unit === "mi") return isTotal ? [10, 50] : [0.5, 1];
+  if (unit === "yd") return isTotal ? [1000, 5000] : [50, 100];
   if (unit === "laps") return isTotal ? [50, 250] : [5, 25];
   if (unit === "min") return isTotal ? [60, 300] : [5, 30];
   return isTotal ? [5, 25] : [1, 5];
@@ -431,7 +438,7 @@ function getTargetStepSizes() {
 
 function getTypesForKind(goalKind) {
   const allTypes = getAllActivityTypes();
-  if (goalKind.needs === "distance-type") return allTypes.filter((activityType) => activityType.fields.some((fieldName) => fieldName === "distance_miles" || fieldName === "laps"));
+  if (goalKind.needs === "distance-type") return allTypes.filter((activityType) => activityType.fields.some((fieldName) => fieldName === "distance_miles" || fieldName === "yards"));
   if (goalKind.needs === "mile-type") return allTypes.filter((activityType) => activityType.fields.includes("distance_miles"));
   return [{ id: "any", name: "Any", color: GRAY }, ...allTypes];
 }
@@ -468,6 +475,12 @@ function drawGoalBuilder() {
       </button>`).join("")}</div>`;
   }
 
+  // Swim distance: yards unless you pick laps.
+  const swimUnitHtml = goalDraft.kind === "farther" && isSwimType(goalDraft.activityTypeId) ? `
+    <div class="segmented">${[["yd", "Yards"], ["laps", "Laps"]].map(([swimUnit, label]) => `
+      <button type="button" class="${swimUnit === getSwimGoalUnit(goalDraft) ? "selected" : ""}" data-goal-action="pick-swim-unit" data-unit="${swimUnit}">${label}</button>`).join("")}
+    </div>` : "";
+
   const scopeLabels = { one: "One go", total: "Total", week: "Every week" };
   const scopeHtml = goalKind.scopes.length > 1 ? `
     <div class="segmented">${goalKind.scopes.map((scope) => `
@@ -489,6 +502,7 @@ function drawGoalBuilder() {
   element("goal-sheet-body").innerHTML = `
     <div class="chips three">${kindTilesHtml}</div>
     ${whichHtml}
+    ${swimUnitHtml}
     ${scopeHtml}
     ${buildDraftStartingPointHtml(draftGoal)}
     <p class="sheet-label">🎯 Target</p>
@@ -665,6 +679,13 @@ document.addEventListener("click", (event) => {
     goalDraft.target = null;
   }
   if (goalAction === "pick-type") { goalDraft.activityTypeId = actionButton.dataset.typeId; goalDraft.target = null; }
+  if (goalAction === "pick-swim-unit" && actionButton.dataset.unit !== getSwimGoalUnit(goalDraft)) {
+    // Same distance, new unit: 1 lap = 25 yd.
+    const toNewUnit = (value) => (actionButton.dataset.unit === "yd" ? value * POOL_LAP_YARDS : Math.round(value / POOL_LAP_YARDS));
+    goalDraft.target = toNewUnit(goalDraft.target);
+    if (goalDraft.isStartSetByYou) goalDraft.startValue = toNewUnit(goalDraft.startValue);
+    goalDraft.swimUnit = actionButton.dataset.unit;
+  }
   if (goalAction === "pick-scope") {
     goalDraft.scope = actionButton.dataset.scope;
     goalDraft.target = null;

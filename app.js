@@ -1,5 +1,5 @@
 import {
-  data, saveData, newId, SWIM_STROKES,
+  data, saveData, newId, SWIM_STROKES, POOL_LAP_YARDS, describeSwimDistance,
   getAllActivityTypes, findActivityType, addCustomActivityType,
   getAllExerciseNames, rememberExerciseNames,
 } from "./store.js";
@@ -381,7 +381,7 @@ function buildSavedWorkoutRowsHtml(savedWorkout) {
   const targets = [
     targetDetails.activity_name,
     targetDetails.distance_miles && `${targetDetails.distance_miles} mi`,
-    targetDetails.laps && `${targetDetails.laps} laps`,
+    describeSwimDistance(targetDetails),
     targetDetails.stroke,
   ].filter(Boolean).join(" · ");
   return `
@@ -415,7 +415,7 @@ function getSavedWorkoutItems(savedWorkout, sessionDate = null) {
     name: targetDetails.activity_name || activityType?.name || "Workout",
     target: [
       targetDetails.distance_miles && `${targetDetails.distance_miles} mi`,
-      targetDetails.laps && `${targetDetails.laps} laps`,
+      describeSwimDistance(targetDetails),
       targetDetails.stroke,
     ].filter(Boolean).join(" · "),
     moveId: getMoveIdForType(activityType),
@@ -549,7 +549,7 @@ function buildWorkoutCardHtml(workout) {
   const paceOrSpeed = describePaceOrSpeed(typeName, details.distance_miles, workout.durationMinutes);
   const statsHtml = buildStatChipsHtml([
     details.distance_miles && `${details.distance_miles} mi`,
-    details.laps && `${details.laps} laps`,
+    describeSwimDistance(details),
     details.stroke,
     workout.durationMinutes && `◷ ${workout.durationMinutes} min`,
     paceOrSpeed,
@@ -1187,9 +1187,16 @@ function drawTypeFields() {
       fieldsContainer.insertAdjacentHTML("beforeend", `
         <label>Distance (miles) <input id="distance-miles-input" type="number" min="0" step="0.01" inputmode="decimal"></label>`);
     }
-    if (fieldName === "laps") {
+    if (fieldName === "yards") {
+      // Distance in yards; tap Laps to type laps instead (1 lap = 25 yd).
       fieldsContainer.insertAdjacentHTML("beforeend", `
-        <label>Laps <input id="laps-input" type="number" min="0" step="1" inputmode="numeric"></label>`);
+        <label>Distance <input id="swim-distance-input" type="number" min="0" step="any" inputmode="numeric" data-unit="yd"></label>
+        <div class="segmented swim-unit-toggle">
+          <button type="button" class="selected" data-swim-unit="yd">Yards</button>
+          <button type="button" data-swim-unit="laps">Laps</button>
+        </div>`);
+      fieldsContainer.querySelectorAll("[data-swim-unit]").forEach((unitButton) =>
+        unitButton.addEventListener("click", () => setSwimDistanceUnit(unitButton.dataset.swimUnit)));
     }
     if (fieldName === "stroke") {
       const strokeOptionsHtml = SWIM_STROKES.map((stroke) => `<option>${stroke}</option>`).join("");
@@ -1321,10 +1328,20 @@ function collectTypeDetails() {
       .filter((exerciseSet) => exerciseSet.exercise_name);
   }
   if (element("distance-miles-input")) details.distance_miles = readNumber("distance-miles-input");
-  if (element("laps-input")) details.laps = readNumber("laps-input");
+  if (element("swim-distance-input")) {
+    const swimNumber = readNumber("swim-distance-input");
+    const isLaps = element("swim-distance-input").dataset.unit === "laps";
+    details.yards = isLaps && swimNumber != null ? swimNumber * POOL_LAP_YARDS : swimNumber;
+    details.laps = isLaps ? swimNumber : null;
+  }
   if (element("stroke-select")) details.stroke = element("stroke-select").value || null;
   if (element("activity-name-input")) details.activity_name = element("activity-name-input").value.trim();
   return details;
+}
+
+function setSwimDistanceUnit(swimUnit) {
+  element("swim-distance-input").dataset.unit = swimUnit;
+  document.querySelectorAll("[data-swim-unit]").forEach((unitButton) => unitButton.classList.toggle("selected", unitButton.dataset.swimUnit === swimUnit));
 }
 
 // The reverse of collectTypeDetails: puts saved values back into the inputs.
@@ -1337,7 +1354,12 @@ function fillTypeFields(details) {
     if (element(inputId) && savedValue != null) element(inputId).value = savedValue;
   };
   fillInput("distance-miles-input", details.distance_miles);
-  fillInput("laps-input", details.laps);
+  if (element("swim-distance-input")) {
+    // Swims typed in laps (and older swims that only have laps) open in laps.
+    const isLaps = details.laps != null;
+    setSwimDistanceUnit(isLaps ? "laps" : "yd");
+    fillInput("swim-distance-input", isLaps ? details.laps : details.yards);
+  }
   fillInput("stroke-select", details.stroke);
   fillInput("activity-name-input", details.activity_name);
 }

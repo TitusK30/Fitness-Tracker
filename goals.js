@@ -1,6 +1,6 @@
 // All goal, award and personal-record math lives here, so every screen shows the same numbers.
 // Nothing in this file draws anything; goal-screens.js does the drawing.
-import { data, findActivityType } from "./store.js";
+import { data, findActivityType, getSwimYards, isSwimType, POOL_LAP_YARDS } from "./store.js";
 import { getCentralDate, getTodayCentralDate, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
 import { getMondayOfDate, computePersonalStreak } from "./streaks.js";
 import { findMoveIdByName } from "./figures.js";
@@ -84,15 +84,23 @@ export function findGoalKind(kindId) {
   return GOAL_KINDS.find((goalKind) => goalKind.id === kindId);
 }
 
-// Swim distance is counted in laps; everything else in miles.
-function getDistanceField(activityTypeId) {
-  return findActivityType(activityTypeId)?.fields.includes("laps") ? "laps" : "distance_miles";
+// Swim distance goals count yards, or laps if you pick laps (older swim goals were all laps).
+// Everything else counts miles.
+export function getSwimGoalUnit(goal) {
+  return goal.swimUnit ?? "laps";
+}
+
+// One workout's distance in the goal's unit.
+function getWorkoutDistance(goal, workout) {
+  if (!isSwimType(goal.activityTypeId)) return workout.details?.distance_miles ?? 0;
+  const yards = getSwimYards(workout.details);
+  return getSwimGoalUnit(goal) === "laps" ? yards / POOL_LAP_YARDS : yards;
 }
 
 export function getGoalUnit(goal) {
   if (goal.kind === "heavier") return "lb";
   if (goal.kind === "reps") return "reps";
-  if (goal.kind === "farther") return getDistanceField(goal.activityTypeId) === "laps" ? "laps" : "mi";
+  if (goal.kind === "farther") return isSwimType(goal.activityTypeId) ? getSwimGoalUnit(goal) : "mi";
   if (goal.kind === "faster") return "";
   if (goal.kind === "time") return "min";
   return goal.scope === "week" ? "wk" : "times";
@@ -156,8 +164,7 @@ export function measureGoal(goal, workouts = data.workouts) {
     return largestOf(bestPerWorkout.filter((value) => value != null));
   }
   if (goal.kind === "farther") {
-    const distanceField = getDistanceField(goal.activityTypeId);
-    const distances = (goal.scope === "total" ? sinceStart : matchingWorkouts).map((workout) => workout.details?.[distanceField] ?? 0);
+    const distances = (goal.scope === "total" ? sinceStart : matchingWorkouts).map((workout) => getWorkoutDistance(goal, workout));
     return goal.scope === "total" ? sumOf(distances) : largestOf(distances.filter(Boolean));
   }
   if (goal.kind === "faster") return findFastestTimeForDistance(matchingWorkouts, goal.distanceMiles);
@@ -220,10 +227,10 @@ export function getCurrentLevel(goal) {
   return goal.kind === "faster" ? Math.min(bestSinceStart, start) : Math.max(bestSinceStart, start);
 }
 
-// Checkpoints land on round numbers: 5 lb, whole reps, a tenth of a mile, 15 seconds.
+// Checkpoints land on round numbers: 5 lb, whole reps, a tenth of a mile, a 25-yard length, 15 seconds.
 export function roundGoalValue(goal, value) {
   const unit = getGoalUnit(goal);
-  const roundTo = unit === "lb" ? 5 : unit === "mi" ? 0.1 : goal.kind === "faster" ? 0.25 : 1;
+  const roundTo = unit === "lb" ? 5 : unit === "mi" ? 0.1 : unit === "yd" ? POOL_LAP_YARDS : goal.kind === "faster" ? 0.25 : 1;
   return Math.round(value / roundTo) * roundTo;
 }
 
@@ -317,7 +324,7 @@ export const AWARD_LADDERS = [
   { id: "heaviest", name: "Heaviest lift", moveId: "deadlift", color: "#6c4ee6", unit: "lb", steps: [95, 135, 185, 225, 315, 405, 495],
     measure: () => Math.max(0, ...data.workouts.flatMap((workout) => workout.details?.exercise_sets ?? []).map((exerciseSet) => exerciseSet.weight_lbs ?? 0)) },
   { id: "laps", name: "Laps", moveId: "swim", color: "#2382e0", steps: [50, 100, 250, 500, 1000, 2500],
-    measure: () => sumWorkoutField((workout) => workout.details?.laps) },
+    measure: () => sumWorkoutField((workout) => workout.activityTypeId === "swim" ? getSwimYards(workout.details) / POOL_LAP_YARDS : 0) },
   { id: "hours", name: "Hours", moveId: "plank", color: "#159c92", unit: "h", steps: [1, 5, 10, 25, 50, 100, 250],
     measure: () => sumWorkoutField((workout) => workout.durationMinutes) / 60 },
   { id: "variety", name: "Variety", moveId: "greatest", color: "#c84f94", steps: [3, 10, 25, 50],
@@ -363,7 +370,7 @@ export function findPersonalRecords() {
     records.push({ name: exerciseSet.exercise_name, exerciseName: exerciseSet.exercise_name, valueText: `${exerciseSet.weight_lbs} lb` });
   }
 
-  // Longest and fastest for each distance type, and most laps.
+  // Longest and fastest for each distance type, and longest swim in yards.
   const typeIds = [...new Set(data.workouts.map((workout) => workout.activityTypeId))];
   for (const activityTypeId of typeIds) {
     const typeWorkouts = data.workouts.filter((workout) => workout.activityTypeId === activityTypeId);
@@ -372,8 +379,8 @@ export function findPersonalRecords() {
     if (longestMiles) records.push({ name: `Longest ${typeName.toLowerCase()}`, activityTypeId, valueText: `${longestMiles} mi` });
     const fastestMile = findFastestTimeForDistance(typeWorkouts, 1);
     if (fastestMile) records.push({ name: `Fastest mile pace`, activityTypeId, valueText: `${formatMinutesAsClock(fastestMile)} /mi` });
-    const mostLaps = Math.max(0, ...typeWorkouts.map((workout) => workout.details?.laps ?? 0));
-    if (mostLaps) records.push({ name: `Most laps`, activityTypeId, valueText: `${mostLaps}` });
+    const longestSwimYards = isSwimType(activityTypeId) ? Math.max(0, ...typeWorkouts.map((workout) => getSwimYards(workout.details))) : 0;
+    if (longestSwimYards) records.push({ name: `Longest swim`, activityTypeId, valueText: `${longestSwimYards.toLocaleString("en-US")} yd` });
   }
 
   const longestSession = data.workouts.reduce((longest, workout) =>
