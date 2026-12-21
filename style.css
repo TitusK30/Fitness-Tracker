@@ -834,7 +834,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 
 /* Header band switch (Goals | Awards) */
 .band-switch { display: flex; gap: 4px; margin-top: 14px; padding: 3px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); }
-.band-switch button { flex: 1; padding: 8px; border-radius: 9px; font-weight: 700; color: #c4d6ea; transition: background 0.2s, color 0.2s; }
+.band-switch button { flex: 1; padding: 8px 4px; border-radius: 9px; font-weight: 700; color: #c4d6ea; transition: background 0.2s, color 0.2s; }
 .band-switch button.selected { background: #fff; color: var(--header-band); }
 .medal-count { display: flex; align-items: center; gap: 4px; padding: 6px 12px 6px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.22); }
 .medal-count b { font: 700 22px "Barlow Semi Condensed", sans-serif; }
