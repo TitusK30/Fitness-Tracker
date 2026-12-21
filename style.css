@@ -1291,3 +1291,16 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 #undo-toast[hidden] { display: none; }
 #undo-toast button { color: var(--blue); font-weight: 700; }
 .day-done-card .pill-button { margin-left: auto; }
+
+/* Goal sheet: WHAT you train (figure tiles), then one row of metrics that fit it. */
+.goal-subject-tiles { padding-bottom: 10px; }
+.goal-metric-chips { display: flex; gap: 6px; padding: 4px 0 6px; }
+.goal-metric-chips button {
+  flex: 1; min-height: 46px; padding: 8px 4px; border-radius: 23px;
+  background: var(--card); border: 2px solid var(--card-edge);
+  font-size: 15px; font-weight: 700; color: var(--muted);
+  transition: transform 0.15s, background 0.15s, border-color 0.15s;
+}
+.goal-metric-chips button:active { transform: scale(0.95); }
+.goal-metric-chips button.selected { background: var(--type-color); border-color: var(--type-color); color: #fff; }
+#goal-sheet-body .goal-metric-chips + .picked-move-button { margin-top: 8px; }

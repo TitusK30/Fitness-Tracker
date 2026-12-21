@@ -321,7 +321,7 @@ export function openGoalSheet(goalToEdit = null, { forPlan = false } = {}) {
   goalBeingEditedId = goalToEdit?.id ?? null;
   isGoalSheetForPlan = forPlan;
   goalDraft = goalToEdit ? { ...goalToEdit, conditions: (goalToEdit.conditions ?? []).map((condition) => ({ ...condition })) } : {
-    kind: "heavier", scope: "one", exerciseName: null, activityTypeId: "any",
+    kind: null, scope: "one", exerciseName: null, activityTypeId: "any",
     target: null, distanceMiles: 3.1, perWeek: 3, swimUnit: "yd",
     deadlineDate: addDaysToDate(getTodayCentralDate(), 56), checkpointCount: 3, conditions: [],
   };
@@ -332,6 +332,8 @@ export function openGoalSheet(goalToEdit = null, { forPlan = false } = {}) {
     goalDraft.planningWeekdays = goalToEdit?.planning?.weekdays ?? guessTrainingWeekdays();
     goalDraft.planningMode = goalToEdit?.planning?.mode ?? (isSequencePlan() ? "sequence" : "weekdays");
   }
+  goalDraft.subjectId = goalToEdit ? findSubjectIdOfGoal(goalToEdit) : null;
+  goalDraft.pickedExerciseName = goalDraft.exerciseName;
   element("goal-sheet-title").textContent = forPlan ? "Plan goal" : goalToEdit ? "Edit goal" : "New goal";
   drawGoalBuilder();
   element("goal-sheet").hidden = false;
@@ -436,14 +438,84 @@ function getTargetStepSizes() {
   return isTotal ? [5, 25] : [1, 5];
 }
 
-function getTypesForKind(goalKind) {
-  const allTypes = getAllActivityTypes();
-  if (goalKind.needs === "distance-type") return allTypes.filter((activityType) => activityType.fields.some((fieldName) => fieldName === "distance_miles" || fieldName === "yards"));
-  if (goalKind.needs === "mile-type") return allTypes.filter((activityType) => activityType.fields.includes("distance_miles"));
-  return [{ id: "any", name: "Any", color: GRAY }, ...allTypes];
+// ---------- What you train, then what you measure ----------
+// A goal is built in two taps: WHAT (Lift, Run, Swim, Any...) then a METRIC that fits it.
+// Each metric is one of the goal kinds in goals.js, so saved goals look exactly as before.
+const LIFT_SUBJECT_ID = "lift";
+const EXERCISE_KIND_IDS = ["heavier", "reps"];
+
+function getSubjects() {
+  return [...getAllActivityTypes(), { id: "any", name: "Any", color: GRAY }];
+}
+
+// Weight and Reps for a lift, Distance for anything with miles or yards, Pace for anything with miles.
+// Days and Time fit everything.
+function getMetricKindIdsForSubject(subjectId) {
+  const activityType = findActivityType(subjectId);
+  const fields = activityType?.fields ?? [];
+  const metricKindIds = [];
+  if (subjectId === LIFT_SUBJECT_ID) metricKindIds.push("heavier", "reps");
+  if (fields.includes("distance_miles") || fields.includes("yards")) metricKindIds.push("farther");
+  if (fields.includes("distance_miles")) metricKindIds.push("faster");
+  metricKindIds.push("showup", "time");
+  return metricKindIds;
+}
+
+// An older goal opens on the tile it belongs to: a lift goal on Lift, a run goal on Run.
+function findSubjectIdOfGoal(goal) {
+  if (EXERCISE_KIND_IDS.includes(goal.kind) || goal.exerciseName) return LIFT_SUBJECT_ID;
+  return goal.activityTypeId ?? "any";
+}
+
+// Sets kind, type, exercise and scope from the picked subject and metric. Lift goals keep type "any"
+// and an exercise name, like every lift goal saved before.
+function applySubjectAndMetric(subjectId, kindId) {
+  const goalKind = findGoalKind(kindId);
+  const isExerciseKind = EXERCISE_KIND_IDS.includes(kindId);
+  goalDraft.subjectId = subjectId;
+  goalDraft.kind = kindId;
+  goalDraft.activityTypeId = isExerciseKind ? "any" : subjectId;
+  goalDraft.exerciseName = isExerciseKind ? goalDraft.pickedExerciseName : null;
+  if (!goalKind.scopes.includes(goalDraft.scope)) goalDraft.scope = goalKind.scopes[0];
+  if (goalDraft.scope === "week" && !goalDraft.deadlineDate) goalDraft.deadlineDate = addDaysToDate(getTodayCentralDate(), 56);
+  goalDraft.target = null;
+}
+
+function openExercisePicker() {
+  openMovePicker(({ name }) => {
+    goalDraft.pickedExerciseName = name;
+    goalDraft.exerciseName = name;
+    goalDraft.target = null;
+    drawGoalBuilder();
+  });
+}
+
+function buildSubjectTilesHtml() {
+  return `<div class="chips goal-subject-tiles">${getSubjects().map((subject) => {
+    const isPicked = subject.id === goalDraft.subjectId;
+    const moveId = subject.id === "any" ? "jumpingjack" : findMoveIdForActivityType(subject.id, subject.name);
+    return `
+      <button type="button" class="chip type-tile ${isPicked ? "selected" : ""}" style="--type-color:${subject.color}"
+        data-goal-action="pick-subject" data-subject-id="${subject.id}">
+        ${buildFigureSvg(moveId, { isStill: !isPicked })}<span>${escapeHtml(subject.name)}</span>
+      </button>`;
+  }).join("")}</div>`;
+}
+
+function buildMetricChipsHtml(subjectColor) {
+  const metricKindIds = getMetricKindIdsForSubject(goalDraft.subjectId);
+  return `<div class="goal-metric-chips" style="--type-color:${subjectColor}">${metricKindIds.map((kindId) => `
+    <button type="button" class="${kindId === goalDraft.kind ? "selected" : ""}" data-goal-action="pick-metric" data-kind="${kindId}">
+      ${findGoalKind(kindId).label}</button>`).join("")}</div>`;
 }
 
 function drawGoalBuilder() {
+  if (!goalDraft.kind) {
+    element("goal-sheet-body").innerHTML = `
+      ${buildSubjectTilesHtml()}
+      <p id="goal-message" class="error"></p>`;
+    return;
+  }
   const goalKind = findGoalKind(goalDraft.kind);
   if (goalDraft.target == null) {
     goalDraft.target = suggestTarget();
@@ -451,29 +523,14 @@ function drawGoalBuilder() {
   }
   const draftGoal = getDraftAsGoal();
 
-  const kindTilesHtml = GOAL_KINDS.map((eachKind) => `
-    <button type="button" class="chip type-tile ${eachKind.id === goalDraft.kind ? "selected" : ""}" style="--type-color:${eachKind.color}"
-      data-goal-action="pick-kind" data-kind="${eachKind.id}">
-      ${buildFigureSvg(eachKind.moveId, { isStill: eachKind.id !== goalDraft.kind })}<span>${eachKind.label}</span>
-    </button>`).join("");
-
-  let whichHtml;
-  if (goalKind.needs === "exercise") {
-    const moveId = goalDraft.exerciseName ? findMoveIdForExercise(goalDraft.exerciseName) : "curl";
-    whichHtml = `
-      <button type="button" class="picked-move-button ${goalDraft.exerciseName ? "" : "is-empty"}" data-goal-action="pick-move">
-        <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: !goalDraft.exerciseName })}</span>
-        <strong>${goalDraft.exerciseName ? escapeHtml(goalDraft.exerciseName) : "Pick an exercise"}</strong>
-        <span class="chevron">›</span>
-      </button>`;
-  } else {
-    whichHtml = `<div class="chips">${getTypesForKind(goalKind).map((activityType) => `
-      <button type="button" class="chip type-tile ${activityType.id === goalDraft.activityTypeId ? "selected" : ""}" style="--type-color:${activityType.color}"
-        data-goal-action="pick-type" data-type-id="${activityType.id}">
-        ${buildFigureSvg(activityType.id === "any" ? "jumpingjack" : findMoveIdForActivityType(activityType.id, activityType.name), { isStill: activityType.id !== goalDraft.activityTypeId })}
-        <span>${escapeHtml(activityType.name)}</span>
-      </button>`).join("")}</div>`;
-  }
+  const subjectColor = getSubjects().find((subject) => subject.id === goalDraft.subjectId)?.color ?? GRAY;
+  // A lift's weight or reps goal is for one exercise, picked with its stick figure.
+  const exerciseHtml = EXERCISE_KIND_IDS.includes(goalDraft.kind) ? `
+    <button type="button" class="picked-move-button ${goalDraft.exerciseName ? "" : "is-empty"}" data-goal-action="pick-move">
+      <span class="figure-stage small">${buildFigureSvg(goalDraft.exerciseName ? findMoveIdForExercise(goalDraft.exerciseName) : "curl", { isStill: !goalDraft.exerciseName })}</span>
+      <strong>${goalDraft.exerciseName ? escapeHtml(goalDraft.exerciseName) : "Pick an exercise"}</strong>
+      <span class="chevron">›</span>
+    </button>` : "";
 
   // Swim distance: yards unless you pick laps.
   const swimUnitHtml = goalDraft.kind === "farther" && isSwimType(goalDraft.activityTypeId) ? `
@@ -500,8 +557,9 @@ function drawGoalBuilder() {
     <button type="button" class="${count === (goalDraft.checkpointCount ?? 0) ? "on" : ""}" data-goal-action="pick-checkpoints" data-count="${count}">${count}</button>`).join("");
 
   element("goal-sheet-body").innerHTML = `
-    <div class="chips three">${kindTilesHtml}</div>
-    ${whichHtml}
+    ${buildSubjectTilesHtml()}
+    ${buildMetricChipsHtml(subjectColor)}
+    ${exerciseHtml}
     ${swimUnitHtml}
     ${scopeHtml}
     ${buildDraftStartingPointHtml(draftGoal)}
@@ -587,6 +645,7 @@ function buildConditionsHtml() {
 }
 
 function saveGoalDraft() {
+  if (!goalDraft.kind) { element("goal-message").textContent = "Pick what you're training."; return; }
   const goalKind = findGoalKind(goalDraft.kind);
   if (goalKind.needs === "exercise" && !goalDraft.exerciseName) { element("goal-message").textContent = "Pick an exercise first."; return; }
   if (!(goalDraft.target > 0)) { element("goal-message").textContent = "Set a target."; return; }
@@ -604,6 +663,8 @@ function saveGoalDraft() {
   savedGoal.completedDate = null;
   if (isGoalSheetForPlan) attachPlanningToGoal(savedGoal, existingGoal);
   delete savedGoal.planningWeekdays;
+  delete savedGoal.subjectId;
+  delete savedGoal.pickedExerciseName;
   delete savedGoal.planningMode;
 
   if (existingGoal) Object.assign(existingGoal, savedGoal);
@@ -659,26 +720,20 @@ document.addEventListener("click", (event) => {
   if (goalAction === "delete-goal") { deleteGoal(goalId); return; }
   if (goalAction === "cancel-goal") { closeGoalSheet(); return; }
   if (goalAction === "save-goal") { saveGoalDraft(); return; }
-  if (goalAction === "pick-move") {
-    openMovePicker(({ name }) => { goalDraft.exerciseName = name; goalDraft.target = null; drawGoalBuilder(); });
-    return;
-  }
+  if (goalAction === "pick-move") { openExercisePicker(); return; }
 
   // Everything below changes the draft and redraws the builder.
-  if (goalAction === "pick-kind") {
-    const goalKind = findGoalKind(actionButton.dataset.kind);
-    goalDraft.kind = goalKind.id;
-    goalDraft.scope = goalKind.scopes[0];
-    if (goalKind.needs === "exercise") {
-      goalDraft.activityTypeId = "any";
-    } else {
-      goalDraft.exerciseName = null;
-      const allowedTypeIds = getTypesForKind(goalKind).map((activityType) => activityType.id);
-      if (!allowedTypeIds.includes(goalDraft.activityTypeId)) goalDraft.activityTypeId = allowedTypeIds.includes("run") ? "run" : allowedTypeIds[0];
-    }
-    goalDraft.target = null;
+  // A new subject keeps the metric when it still fits, else takes the first one that does.
+  if (goalAction === "pick-subject") {
+    const subjectId = actionButton.dataset.subjectId;
+    const metricKindIds = getMetricKindIdsForSubject(subjectId);
+    applySubjectAndMetric(subjectId, metricKindIds.includes(goalDraft.kind) ? goalDraft.kind : metricKindIds[0]);
+    if (EXERCISE_KIND_IDS.includes(goalDraft.kind) && !goalDraft.exerciseName) openExercisePicker();
   }
-  if (goalAction === "pick-type") { goalDraft.activityTypeId = actionButton.dataset.typeId; goalDraft.target = null; }
+  if (goalAction === "pick-metric") {
+    applySubjectAndMetric(goalDraft.subjectId, actionButton.dataset.kind);
+    if (EXERCISE_KIND_IDS.includes(goalDraft.kind) && !goalDraft.exerciseName) openExercisePicker();
+  }
   if (goalAction === "pick-swim-unit" && actionButton.dataset.unit !== getSwimGoalUnit(goalDraft)) {
     // Same distance, new unit: 1 lap = 25 yd.
     const toNewUnit = (value) => (actionButton.dataset.unit === "yd" ? value * POOL_LAP_YARDS : Math.round(value / POOL_LAP_YARDS));

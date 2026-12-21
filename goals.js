@@ -14,12 +14,12 @@ import { findMoveIdByName } from "./figures.js";
 //   total = added up from the day the goal starts
 //   week  = hit a number of days every week until the deadline
 export const GOAL_KINDS = [
-  { id: "heavier", label: "Heavier", moveId: "bench", color: "#6c4ee6", needs: "exercise", scopes: ["one"] },
+  { id: "heavier", label: "Weight", moveId: "bench", color: "#6c4ee6", needs: "exercise", scopes: ["one"] },
   { id: "reps", label: "Reps", moveId: "pushup", color: "#c84f94", needs: "exercise", scopes: ["one"] },
   { id: "farther", label: "Distance", moveId: "bike", color: "#ee8a1f", needs: "distance-type", scopes: ["one", "total"] },
-  { id: "faster", label: "Faster", moveId: "run", color: "#1fa35b", needs: "mile-type", scopes: ["one"] },
+  { id: "faster", label: "Pace", moveId: "run", color: "#1fa35b", needs: "mile-type", scopes: ["one"] },
   { id: "time", label: "Time", moveId: "plank", color: "#2382e0", needs: "any-type", scopes: ["one", "total"] },
-  { id: "showup", label: "Show up", moveId: "jumpingjack", color: "#f2482f", needs: "any-type", scopes: ["week", "total"] },
+  { id: "showup", label: "Days", moveId: "jumpingjack", color: "#f2482f", needs: "any-type", scopes: ["week", "total"] },
 ];
 
 export const RACE_DISTANCES = [
