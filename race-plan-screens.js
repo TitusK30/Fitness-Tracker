@@ -6,9 +6,9 @@ import { data, saveData } from "./store.js";
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 import {
-  RACE_TYPES, getEffectiveWeeks, buildDaysForWeek, describeSessionAmount, buildSessionLogDetails,
+  RACE_TYPES, getEffectiveWeeks, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
-  undoChange, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
+  undoChange, undoDaySwap, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
   saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
   getRaceDayOnDate, getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays,
 } from "./race-plan.js";
@@ -189,6 +189,9 @@ function buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber) {
         <button class="pill-button" data-race-action="undo-change" data-change-id="${row.change.id}">↶ Undo</button></div>`
       : row.isCatchingUp ? `<div class="race-week-change">⟳ Building back up</div>`
       : row.isRaisedToStart ? `<div class="race-week-change">⟳ Raised to your starting point</div>` : ""}
+    ${weekProgress.daySwaps.map((swap) => `
+      <div class="race-week-change"><span>⇄ ${escapeHtml(swap.reason)}</span>
+        <button class="pill-button" data-race-action="undo-swap" data-swap-key="${swap.key}">↶ Undo</button></div>`).join("")}
     <div class="race-days">${dayChipsHtml}</div>
     ${buildDaySessionsHtml(openDay, shownWeekNumber, { canLog: isThisWeek })}
     ${row.kind === "race" && openDayNumber === weekProgress.dayStates.length ? `<p class="race-day-note">🏁 ${new Date(`${racePlan.raceDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })}</p>` : ""}`;
@@ -603,8 +606,7 @@ function openSafetySheet() {
 // ============================================================
 
 function logRaceSession(weekNumber, dayNumber, sessionIndex) {
-  const row = getEffectiveWeeks()[weekNumber - 1];
-  const session = buildDaysForWeek(row)[dayNumber - 1][sessionIndex];
+  const session = getWeekProgress(weekNumber).dayStates[dayNumber - 1].sessions[sessionIndex];
   openLogSheetPrefilled({
     name: `D${dayNumber} · ${SPORT_LOOKS[session.sport].label}`,
     activityTypeId: getActivityTypeIdForSport(session.sport),
@@ -665,6 +667,7 @@ document.addEventListener("click", (event) => {
   // Card taps redraw the tab.
   if (raceAction === "show-week") { viewedWeekNumber = Number(actionButton.dataset.week); selectedDayNumber = null; }
   if (raceAction === "open-day") selectedDayNumber = Number(actionButton.dataset.day);
+  if (raceAction === "undo-swap") undoDaySwap(actionButton.dataset.swapKey);
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);
   if (raceAction === "toggle-cleared") {
     data.racePlan.clearedForIntervals = !data.racePlan.clearedForIntervals;
