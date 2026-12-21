@@ -355,8 +355,8 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   const strength = buildStrengthSession(racePlan);
   const daysPerWeek = getRaceDaysPerWeek(racePlan);
 
-  // The imported plan: swim + bike intervals share a day, strength is its own day, and the long swim,
-  // long swim and long bike each get their own day, and the brick run is dropped (never all three events on one day).
+  // The imported plan: swim + bike intervals share a day, strength is its own day, the long swim and
+  // long bike each get their own day, and the brick run is dropped (never all three events on one day).
   if (racePlan.source === "imported") {
     return [[swimIntervals, bikeIntervals], [strength], [continuousSwim], [longBike], [longRun]]
       .map((daySessions) => daySessions.filter(Boolean)).filter((daySessions) => daySessions.length > 0);
