@@ -16,7 +16,7 @@ const POPUPS = [
 ];
 
 const DRAG_DISTANCE_THAT_CLOSES = 110;   // pixels pulled down
-const FLICK_SPEED_THAT_CLOSES = 0.6;     // pixels per millisecond
+const FLICK_SPEED_THAT_CLOSES = 0.4;     // pixels per millisecond
 const MOVEMENT_THAT_IS_STILL_A_TAP = 6;  // pixels
 
 // ------------------------------------------------------------
@@ -64,11 +64,17 @@ popupWatcher.observe(document.getElementById("side-menu"), { attributes: true, a
 // ------------------------------------------------------------
 // 2. The drag bar
 // ------------------------------------------------------------
+// You can grab the drag bar or anywhere on the popup's header (not its buttons)
+// and pull down. The popup follows your finger. Tapping the drag bar closes it.
+
+const SPRING_BACK = "transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)";
+const SLIDE_AWAY_MILLISECONDS = 240;
 
 function addDragBar(popup) {
   const overlayElement = document.getElementById(popup.overlayId);
   const movingElement = popup.movingPartSelector ? overlayElement.querySelector(popup.movingPartSelector) : overlayElement;
   const dragBarParent = popup.dragBarParentSelector ? overlayElement.querySelector(popup.dragBarParentSelector) : movingElement;
+  const headerElement = movingElement.querySelector(".picker-header, .sheet-header");
 
   const dragBar = document.createElement("div");
   dragBar.className = "drag-bar";
@@ -78,63 +84,90 @@ function addDragBar(popup) {
   dragBarParent.prepend(dragBar);
 
   let dragStartY = null;
+  let startedOnDragBar = false;
+  let latestPull = 0;
   let lastMoveY = 0;
   let lastMoveTime = 0;
   let downwardSpeed = 0;
+  let isFramePending = false;
 
-  function pullDistance(currentY) {
-    return Math.max(0, currentY - dragStartY);
+  function showPull() {
+    isFramePending = false;
+    movingElement.style.transform = latestPull > 0 ? `translate3d(0, ${latestPull}px, 0)` : "";
+  }
+
+  function springBack() {
+    movingElement.style.transition = SPRING_BACK;
+    movingElement.style.transform = "";
   }
 
   function closePopupWithSlide() {
-    movingElement.style.transition = "transform 0.2s ease-in";
-    movingElement.style.transform = "translateY(100%)";
+    const easing = `${SLIDE_AWAY_MILLISECONDS}ms cubic-bezier(0.4, 0, 1, 1)`;
+    movingElement.style.transition = `transform ${easing}`;
+    movingElement.style.transform = "translate3d(0, 100%, 0)";
+    if (movingElement !== overlayElement) {
+      overlayElement.style.transition = `opacity ${easing}`;
+      overlayElement.style.opacity = "0";
+    }
     setTimeout(() => {
       overlayElement.querySelector(popup.closeButtonSelector).click();
-      movingElement.style.transition = "";
-      movingElement.style.transform = "";
-    }, 200);
+      for (const element of [movingElement, overlayElement]) {
+        element.style.transition = "";
+        element.style.transform = "";
+        element.style.opacity = "";
+      }
+    }, SLIDE_AWAY_MILLISECONDS);
   }
 
-  dragBar.addEventListener("pointerdown", (event) => {
+  function startDrag(event) {
+    startedOnDragBar = dragBar.contains(event.target);
+    // On the header, buttons (X, Cancel, Save, Reset) keep working as buttons.
+    if (!startedOnDragBar && event.target.closest("button, input, a, select, textarea")) return;
     dragStartY = event.clientY;
+    latestPull = 0;
     lastMoveY = event.clientY;
     lastMoveTime = event.timeStamp;
     downwardSpeed = 0;
     movingElement.style.transition = "none";
-    dragBar.setPointerCapture(event.pointerId);
-  });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
 
-  dragBar.addEventListener("pointermove", (event) => {
+  function moveDrag(event) {
     if (dragStartY === null) return;
     const elapsedMilliseconds = event.timeStamp - lastMoveTime;
     if (elapsedMilliseconds > 0) downwardSpeed = (event.clientY - lastMoveY) / elapsedMilliseconds;
     lastMoveY = event.clientY;
     lastMoveTime = event.timeStamp;
-    movingElement.style.transform = `translateY(${pullDistance(event.clientY)}px)`;
-  });
+    latestPull = Math.max(0, event.clientY - dragStartY);
+    if (!isFramePending) {
+      isFramePending = true;
+      requestAnimationFrame(showPull);
+    }
+  }
 
   function finishDrag(event) {
     if (dragStartY === null) return;
-    const finalPull = pullDistance(event.clientY);
     const totalMovement = Math.abs(event.clientY - dragStartY);
+    const finalPull = Math.max(0, event.clientY - dragStartY);
     dragStartY = null;
-    const wasTap = totalMovement < MOVEMENT_THAT_IS_STILL_A_TAP;
-    const pulledFarOrFast = finalPull > DRAG_DISTANCE_THAT_CLOSES || (finalPull > 30 && downwardSpeed > FLICK_SPEED_THAT_CLOSES);
-    if (wasTap || pulledFarOrFast) {
-      closePopupWithSlide();
-    } else {
-      // Not far enough: spring back up.
-      movingElement.style.transition = "transform 0.22s ease-out";
-      movingElement.style.transform = "";
-    }
+    const wasTapOnDragBar = startedOnDragBar && totalMovement < MOVEMENT_THAT_IS_STILL_A_TAP;
+    const pulledFarOrFast = finalPull > DRAG_DISTANCE_THAT_CLOSES || (finalPull > 20 && downwardSpeed > FLICK_SPEED_THAT_CLOSES);
+    if (wasTapOnDragBar || pulledFarOrFast) closePopupWithSlide();
+    else springBack();
   }
-  dragBar.addEventListener("pointerup", finishDrag);
-  dragBar.addEventListener("pointercancel", () => {
+
+  function cancelDrag() {
+    if (dragStartY === null) return;
     dragStartY = null;
-    movingElement.style.transition = "transform 0.22s ease-out";
-    movingElement.style.transform = "";
-  });
+    springBack();
+  }
+
+  for (const dragZone of [dragBar, headerElement].filter(Boolean)) {
+    dragZone.addEventListener("pointerdown", startDrag);
+    dragZone.addEventListener("pointermove", moveDrag);
+    dragZone.addEventListener("pointerup", finishDrag);
+    dragZone.addEventListener("pointercancel", cancelDrag);
+  }
 }
 
 POPUPS.forEach(addDragBar);
