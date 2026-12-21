@@ -68,7 +68,7 @@ function getPhaseLabel(row, totalWeeks) {
 function estimateWeekLoad(row) {
   if (row.kind === "race") return 0;
   return row.swimYards / 40 + row.swimReps * row.swimRepYards / 40 + row.bikeMiles * 4 + row.bikeReps * row.bikeRepMinutes * 2
-    + (row.easyRunMiles + row.longRunMiles) * 11 + row.brickMinutes;
+    + (row.easyRunMiles + row.longRunMiles) * 11;
 }
 
 
@@ -110,7 +110,7 @@ export function buildRaceCardHtml() {
   return `
     <div class="card race-card">
       ${racePlan.showPlanUpdatedNote ? `
-        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: now 2 runs a week (brick + long run), easy run dropped. Swim and bike unchanged</span>
+        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: swim + bike intervals share a day, strength is a required 1 hr session, the long swim and long bike each get their own day, and the brick run is dropped (5 days a week, one long run)</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
