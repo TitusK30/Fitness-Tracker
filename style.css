@@ -1647,3 +1647,18 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .saved-session.is-expanded .goal-details { grid-template-rows: 1fr; }
 .saved-session.is-expanded .goal-details-inner { opacity: 1; padding-bottom: 12px; }
 .saved-session .card-actions { margin-top: 10px; }
+
+/* Soft hints under a lift's numbers: last time + plates per side */
+.lift-hints { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.lift-hints button { background: none; border: 0; padding: 4px 2px; color: var(--muted); font-size: 14px; font-weight: 600; text-align: left; }
+.lift-hints button:active { color: var(--text, #fff); }
+.lift-hints .last-time-button { color: var(--blue); }
+.lift-hints .plate-button { margin-left: auto; text-align: right; }
+.lift-hints small { font-size: 12px; font-weight: 500; opacity: 0.7; }
+.last-time-line { display: block; font-size: 13px; color: var(--muted); opacity: 0.75; }
+
+/* Mic in the Agent composer: quiet until listening */
+.agent-mic { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--muted); }
+.agent-mic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.agent-mic.is-listening { color: #fff; background: var(--action); animation: mic-breathe 1.4s ease-in-out infinite; }
+@keyframes mic-breathe { 50% { box-shadow: 0 0 0 8px rgba(242, 72, 47, 0.18); } }

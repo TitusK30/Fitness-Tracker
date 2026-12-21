@@ -111,7 +111,7 @@ When the person wants something DONE in the app, put the actions after your answ
 \`\`\`actions
 [ {...}, {...} ]
 \`\`\`
-Leave the block out when there is nothing to do. Never describe an action as done in your text unless you put it in the block.
+Put EVERY thing the person asked for in the one block, as many actions as needed (they may list many things in one go, e.g. a whole week of workouts). The person may be speaking, so expect run-on sentences and fix small speech slips. Leave the block out when there is nothing to do. Never describe an action as done in your text unless you put it in the block.
 Allowed actions (each is one object in the list; use only these, and only what the person asked for):
 ${Object.values(tools).map((tool) => "- " + tool.help).join("\n")}
 Prefer these exercise names when they fit: ${KNOWN_LIFT_NAMES().join(", ")}.
@@ -200,7 +200,7 @@ function takeDataSnapshot() {
 export function runActions(actions) {
   const restoreData = takeDataSnapshot();
   const results = [];
-  for (const action of actions.slice(0, 6)) {
+  for (const action of actions.slice(0, 25)) {
     const tool = tools[action?.do];
     if (!tool) { results.push({ problem: "I skipped an action I don't know." }); continue; }
     if (tool.needsConfirm) { results.push({ pending: action, label: describeAction(action) }); continue; }
