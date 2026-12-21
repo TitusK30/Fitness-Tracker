@@ -78,7 +78,7 @@ function buildTabButtonsHtml() {
     </button>`).join("");
 }
 element("tab-bar").innerHTML = buildTabButtonsHtml();
-element("side-menu-panel").innerHTML = buildTabButtonsHtml();
+element("side-menu-tabs").innerHTML = buildTabButtonsHtml();
 
 function openSideMenu() {
   element("side-menu").classList.remove("side-menu-closed");
