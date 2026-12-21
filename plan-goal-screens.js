@@ -1,5 +1,5 @@
 // Plan goals on screen: the goal card at the top of the Plan tab (pace, countdown, the session ramp,
-// the latest change with Undo / Edit, auto-adjust switch) and the goal session blocks on Today and Plan.
+// the latest change with Undo / Edit, auto-adjust switch) and the goal sessions on Today and Plan.
 // All the math is in plan-progression.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
@@ -11,7 +11,8 @@ import {
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
 } from "./plan-progression.js";
 import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
-import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned } from "./app.js";
+import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, logAsPlanned } from "./app.js";
+import { buildFoldHtml, toggleFold } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -49,21 +50,16 @@ export function buildPlanGoalSectionHtml() {
       <span class="switch ${data.plan?.autoAdjust ?? true ? "on" : ""}"></span>
     </button>` : "";
 
-  return `
-    <div class="plan-goal-section ${isPlanGoalSectionOpen ? "is-expanded" : ""}">
-      <button class="plan-goal-pill" data-plan-goal-action="toggle-section" aria-expanded="${isPlanGoalSectionOpen}">
-        <span class="plan-goal-pill-icon">🎯</span>
-        <span class="plan-goal-pill-text">Plan toward a goal</span>
-        ${planGoals.length ? `<span class="plan-goal-count">${planGoals.length}</span>` : ""}
-        <span class="plan-goal-chevron">⌄</span>
-      </button>
-      <div class="goal-details"><div class="goal-details-inner">
-        ${planGoals.map(buildPlanGoalCardHtml).join("")}
-        <button class="add-workout-button plan-goal-add" data-plan-goal-action="new-plan-goal">+ ${planGoals.length ? "Another goal" : "New goal"}</button>
-        ${attachChipsHtml ? `<div class="plan-attach-label">Or add one you already have</div><div class="deadline-chips attach-goal-chips">${attachChipsHtml}</div>` : ""}
-        ${planAutoSwitchHtml}
-      </div></div>
-    </div>`;
+  return buildFoldHtml({
+    iconPath: `<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>`,
+    label: "Plan toward a goal", value: planGoals.length ? String(planGoals.length) : "",
+    isOpen: isPlanGoalSectionOpen, toggleAttributes: `data-plan-goal-action="toggle-section"`,
+    bodyHtml: `
+      ${planGoals.map(buildPlanGoalCardHtml).join("")}
+      <button class="add-workout-button" data-plan-goal-action="new-plan-goal">+ ${planGoals.length ? "Another goal" : "New goal"}</button>
+      ${attachChipsHtml ? `<div class="plan-attach-label">Or add one you already have</div><div class="deadline-chips attach-goal-chips">${attachChipsHtml}</div>` : ""}
+      ${planAutoSwitchHtml}`,
+  });
 }
 
 function buildPlanGoalCardHtml(goal) {
@@ -192,7 +188,7 @@ function buildChangeLineHtml(goal) {
 
 
 // ============================================================
-// Goal session blocks (Today and the Plan tab's picked day)
+// Goal sessions (Today and the Plan tab's picked day)
 // ============================================================
 
 // The session target for an exercise on a date, if a plan goal trains it then: "3 × 5 @ 205 lb".
@@ -217,31 +213,26 @@ export function applyGoalTargetsToDetails(targetDetails, centralDate) {
   return { ...targetDetails, exercise_sets: exerciseSets };
 }
 
-// One block per plan goal that trains on this date, unless one of the day's workouts already
-// has the goal's exercise in it (then that row shows the target instead).
-export function buildGoalSessionBlocksHtml(centralDate, savedWorkoutsThatDay, { canLog = false } = {}) {
+// One session item (see session-list.js) per plan goal that trains on this date, unless one of the day's workouts
+// already has the goal's exercise in it (then that move shows the target instead).
+export function getGoalSessionItems(centralDate, savedWorkoutsThatDay, { canLog = false } = {}) {
   const exerciseNamesThatDay = savedWorkoutsThatDay.flatMap((savedWorkout) =>
     (savedWorkout.targetDetails?.exercise_sets ?? []).map((exerciseSet) => exerciseSet.exercise_name));
-  return getPlanGoals().map((goal) => {
+  return getPlanGoals().flatMap((goal) => {
     const session = findSessionTargetOnDate(goal, centralDate);
-    if (!session) return "";
-    if (goal.exerciseName && exerciseNamesThatDay.some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName))) return "";
-    const goalKind = findGoalKind(goal.kind);
-    const isLoggedToday = data.workouts.some((workout) => workout.goalSessionGoalId === goal.id && getCentralDate(workout.performedAt) === centralDate);
-    const rightHtml = isLoggedToday ? `<span class="race-done-mark">✓</span>`
-      : canLog ? buildDoneAndEditButtonsHtml(`data-plan-goal-action="log-session" data-goal-id="${goal.id}"`, getGoalSubjectName(goal), goalKind.color, { isSmall: true }) : "";
-    return `
-      <div class="card plan-block goal-session-block ${isLoggedToday ? "is-checked" : ""}" style="--type-color:${goalKind.color}">
-        <div class="exercise-row">
-          ${buildFigureStageHtml(getGoalMoveId(goal))}
-          <span class="exercise-row-text">
-            <strong>🎯 ${escapeHtml(getGoalSubjectName(goal))}</strong>
-            <span class="session-target">${escapeHtml(describeSessionTarget(goal, session.value))}</span>
-          </span>
-          ${rightHtml}
-        </div>
-      </div>`;
-  }).join("");
+    if (!session) return [];
+    if (goal.exerciseName && exerciseNamesThatDay.some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName))) return [];
+    const doneWorkout = data.workouts.find((workout) => workout.goalSessionGoalId === goal.id && getCentralDate(workout.performedAt) === centralDate) ?? null;
+    return [{
+      id: `goal:${goal.id}:${centralDate}`,
+      name: getGoalSubjectName(goal),
+      detail: `Goal · ${describeSessionTarget(goal, session.value)}`,
+      color: findGoalKind(goal.kind).color,
+      moveId: getGoalMoveId(goal),
+      doneWorkout,
+      logAttributes: canLog && !doneWorkout ? `data-plan-goal-action="log-session" data-goal-id="${goal.id}"` : "",
+    }];
+  });
 }
 
 function logGoalSession(goal) {
@@ -276,8 +267,7 @@ document.addEventListener("click", (event) => {
   }
   if (planGoalAction === "toggle-section") {
     isPlanGoalSectionOpen = !isPlanGoalSectionOpen;
-    actionButton.closest(".plan-goal-section").classList.toggle("is-expanded", isPlanGoalSectionOpen);
-    actionButton.setAttribute("aria-expanded", isPlanGoalSectionOpen);
+    toggleFold(actionButton, isPlanGoalSectionOpen);
     return;
   }
   if (planGoalAction === "new-plan-goal") { openGoalSheet(null, { forPlan: true }); return; }
