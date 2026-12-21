@@ -1,12 +1,13 @@
 // All race plan math lives here: the week-by-week plan (imported or built from your answers),
-// the Day 1 ... Day N sequence, what you've done, Ahead / On track / Behind, the projected finish,
+// D1 ... DN placed on weekdays, what you've done, Ahead / On track / Behind, the projected finish,
 // and the weekly re-plan. Nothing in this file draws anything; race-plan-screens.js does that.
 //
 // How it works, like a GPS for a race:
 //   - The plan is a list of weeks (Monday to Sunday, Central time), from the start date to race week.
 //     Each week holds a few numbers (long ride miles, long run miles, swim yards...) and interval sets.
-//   - Each week is split into training days, Day 1 ... Day 5, done IN ORDER on any weekdays.
-//     The next day not done yet is "up next". A missed day is never doubled up; a new week starts at Day 1.
+//   - Each week is split into training days, D1 ... D5, each placed on a weekday (racePlan.dayWeekdays,
+//     Tue Wed Thu Sat Sun by default). A day is done only when it was logged or you marked it done;
+//     nothing waits on the day before. A missed day just stays empty and is never doubled up.
 //   - Any swim, ride, run or lift you log that week counts toward that week's sessions,
 //     whether you tapped Log on the race card or logged it by hand.
 //   - When a week ends, its logs are checked against the plan's rules (heart symptoms, knee/tendon,
@@ -15,6 +16,7 @@
 //     (running is the most careful). The plan never goes ABOVE the original numbers.
 import { data, saveData, newId, getSwimYards } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
+import { isDateMarkedDone } from "./plan-schedule.js";
 
 
 export const RACE_TYPES = {
@@ -290,7 +292,7 @@ function raiseToStartingPoint(row, racePlan) {
 
 
 // ============================================================
-// Days and sessions: a week's numbers turned into Day 1 ... Day N
+// Days and sessions: a week's numbers turned into D1 ... DN
 // ============================================================
 
 // A session is one swim, ride, run or strength block:
@@ -349,7 +351,7 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   const brickRun = row.brickMinutes > 0 ? { sport: "run", style: "brick", minutes: row.brickMinutes, upTo: row.upTo?.brickMinutes } : null;
   const longRun = { sport: "run", style: "long", miles: row.longRunMiles, upTo: row.upTo?.longRunMiles };
   const strength = buildStrengthSession(racePlan);
-  const daysPerWeek = racePlan.source === "imported" ? 5 : racePlan.daysPerWeek;
+  const daysPerWeek = getRaceDaysPerWeek(racePlan);
 
   const layouts = {
     3: [[continuousSwim], [longBike, brickRun], [longRun]],
@@ -388,8 +390,43 @@ export function getActivityTypeIdForSport(sport) {
 
 
 // ============================================================
-// Where you are: week number, what's done, the next day
+// Where you are: week number, which weekday each D# is on, what's done
 // ============================================================
+
+// D1 ... DN on weekdays (1 = Monday). The long days land on the weekend.
+const DEFAULT_RACE_WEEKDAYS = { 3: [3, 6, 7], 4: [2, 4, 6, 7], 5: [2, 3, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] };
+
+export function getRaceDaysPerWeek(racePlan = data.racePlan) {
+  return racePlan.source === "imported" ? 5 : racePlan.daysPerWeek;
+}
+
+export function getDefaultRaceWeekdays(daysPerWeek) {
+  return DEFAULT_RACE_WEEKDAYS[daysPerWeek] ?? DEFAULT_RACE_WEEKDAYS[5];
+}
+
+// Your own picks, if they still fit the number of days a week.
+export function getRaceWeekdays(racePlan = data.racePlan) {
+  const daysPerWeek = getRaceDaysPerWeek(racePlan);
+  return racePlan.dayWeekdays?.length === daysPerWeek ? [...racePlan.dayWeekdays].sort() : getDefaultRaceWeekdays(daysPerWeek);
+}
+
+function getDayOfWeek(centralDate) {
+  const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
+  return sundayIsZero === 0 ? 7 : sundayIsZero;
+}
+
+// The date of each day in a week. Race week counts back from race day (easy swim, ride, shakeout, race).
+function getDayDates(racePlan, row, weekStart, dayCount) {
+  if (row.kind === "race") {
+    const daysBeforeRace = [5, 3, 1, 0].slice(-dayCount);
+    return daysBeforeRace.map((daysBefore) => {
+      const date = addDaysToDate(racePlan.raceDate, -daysBefore);
+      return date < weekStart ? weekStart : date;
+    });
+  }
+  return getRaceWeekdays(racePlan).slice(0, dayCount)
+    .map((weekday) => addDaysToDate(weekStart, (weekday - getDayOfWeek(weekStart) + 7) % 7));
+}
 
 export function getWeekStartDate(racePlan, weekNumber) {
   return addDaysToDate(racePlan.startDate, (weekNumber - 1) * 7);
@@ -430,12 +467,15 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
       matchedWorkouts[tag.dayNumber - 1][tag.sessionIndex] = workout;
     }
   }
+  const dayDates = getDayDates(racePlan, row, weekStart, days.length);
   for (const workout of workoutsThisWeek) {
     if (workout.raceSession?.weekNumber === weekNumber) continue;
     const sport = getSportOfWorkout(workout);
     if (!sport) continue;
-    const firstOpenDay = Math.max(days.findIndex((daySessions, dayIndex) => daySessions.some((session, sessionIndex) => !session.isOptional && isOpen(dayIndex, sessionIndex))), 0);
-    const searchOrder = [...days.keys()].slice(firstOpenDay).concat([...days.keys()].slice(0, firstOpenDay));
+    // The D# on the day you logged it first, then the closest D# by date.
+    const loggedDate = getCentralDate(workout.performedAt);
+    const daysApart = (dayIndex) => Math.abs(countDaysBetween(loggedDate, dayDates[dayIndex]));
+    const searchOrder = [...days.keys()].sort((first, second) => daysApart(first) - daysApart(second) || first - second);
     for (const dayIndex of searchOrder) {
       const sessionIndex = days[dayIndex].findIndex((session, eachIndex) => session.sport === sport && isOpen(dayIndex, eachIndex));
       if (sessionIndex >= 0) { matchedWorkouts[dayIndex][sessionIndex] = workout; break; }
@@ -445,38 +485,40 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
   const dayStates = days.map((daySessions, dayIndex) => {
     const requiredIndexes = daySessions.map((session, sessionIndex) => sessionIndex).filter((sessionIndex) => !daySessions[sessionIndex].isOptional);
     const isOptionalDay = requiredIndexes.length === 0;
-    const isDone = isOptionalDay
+    const isLogged = isOptionalDay
       ? matchedWorkouts[dayIndex].some(Boolean)
       : requiredIndexes.every((sessionIndex) => matchedWorkouts[dayIndex][sessionIndex]);
-    return { dayNumber: dayIndex + 1, sessions: daySessions, workouts: matchedWorkouts[dayIndex], isDone, isOptionalDay };
+    const isDone = isLogged || isDateMarkedDone(dayDates[dayIndex]);
+    return { dayNumber: dayIndex + 1, date: dayDates[dayIndex], sessions: daySessions, workouts: matchedWorkouts[dayIndex], isDone, isOptionalDay };
   });
   const requiredDays = dayStates.filter((day) => !day.isOptionalDay);
-  const nextDay = dayStates.find((day) => !day.isDone && !day.isOptionalDay) ?? dayStates.find((day) => !day.isDone) ?? null;
   return {
-    weekNumber, row, weekStart, weekEnd, dayStates, nextDay, workoutsThisWeek,
+    weekNumber, row, weekStart, weekEnd, dayStates, workoutsThisWeek,
     doneDayCount: requiredDays.filter((day) => day.isDone).length,
     requiredDayCount: requiredDays.length,
   };
 }
 
-// Ahead / On track / Behind for one week, from days done against days left.
-// The sequence isn't tied to weekdays, so "behind" means the remaining days no longer fit
-// in the week without doubling up (with one rest day spare), not that a weekday was missed.
+// Ahead / On track / Behind for one week. A D# whose weekday has passed without a log is missed:
+// it stays empty (never doubled up) and the week shows Behind. More done than due so far is Ahead.
 export function getWeekPace(weekProgress, todayDate = getTodayCentralDate()) {
-  const daysLeftInWeek = countDaysBetween(todayDate, weekProgress.weekEnd) + 1; // today counts
-  if (daysLeftInWeek <= 0) {
+  if (todayDate > weekProgress.weekEnd) {
     const share = weekProgress.doneDayCount / weekProgress.requiredDayCount;
     return share >= 0.99 ? "on" : share >= 0.6 ? "behind" : "missed";
   }
-  const trainedToday = weekProgress.workoutsThisWeek.some((workout) => getCentralDate(workout.performedAt) === todayDate);
-  const daysStillNeeded = weekProgress.requiredDayCount - weekProgress.doneDayCount;
-  const daysAvailable = daysLeftInWeek - (trainedToday ? 1 : 0);
-  if (daysStillNeeded === 0) return "ahead";
-  if (daysStillNeeded > daysAvailable) return "behind";
-  const daysPassed = 7 - daysLeftInWeek;
-  const expectedByNow = Math.floor(weekProgress.requiredDayCount * daysPassed / 7);
-  if (weekProgress.doneDayCount >= expectedByNow + 2) return "ahead";
-  return "on";
+  const requiredDays = weekProgress.dayStates.filter((day) => !day.isOptionalDay);
+  if (requiredDays.some((day) => day.date < todayDate && !day.isDone)) return "behind";
+  const dueByTodayCount = requiredDays.filter((day) => day.date <= todayDate).length;
+  return weekProgress.doneDayCount > dueByTodayCount ? "ahead" : "on";
+}
+
+// The D# placed on a date (with its week), or null on a rest day.
+export function getRaceDayOnDate(centralDate, racePlan = data.racePlan) {
+  if (!racePlan || centralDate < racePlan.startDate) return null;
+  const weekNumber = getCurrentWeekNumber(racePlan, centralDate);
+  const weekProgress = getWeekProgress(weekNumber, racePlan);
+  const day = weekProgress?.dayStates.find((eachDay) => eachDay.date === centralDate);
+  return day ? { ...day, weekNumber, isRaceDay: weekProgress.row.kind === "race" && day.dayNumber === weekProgress.dayStates.length } : null;
 }
 
 // The whole plan: how much of the planned training in finished weeks got done (last 3 weeks count most).
@@ -493,7 +535,8 @@ export function getOverallPace(racePlan = data.racePlan) {
     return weekProgress ? weekProgress.doneDayCount / weekProgress.requiredDayCount : 1;
   });
   const averageShare = shares.reduce((sum, share) => sum + share, 0) / shares.length;
-  if (averageShare >= 0.99 && getWeekPace(getWeekProgress(currentWeekNumber, racePlan) ?? { doneDayCount: 1, requiredDayCount: 1, weekEnd: getTodayCentralDate(), workoutsThisWeek: [] }) === "ahead") return "ahead";
+  const thisWeek = getWeekProgress(currentWeekNumber, racePlan);
+  if (averageShare >= 0.99 && thisWeek && getWeekPace(thisWeek) === "ahead") return "ahead";
   return averageShare >= 0.8 ? "on" : "behind";
 }
 

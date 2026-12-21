@@ -1,5 +1,5 @@
-// Race plan on screen: the race card on the Plan tab (weeks, Day 1 ... Day N, projected finish,
-// the latest change with Undo), the "up next" block on Today, the setup sheet, and the
+// Race plan on screen: the race card on the Plan tab (weeks, D1 ... DN on their weekdays, projected finish,
+// the latest change with Undo), today's D# block on Today, the setup sheet, and the
 // knee / heart / recovery taps in the log sheet. All the math is in race-plan.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
@@ -10,6 +10,7 @@ import {
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
   undoChange, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
   saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
+  getRaceDayOnDate, getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays,
 } from "./race-plan.js";
 import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned } from "./app.js";
 
@@ -29,7 +30,7 @@ const STYLE_LABELS = {
 const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: "Missed", fast: "Ease up" };
 
 let viewedWeekNumber = null;    // the week shown on the card (null = this week)
-let selectedDayNumber = null;   // the day opened on the card (null = the next day)
+let selectedDayNumber = null;   // the day opened on the card (null = today's, else the next one)
 let raceDraft = null;           // the setup sheet's answers while open
 
 function getMoveIdForSport(sport) {
@@ -41,6 +42,12 @@ export function formatRaceClock(totalMinutes) {
   const roundedSeconds = Math.round(totalMinutes * 60);
   if (roundedSeconds >= 3600) return `${Math.floor(roundedSeconds / 3600)}:${String(Math.round((roundedSeconds % 3600) / 60)).padStart(2, "0")}`;
   return `${Math.floor(roundedSeconds / 60)}:${String(roundedSeconds % 60).padStart(2, "0")}`;
+}
+
+const WEEKDAY_SHORT_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function formatWeekday(centralDate) {
+  return new Date(`${centralDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
 }
 
 function formatShortDate(centralDate) {
@@ -147,16 +154,23 @@ function buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber) {
   const weekProgress = getWeekProgress(shownWeekNumber);
   const isThisWeek = shownWeekNumber === currentWeekNumber;
   const pace = isThisWeek ? getWeekPace(weekProgress) : shownWeekNumber < currentWeekNumber ? getWeekPace(weekProgress) : null;
-  const openDayNumber = (selectedDayNumber && selectedDayNumber <= weekProgress.dayStates.length) ? selectedDayNumber : (weekProgress.nextDay?.dayNumber ?? 1);
+  // Opens on today's D#, else the next one coming up, else D1.
+  const todayDate = getTodayCentralDate();
+  const defaultDay = weekProgress.dayStates.find((day) => day.date === todayDate)
+    ?? weekProgress.dayStates.find((day) => day.date > todayDate && !day.isDone) ?? weekProgress.dayStates[0];
+  const openDayNumber = (selectedDayNumber && selectedDayNumber <= weekProgress.dayStates.length) ? selectedDayNumber : defaultDay.dayNumber;
   const openDay = weekProgress.dayStates[openDayNumber - 1];
 
+  // Each D# sits on its weekday: ✓ once logged (or marked done), empty if its day passed without one.
   const dayChipsHtml = weekProgress.dayStates.map((day) => {
-    const isNext = isThisWeek && weekProgress.nextDay?.dayNumber === day.dayNumber;
+    const isToday = day.date === todayDate;
+    const isMissed = !day.isDone && !day.isOptionalDay && day.date < todayDate;
     const sportDotsHtml = day.sessions.map((session) => `<i style="background:${SPORT_LOOKS[session.sport].color}"></i>`).join("");
     return `
-      <button class="race-day-chip ${day.isDone ? "done" : ""} ${isNext ? "is-next" : ""} ${day.dayNumber === openDayNumber ? "is-open" : ""} ${day.isOptionalDay ? "optional" : ""}"
+      <button class="race-day-chip ${day.isDone ? "done" : ""} ${isMissed ? "missed" : ""} ${isToday ? "is-next" : ""} ${day.dayNumber === openDayNumber ? "is-open" : ""} ${day.isOptionalDay ? "optional" : ""}"
         data-race-action="open-day" data-day="${day.dayNumber}">
         <b>${day.isDone ? "✓" : row.kind === "race" && day.dayNumber === weekProgress.dayStates.length ? "🏁" : `D${day.dayNumber}`}</b>
+        <small>${formatWeekday(day.date)}</small>
         <span class="sport-dots">${sportDotsHtml}</span>
       </button>`;
   }).join("");
@@ -291,7 +305,7 @@ function buildHeartNoteHtml() {
 
 
 // ============================================================
-// Today: the next day in the sequence
+// Today: the D# placed on today's weekday (nothing waits on the day before)
 // ============================================================
 
 export function buildRaceTodayHtml() {
@@ -303,42 +317,42 @@ export function buildRaceTodayHtml() {
   const heartNoteHtml = hasRecentHeartSymptoms() ? `<div class="card">${buildHeartNoteHtml()}</div>` : "";
 
   if (currentWeekNumber < 1) {
-    const firstWeek = getWeekProgress(1);
+    const firstDay = getWeekProgress(1).dayStates[0];
     return `
       ${heartNoteHtml}
       <div class="card plan-block race-today">
-        <div class="plan-block-top"><span class="block-number">1</span>
-          <div class="plan-block-title"><h2 class="display-title">Race · Day 1</h2><span class="time-tag">🏁 Starts ${formatShortDate(racePlan.startDate)}</span></div></div>
-        ${buildDaySessionsHtml(firstWeek.dayStates[0], 1, { canLog: false })}
+        <div class="plan-block-top"><span class="block-number">D1</span>
+          <div class="plan-block-title"><h2 class="display-title">${formatWeekday(firstDay.date)} ${formatShortDate(firstDay.date)}</h2><span class="time-tag">🏁 Race plan</span></div></div>
+        ${buildDaySessionsHtml(firstDay, 1, { canLog: false })}
       </div>`;
   }
 
   const weekProgress = getWeekProgress(currentWeekNumber);
   const pace = getWeekPace(weekProgress);
   const weekTagHtml = `<span class="time-tag">Wk ${currentWeekNumber} · ${weekProgress.doneDayCount}/${weekProgress.requiredDayCount}</span><span class="pace-pill ${pace}">${PACE_LABELS[pace]}</span>`;
-  const nextDay = weekProgress.nextDay;
-  if (!nextDay) {
+  const todaysDay = getRaceDayOnDate(getTodayCentralDate());
+
+  // No D# today: a slim line with the next one this week.
+  if (!todaysDay) {
+    const nextDay = weekProgress.dayStates.find((day) => day.date > getTodayCentralDate());
     return `
       ${heartNoteHtml}
-      <div class="card hero-card race-today">
-        ${buildFigureStageHtml("stretch", "medium")}
-        <h2 class="display-title">Week ${currentWeekNumber} done ✓</h2>
-        <div class="card-heading-tags">${weekTagHtml}</div>
+      <div class="card race-rest-line">
+        <span>☾</span>${nextDay ? `<span class="race-day-tag">D${nextDay.dayNumber} ${formatWeekday(nextDay.date)}</span>` : ""}
+        <span class="card-heading-tags">${weekTagHtml}</span>
       </div>`;
   }
-  const trainedToday = weekProgress.workoutsThisWeek.some((workout) => workout.performedAt && new Date(workout.performedAt).toLocaleDateString("en-CA", { timeZone: "America/Chicago" }) === getTodayCentralDate());
-  const isRaceDay = weekProgress.row.kind === "race" && nextDay.dayNumber === weekProgress.dayStates.length;
   return `
     ${heartNoteHtml}
-    <div class="card plan-block race-today" style="--type-color:${SPORT_LOOKS[nextDay.sessions[0].sport].color}">
+    <div class="card plan-block race-today ${todaysDay.isDone ? "is-done" : ""}" style="--type-color:${SPORT_LOOKS[todaysDay.sessions[0].sport].color}">
       <div class="plan-block-top">
-        <span class="block-number">${isRaceDay ? "🏁" : nextDay.dayNumber}</span>
+        <span class="block-number">${todaysDay.isRaceDay ? "🏁" : todaysDay.isDone ? "✓" : `D${todaysDay.dayNumber}`}</span>
         <div class="plan-block-title">
-          <h2 class="display-title">${isRaceDay ? "Race day" : `Race · Day ${nextDay.dayNumber}`}</h2>
-          <div class="card-heading-tags">${trainedToday ? `<span class="time-tag">Up next · rest first if needed</span>` : weekTagHtml}</div>
+          <h2 class="display-title">${todaysDay.isRaceDay ? "Race day" : `D${todaysDay.dayNumber}`}</h2>
+          <div class="card-heading-tags">${weekTagHtml}</div>
         </div>
       </div>
-      ${buildDaySessionsHtml(nextDay, currentWeekNumber, { canLog: true })}
+      ${buildDaySessionsHtml(todaysDay, currentWeekNumber, { canLog: true })}
     </div>`;
 }
 
@@ -447,8 +461,7 @@ function drawRaceSetup() {
     </div>
     <p class="deadline-readout">${totalWeeks} weeks <span>from ${formatShortDate(raceDraft.startDate)}</span></p>
     <p class="sheet-label">📅 Days a week</p>
-    <div class="goal-picker">${[3, 4, 5, 6].map((days) => `<button type="button" class="${raceDraft.daysPerWeek === days ? "on" : ""}" data-race-action="pick-days" data-days="${days}">${days}</button>`).join("")}</div>
-    <p class="target-hint">Day 1 → Day ${raceDraft.daysPerWeek}, any weekdays</p>`;
+    <div class="goal-picker">${[3, 4, 5, 6].map((days) => `<button type="button" class="${raceDraft.daysPerWeek === days ? "on" : ""}" data-race-action="pick-days" data-days="${days}">${days}</button>`).join("")}</div>`;
 
   const goalSplits = raceDraft.goalMinutes ? getGoalSplits(raceDraft.raceType, raceDraft.goalMinutes) : null;
   const goalHtml = `
@@ -504,6 +517,7 @@ function drawRaceSetup() {
   element("race-sheet-body").innerHTML = `
     <div class="chips race-source-tiles">${sourceTilesHtml}</div>
     ${whenHtml}
+    ${buildWeekdayPickerHtml()}
     <p class="sheet-label">🎯 Goal</p>
     ${goalHtml}
     <p class="sheet-label">📍 Where you are now</p>
@@ -514,6 +528,22 @@ function drawRaceSetup() {
     <p class="sheet-label">Preview</p>
     <div class="card race-card">${buildProjectionHtml(raceDraft)}</div>
     ${data.racePlan ? `<button type="button" class="quiet-button danger" data-race-action="remove-plan">Remove race plan</button>` : ""}`;
+}
+
+// Which weekday each D# is on: tap weekdays, D1 → DN fill them in order.
+function buildWeekdayPickerHtml() {
+  const daysPerWeek = getRaceDaysPerWeek(raceDraft);
+  const pickedWeekdays = [...(raceDraft.dayWeekdays ?? getRaceWeekdays(raceDraft))].sort();
+  const chipsHtml = WEEKDAY_SHORT_NAMES.map((dayName, dayIndex) => {
+    const dayPosition = pickedWeekdays.indexOf(dayIndex + 1);
+    return `
+      <button type="button" class="weekday-chip race-weekday-chip ${dayPosition >= 0 ? "on" : ""}" data-race-action="toggle-weekday" data-day="${dayIndex + 1}">
+        ${dayName[0]}<small>${dayPosition >= 0 ? `D${dayPosition + 1}` : ""}</small>
+      </button>`;
+  }).join("");
+  return `
+    <p class="sheet-label">📅 D1–D${daysPerWeek} ${pickedWeekdays.length === daysPerWeek ? "" : `<span class="race-pick-warn">${pickedWeekdays.length}/${daysPerWeek}</span>`}</p>
+    <div class="weekday-chips">${chipsHtml}</div>`;
 }
 
 element("race-sheet-body").addEventListener("change", (event) => {
@@ -576,7 +606,7 @@ function logRaceSession(weekNumber, dayNumber, sessionIndex) {
   const row = getEffectiveWeeks()[weekNumber - 1];
   const session = buildDaysForWeek(row)[dayNumber - 1][sessionIndex];
   openLogSheetPrefilled({
-    name: `Day ${dayNumber} · ${SPORT_LOOKS[session.sport].label}`,
+    name: `D${dayNumber} · ${SPORT_LOOKS[session.sport].label}`,
     activityTypeId: getActivityTypeIdForSport(session.sport),
     targetDetails: buildSessionLogDetails(session),
     targetDurationMinutes: session.sport === "strength" ? null : session.minutes ?? null,
@@ -591,7 +621,9 @@ document.addEventListener("click", (event) => {
 
   if (raceAction === "open-setup") { openRaceSetup(); return; }
   if (raceAction === "cancel-setup") { closeRaceSetup(); return; }
-  if (raceAction === "save-setup") { saveRacePlan(raceDraft); closeRaceSetup(); viewedWeekNumber = null; selectedDayNumber = null; redrawCurrentTab(); return; }
+  if (raceAction === "save-setup") {
+    if (raceDraft.dayWeekdays?.length !== getRaceDaysPerWeek(raceDraft)) delete raceDraft.dayWeekdays; // not all picked: keep the usual days
+    saveRacePlan(raceDraft); closeRaceSetup(); viewedWeekNumber = null; selectedDayNumber = null; redrawCurrentTab(); return; }
   if (raceAction === "open-safety") { openSafetySheet(); return; }
   if (raceAction === "log-session") {
     const openFilledSheet = () => logRaceSession(Number(actionButton.dataset.week), Number(actionButton.dataset.day), Number(actionButton.dataset.session));
@@ -605,7 +637,13 @@ document.addEventListener("click", (event) => {
       if (actionButton.dataset.source !== raceDraft.source) raceDraft = makeRacePlanDraft(actionButton.dataset.source);
     }
     if (raceAction === "pick-race") raceDraft.raceType = actionButton.dataset.race;
-    if (raceAction === "pick-days") raceDraft.daysPerWeek = Number(actionButton.dataset.days);
+    if (raceAction === "pick-days") { raceDraft.daysPerWeek = Number(actionButton.dataset.days); raceDraft.dayWeekdays = getDefaultRaceWeekdays(raceDraft.daysPerWeek); }
+    if (raceAction === "toggle-weekday") {
+      const weekday = Number(actionButton.dataset.day);
+      const pickedWeekdays = raceDraft.dayWeekdays ?? getRaceWeekdays(raceDraft);
+      raceDraft.dayWeekdays = pickedWeekdays.includes(weekday) ? pickedWeekdays.filter((day) => day !== weekday)
+        : pickedWeekdays.length < getRaceDaysPerWeek(raceDraft) ? [...pickedWeekdays, weekday].sort() : pickedWeekdays;
+    }
     if (raceAction === "pick-goal") raceDraft.goalMinutes = actionButton.dataset.goal === "time" ? (raceDraft.goalMinutes ?? Math.round(projectFinish(raceDraft).totalMinutes * 0.85 / 5) * 5) : null;
     if (raceAction === "step") { stepDraftField(actionButton.dataset.field, Number(actionButton.dataset.step)); navigator.vibrate?.(8); }
     if (raceAction === "toggle-flag") {

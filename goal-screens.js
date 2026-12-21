@@ -11,7 +11,6 @@ import {
 import { openMovePicker } from "./move-picker.js";
 import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart } from "./plan-progression.js";
 import { buildStartingPointHtml, readStartingPointTap, readStartingPointTyped } from "./starting-point.js";
-import { isSequencePlan } from "./plan-schedule.js";
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { popConfetti, showCheerWord } from "./crew-screens.js";
@@ -331,7 +330,6 @@ export function openGoalSheet(goalToEdit = null, { forPlan = false } = {}) {
   if (forPlan) {
     goalDraft.deadlineDate ??= addDaysToDate(getTodayCentralDate(), 56);
     goalDraft.planningWeekdays = goalToEdit?.planning?.weekdays ?? guessTrainingWeekdays();
-    goalDraft.planningMode = goalToEdit?.planning?.mode ?? (isSequencePlan() ? "sequence" : "weekdays");
   }
   goalDraft.subjectId = goalToEdit ? findSubjectIdOfGoal(goalToEdit) : null;
   goalDraft.pickedExerciseName = goalDraft.exerciseName;
@@ -350,24 +348,16 @@ function guessTrainingWeekdays() {
 const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
 // How often you train for this goal: a count (spread over the week) or the exact days.
-// Day 1…N skips the weekdays: the next session is just the next day you train.
 function buildTrainingDaysHtml() {
   const weekdays = goalDraft.planningWeekdays;
-  const isSequence = goalDraft.planningMode === "sequence";
-  const modeToggleHtml = `
-    <div class="segmented goal-days-mode">
-      <button type="button" class="${isSequence ? "" : "selected"}" data-goal-action="pick-days-mode" data-mode="weekdays">Mon–Sun</button>
-      <button type="button" class="${isSequence ? "selected" : ""}" data-goal-action="pick-days-mode" data-mode="sequence">Day 1…N</button>
-    </div>`;
   const countCirclesHtml = [1, 2, 3, 4, 5, 6, 7].map((count) => `
     <button type="button" class="${count === weekdays.length ? "on" : ""}" data-goal-action="pick-day-count" data-count="${count}">${count}×</button>`).join("");
   const weekdayChipsHtml = WEEKDAY_LETTERS.map((letter, dayIndex) => `
     <button type="button" class="weekday-chip ${weekdays.includes(dayIndex + 1) ? "on" : ""}" data-goal-action="toggle-weekday" data-day="${dayIndex + 1}">${letter}</button>`).join("");
   return `
     <p class="sheet-label">📅 Days</p>
-    ${modeToggleHtml}
     <div class="goal-picker">${countCirclesHtml}</div>
-    ${isSequence ? "" : `<div class="weekday-chips">${weekdayChipsHtml}</div>`}`;
+    <div class="weekday-chips">${weekdayChipsHtml}</div>`;
 }
 
 function closeGoalSheet() {
@@ -667,7 +657,6 @@ function saveGoalDraft() {
   delete savedGoal.planningWeekdays;
   delete savedGoal.subjectId;
   delete savedGoal.pickedExerciseName;
-  delete savedGoal.planningMode;
 
   if (existingGoal) Object.assign(existingGoal, savedGoal);
   else getGoals().push({ ...savedGoal, id: crypto.randomUUID() });
@@ -687,7 +676,6 @@ function attachPlanningToGoal(savedGoal, existingGoal) {
     autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null,
     ...oldPlanning,
     weekdays: savedGoal.planningWeekdays,
-    mode: savedGoal.planningMode,
   };
   // Same goal, new starting point: replan from it and say so, with Undo.
   const isSameGoal = oldPlanning && !hasGoalSubjectChanged(existingGoal, savedGoal);
@@ -699,8 +687,7 @@ function attachPlanningToGoal(savedGoal, existingGoal) {
   }
   const needsFreshRamp = !oldPlanning || hasGoalSubjectChanged(existingGoal, savedGoal)
     || existingGoal.target !== savedGoal.target || existingGoal.deadlineDate !== savedGoal.deadlineDate
-    || JSON.stringify(oldPlanning.weekdays) !== JSON.stringify(savedGoal.planningWeekdays)
-    || (oldPlanning.mode ?? "weekdays") !== savedGoal.planningMode;
+    || JSON.stringify(oldPlanning.weekdays) !== JSON.stringify(savedGoal.planningWeekdays);
   if (needsFreshRamp && isRampGoal(savedGoal)) {
     savedGoal.planning.nextValue = makeStartingNextValue(savedGoal);
     savedGoal.planning.pendingChange = null;
@@ -753,7 +740,6 @@ document.addEventListener("click", (event) => {
     goalDraft.perWeek = Number(actionButton.dataset.days);
     if (isGoalSheetForPlan) goalDraft.planningWeekdays = spreadDaysOverWeek(goalDraft.perWeek);
   }
-  if (goalAction === "pick-days-mode") goalDraft.planningMode = actionButton.dataset.mode;
   if (goalAction === "pick-day-count") goalDraft.planningWeekdays = spreadDaysOverWeek(Number(actionButton.dataset.count));
   if (goalAction === "toggle-weekday") {
     const dayOfWeek = Number(actionButton.dataset.day);
