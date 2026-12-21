@@ -177,12 +177,47 @@ export function getGoalTarget(goal) {
   return goal.kind === "showup" && goal.scope === "week" ? getGoalWeekMondays(goal).length : goal.target;
 }
 
-// Where a new goal starts from: your best so far for "one go" goals, zero for totals.
+// ---------- Starting point: where you begin, so nothing assumes 0 lb, 0 reps or 0 seconds ----------
+
+// "One go" goals (heaviest set, most reps, fastest 5K, longest run) start from a number.
+// Totals and "show up" goals count up from the day they start, so they begin at zero on purpose.
+export function hasStartingPoint(goal) {
+  return goal.scope === "one";
+}
+
+// Your logged best for this goal, or null with nothing logged.
+export function findStartFromLogs(goal, workouts = data.workouts) {
+  return hasStartingPoint(goal) ? measureGoal(goal, workouts) : null;
+}
+
+// With nothing logged: about 70% of the target (a slower time for "faster"), shown so you can fix it.
+function guessStartWithoutLogs(goal) {
+  return roundGoalValue(goal, goal.kind === "faster" ? goal.target * 1.25 : goal.target * 0.7);
+}
+
+// Where a new goal starts from: your logged best, else a visible guess. Zero for totals.
 export function measureGoalStart(goal) {
-  if (goal.scope === "total" || goal.scope === "week") return 0;
-  const bestSoFar = measureGoal(goal);
-  if (goal.kind === "faster") return bestSoFar ?? roundGoalValue(goal, goal.target * 1.25);
-  return bestSoFar ?? 0;
+  if (!hasStartingPoint(goal)) return 0;
+  return findStartFromLogs(goal) ?? guessStartWithoutLogs(goal);
+}
+
+// The start a goal really uses. Older goals saved 0 when nothing was logged yet; those use
+// your best from before the goal began, else the guess.
+export function getGoalStart(goal) {
+  if (!hasStartingPoint(goal)) return goal.startValue ?? 0;
+  const isStartSaved = goal.startValue != null && (goal.startValue !== 0 || goal.isStartSetByYou);
+  if (isStartSaved) return goal.startValue;
+  const workoutsBeforeGoal = data.workouts.filter((workout) => getCentralDate(workout.performedAt) < goal.startDate);
+  return findStartFromLogs(goal, workoutsBeforeGoal) ?? guessStartWithoutLogs(goal);
+}
+
+// Where you are now: your starting point, or better if you have logged better since you set it.
+export function getCurrentLevel(goal) {
+  const start = getGoalStart(goal);
+  const startSetDate = goal.startValueDate ?? goal.startDate;
+  const bestSinceStart = measureGoal(goal, data.workouts.filter((workout) => getCentralDate(workout.performedAt) >= startSetDate));
+  if (bestSinceStart == null) return start;
+  return goal.kind === "faster" ? Math.min(bestSinceStart, start) : Math.max(bestSinceStart, start);
 }
 
 // Checkpoints land on round numbers: 5 lb, whole reps, a tenth of a mile, 15 seconds.
@@ -196,7 +231,7 @@ export function getGoalProgress(goal) {
   const isLowerBetter = goal.kind === "faster";
   const current = measureGoal(goal);
   const target = getGoalTarget(goal);
-  const start = goal.startValue ?? 0;
+  const start = getGoalStart(goal);
   const isReached = (value) => value != null && (isLowerBetter ? value <= target : value >= target);
   const isDone = isReached(current);
 
