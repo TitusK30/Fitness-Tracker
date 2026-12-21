@@ -34,6 +34,7 @@ const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "F
 let currentTab = "today";
 let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built on the Plan tab
 let selectedSequenceDayIndex = null; // the same, for a Day 1..N plan (null = the day you're on)
+let expandedSavedWorkoutIds = new Set(); // Workouts tab cards opened by a tap (all closed again when you switch tabs)
 
 // The sheet does two jobs: logging a workout, or building a saved workout.
 let sheetMode = "log";                  // "log" or "saved-workout"
@@ -105,6 +106,7 @@ export function redrawCurrentTab({ onlyTab = null } = {}) {
 // Redraws keep the scroll spot (checking a row off); switching tabs starts at the top.
 function goToTab(tabName) {
   currentTab = tabName;
+  expandedSavedWorkoutIds.clear();
   drawCurrentTab();
   window.scrollTo(0, 0);
   if (tabName === "crew") refreshCrewsInBackground();
@@ -123,6 +125,7 @@ document.addEventListener("click", (event) => {
   if (action === "new-saved-workout") openSheet({ mode: "saved-workout" });
   if (action === "edit-saved-workout") openSheet({ mode: "saved-workout", savedWorkoutToEdit: findSavedWorkout(id) });
   if (action === "delete-saved-workout") deleteSavedWorkout(id);
+  if (action === "toggle-saved-workout") toggleSavedWorkoutCard(actionButton);
   if (action === "delete-workout") deleteWorkout(id);
   if (action === "delete-plan") deletePlan();
   if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); drawCurrentTab(); }
@@ -357,18 +360,6 @@ function buildTodayCardHtml() {
 }
 
 // Name, type pill and time: the top of a saved workout card.
-function buildSavedWorkoutTopHtml(savedWorkout) {
-  const activityType = findActivityType(savedWorkout.activityTypeId);
-  return `
-    <div class="card-heading">
-      <h2 class="display-title">${escapeHtml(savedWorkout.name)}</h2>
-      <div class="card-heading-tags">
-        ${buildTypePillHtml(activityType)}
-        ${savedWorkout.targetDurationMinutes ? `<span class="time-tag">◷ ${savedWorkout.targetDurationMinutes} min</span>` : ""}
-      </div>
-    </div>`;
-}
-
 // Lifts list each exercise with its figure. Other types show one row with the targets.
 function buildSavedWorkoutRowsHtml(savedWorkout) {
   const targetDetails = savedWorkout.targetDetails ?? {};
@@ -608,17 +599,7 @@ function findSavedWorkout(savedWorkoutId) {
 function drawWorkoutsTab() {
   const savedWorkoutCardsHtml = [...data.savedWorkouts]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((savedWorkout) => `
-      <div class="card plan-card">
-        ${buildSavedWorkoutTopHtml(savedWorkout)}
-        ${describeWhereInPlan(savedWorkout.id) ? `<div class="plan-where">📅 ${describeWhereInPlan(savedWorkout.id)}</div>` : ""}
-        ${buildSavedWorkoutRowsHtml(savedWorkout)}
-        <div class="card-actions">
-          <button class="small-button" data-action="start-saved-workout" data-id="${savedWorkout.id}">Start</button>
-          <button class="pill-button" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
-          <button class="icon-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}" aria-label="Delete workout">✕</button>
-        </div>
-      </div>`)
+    .map(buildCollapsibleSavedWorkoutCardHtml)
     .join("");
 
   return `
@@ -627,6 +608,58 @@ function drawWorkoutsTab() {
       <button class="primary-button" data-action="new-saved-workout">+ New workout</button>
       ${savedWorkoutCardsHtml || `<div class="empty-state">${buildFigureStageHtml("bench", "medium")}<p>No saved workouts yet</p></div>`}
     </div>`;
+}
+
+// Closed: name, type pill, move count, a few tiny figures, Start. Tap the top to open the full list.
+function buildCollapsibleSavedWorkoutCardHtml(savedWorkout) {
+  const isExpanded = expandedSavedWorkoutIds.has(savedWorkout.id);
+  const activityType = findActivityType(savedWorkout.activityTypeId);
+  const exerciseSets = savedWorkout.targetDetails?.exercise_sets ?? [];
+  const previewMoveIds = exerciseSets.length
+    ? exerciseSets.map((exerciseSet) => findMoveIdForExercise(exerciseSet.exercise_name))
+    : [getMoveIdForType(activityType)];
+  const previewFigureCount = 5;
+  const hiddenFigureCount = previewMoveIds.length - previewFigureCount;
+  const whereInPlan = describeWhereInPlan(savedWorkout.id);
+  return `
+    <div class="card plan-card saved-workout-card ${isExpanded ? "is-expanded" : ""}">
+      <div class="saved-workout-summary" data-action="toggle-saved-workout" data-id="${savedWorkout.id}" role="button" tabindex="0" aria-expanded="${isExpanded}">
+        <div class="saved-workout-summary-text">
+          <h2 class="display-title">${escapeHtml(savedWorkout.name)}</h2>
+          <div class="card-heading-tags">
+            ${buildTypePillHtml(activityType)}
+            ${exerciseSets.length ? `<span class="time-tag">${exerciseSets.length} ${exerciseSets.length === 1 ? "move" : "moves"}</span>` : ""}
+            ${savedWorkout.targetDurationMinutes ? `<span class="time-tag">◷ ${savedWorkout.targetDurationMinutes} min</span>` : ""}
+          </div>
+        </div>
+        <button class="small-button" data-action="start-saved-workout" data-id="${savedWorkout.id}">Start</button>
+        <span class="chevron saved-workout-chevron">›</span>
+      </div>
+      <div class="saved-workout-preview">
+        ${previewMoveIds.slice(0, previewFigureCount).map((moveId) => buildFigureStageHtml(moveId)).join("")}
+        ${hiddenFigureCount > 0 ? `<span class="muted">+${hiddenFigureCount}</span>` : ""}
+      </div>
+      ${whereInPlan ? `<div class="plan-where">📅 ${whereInPlan}</div>` : ""}
+      <div class="saved-workout-details">
+        <div class="saved-workout-details-inner">
+          ${buildSavedWorkoutRowsHtml(savedWorkout)}
+          <div class="card-actions">
+            <button class="pill-button" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
+            <button class="icon-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}" aria-label="Delete workout">✕</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+// Flip the class in place (no redraw) so the card slides open or shut.
+function toggleSavedWorkoutCard(summaryElement) {
+  const savedWorkoutId = summaryElement.dataset.id;
+  const isNowExpanded = !expandedSavedWorkoutIds.has(savedWorkoutId);
+  if (isNowExpanded) expandedSavedWorkoutIds.add(savedWorkoutId);
+  else expandedSavedWorkoutIds.delete(savedWorkoutId);
+  summaryElement.closest(".saved-workout-card").classList.toggle("is-expanded", isNowExpanded);
+  summaryElement.setAttribute("aria-expanded", isNowExpanded);
 }
 
 function deleteSavedWorkout(savedWorkoutId) {
