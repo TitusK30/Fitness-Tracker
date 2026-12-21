@@ -10,15 +10,51 @@ const element = (id) => document.getElementById(id);
 // A filter is a few lists of picked chips. Inside one list any chip can match; every list that has picks must match.
 // An empty list means "everything".
 
-export const MUSCLE_FILTERS = [
-  { name: "Chest", muscleWords: ["chest"] },
-  { name: "Back", muscleWords: ["back", "lats"] },
-  { name: "Shoulders", muscleWords: ["shoulder"] },
-  { name: "Arms", muscleWords: ["biceps", "triceps", "forearm"] },
-  { name: "Legs", muscleWords: ["quads", "hamstring", "calves", "calf", "shin", "tibialis", "adductor", "inner thigh", "knee", "feet", "foot"] },
-  { name: "Glutes", muscleWords: ["glute"] },
-  { name: "Core", muscleWords: ["core", "abs", "oblique"] },
+// Each main muscle group holds detailed muscles. A detailed muscle matches a move when one of its tags
+// is in the move's muscle list (lowercase, with any "(...)" note dropped, so "Calves (soleus)" counts as "calves").
+// Tapping a group picks all of its muscles; tapping one muscle picks just that one.
+export const MUSCLE_GROUPS = [
+  { name: "Arms", muscles: [
+    { name: "Biceps", tags: ["biceps"] },
+    { name: "Triceps", tags: ["triceps"] },
+    { name: "Forearms", tags: ["forearms", "grip"] },
+  ] },
+  { name: "Chest", muscles: [
+    { name: "Upper chest", tags: ["upper chest"] },
+    { name: "Mid chest", tags: ["chest", "inner chest"] },
+    { name: "Lower chest", tags: ["lower chest"] },
+  ] },
+  { name: "Back", muscles: [
+    { name: "Lats", tags: ["lats"] },
+    { name: "Upper back", tags: ["upper back", "mid-back"] },
+    { name: "Traps", tags: ["traps", "lower traps"] },
+    { name: "Lower back", tags: ["lower back", "spine"] },
+  ] },
+  { name: "Shoulders", muscles: [
+    { name: "Front delts", tags: ["front shoulders"] },
+    { name: "Side delts", tags: ["side shoulders"] },
+    { name: "Rear delts", tags: ["rear shoulders", "rear shoulder", "rotator cuff"] },
+  ] },
+  { name: "Core", muscles: [
+    { name: "Abs", tags: ["abs", "lower abs", "core", "whole core"] },
+    { name: "Obliques", tags: ["obliques"] },
+    { name: "Deep core", tags: ["deep core"] },
+  ] },
+  { name: "Legs", muscles: [
+    { name: "Quads", tags: ["quads", "knees"] },
+    { name: "Hamstrings", tags: ["hamstrings"] },
+    { name: "Glutes", tags: ["glutes", "outer glutes"] },
+    { name: "Hips", tags: ["hips", "hip flexors", "outer hip", "hip stabilizers"] },
+    { name: "Inner thighs", tags: ["inner thighs"] },
+    { name: "Calves", tags: ["calves"] },
+    { name: "Shins", tags: ["shins"] },
+    { name: "Feet & ankles", tags: ["feet", "ankles", "achilles", "big toe"] },
+  ] },
+  { name: "Full body", muscles: [
+    { name: "Full body", tags: ["whole body"] },
+  ] },
 ];
+const ALL_DETAILED_MUSCLES = MUSCLE_GROUPS.flatMap((muscleGroup) => muscleGroup.muscles);
 
 // Chip name shown → the move group it picks.
 export const TYPE_FILTERS = [
@@ -34,8 +70,16 @@ export function makeEmptyFilters() {
   return { types: [], muscles: [], equipment: [], favoritesOnly: false, mineOnly: false };
 }
 
+// A whole picked muscle group counts as one filter, not one per muscle.
+function countPickedMuscleChips(pickedMuscleNames) {
+  return MUSCLE_GROUPS.reduce((chipCount, muscleGroup) => {
+    const pickedInGroup = muscleGroup.muscles.filter((muscle) => pickedMuscleNames.includes(muscle.name)).length;
+    return chipCount + (pickedInGroup === muscleGroup.muscles.length ? 1 : pickedInGroup);
+  }, 0);
+}
+
 export function countActiveFilters(filters) {
-  return filters.types.length + filters.muscles.length + filters.equipment.length
+  return filters.types.length + countPickedMuscleChips(filters.muscles) + filters.equipment.length
     + (filters.favoritesOnly ? 1 : 0) + (filters.mineOnly ? 1 : 0);
 }
 
@@ -43,11 +87,22 @@ export function isFavoriteMove(moveId) {
   return (data.favoriteMoveIds ?? []).includes(moveId);
 }
 
-function doesMoveWorkMuscle(move, muscleFilterName) {
-  const muscleFilter = MUSCLE_FILTERS.find((eachFilter) => eachFilter.name === muscleFilterName);
-  const lowerCaseMuscles = move.muscles.toLowerCase();
-  if (muscleFilterName === "Core" && move.group === "Core") return true;
-  return (muscleFilter?.muscleWords ?? []).some((muscleWord) => lowerCaseMuscles.includes(muscleWord));
+function listMoveMuscleTags(move) {
+  return move.muscles.toLowerCase().split(",").map((muscleText) => muscleText.replace(/\(.*?\)/g, "").trim());
+}
+
+function doesMoveWorkMuscle(move, detailedMuscleName) {
+  const detailedMuscle = ALL_DETAILED_MUSCLES.find((eachMuscle) => eachMuscle.name === detailedMuscleName);
+  const moveMuscleTags = listMoveMuscleTags(move);
+  return (detailedMuscle?.tags ?? []).some((tag) => moveMuscleTags.includes(tag));
+}
+
+// The filter names a move falls under, so search finds "legs" or "delts" too: ["Legs", "Quads", "Glutes"].
+function listMuscleFilterNames(move) {
+  return MUSCLE_GROUPS.flatMap((muscleGroup) => {
+    const workedMuscleNames = muscleGroup.muscles.filter((muscle) => doesMoveWorkMuscle(move, muscle.name)).map((muscle) => muscle.name);
+    return workedMuscleNames.length ? [muscleGroup.name, ...workedMuscleNames] : [];
+  });
 }
 
 export function doesMovePassFilters(move, filters) {
@@ -93,7 +148,7 @@ const SEARCH_SHORTHAND = { db: "dumbbell", bb: "barbell", kb: "kettlebell", bw: 
 export function doesMoveMatchSearch(move, searchText) {
   const searchWords = String(searchText ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (searchWords.length === 0) return true;
-  const moveText = [move.name, move.muscles, move.group, describeMoveEquipment(move), ...move.matchWords].join(" ").toLowerCase();
+  const moveText = [move.name, move.muscles, ...listMuscleFilterNames(move), move.group, describeMoveEquipment(move), ...move.matchWords].join(" ").toLowerCase();
   return searchWords.every((searchWord) => moveText.includes(searchWord) || moveText.includes(SEARCH_SHORTHAND[searchWord] ?? "\u0000"));
 }
 
@@ -224,6 +279,16 @@ function buildFilterChipHtml(listName, chipName, label = chipName) {
   return `<button type="button" class="filter-chip ${isPicked ? "selected" : ""}" data-filter-list="${listName}" data-filter-chip="${escapeHtml(chipName)}">${escapeHtml(label)}</button>`;
 }
 
+// One muscle group: its main chip (all, some or none picked) and its detailed muscles beside it.
+function buildMuscleGroupHtml(muscleGroup) {
+  const pickedCount = muscleGroup.muscles.filter((muscle) => filterSheetDraft.muscles.includes(muscle.name)).length;
+  const groupState = pickedCount === muscleGroup.muscles.length ? "selected" : pickedCount ? "partial" : "";
+  const groupChipHtml = `<button type="button" class="filter-chip muscle-group-chip ${groupState}" data-muscle-group="${escapeHtml(muscleGroup.name)}">${escapeHtml(muscleGroup.name)}</button>`;
+  const hasDetails = muscleGroup.muscles.length > 1;
+  const detailChipsHtml = hasDetails ? muscleGroup.muscles.map((muscle) => buildFilterChipHtml("muscles", muscle.name)).join("") : "";
+  return `<div class="filter-chips muscle-group-row">${groupChipHtml}${detailChipsHtml}</div>`;
+}
+
 function drawFilterSheet() {
   const draft = filterSheetDraft;
   const toggleTilesHtml = `
@@ -237,7 +302,7 @@ function drawFilterSheet() {
     <h3 class="filter-section-title">Type</h3>
     <div class="filter-chips">${TYPE_FILTERS.map((type) => buildFilterChipHtml("types", type.name)).join("")}</div>
     <h3 class="filter-section-title">Muscle</h3>
-    <div class="filter-chips">${MUSCLE_FILTERS.map((muscle) => buildFilterChipHtml("muscles", muscle.name)).join("")}</div>
+    ${MUSCLE_GROUPS.map(buildMuscleGroupHtml).join("")}
     <h3 class="filter-section-title">Equipment</h3>
     <div class="filter-chips">${listEquipmentNames().map((equipmentName) => buildFilterChipHtml("equipment", equipmentName)).join("")}</div>`;
   const resultCount = filterSheetOptions.countResults(draft);
@@ -256,6 +321,15 @@ element("filter-sheet").addEventListener("click", (event) => {
     filterSheetDraft[chip.dataset.filterList] = pickedList.includes(chipName)
       ? pickedList.filter((eachName) => eachName !== chipName)
       : [...pickedList, chipName];
+    drawFilterSheet();
+    return;
+  }
+  const groupChip = event.target.closest("[data-muscle-group]");
+  if (groupChip) {
+    const groupMuscleNames = MUSCLE_GROUPS.find((muscleGroup) => muscleGroup.name === groupChip.dataset.muscleGroup).muscles.map((muscle) => muscle.name);
+    const isWholeGroupPicked = groupMuscleNames.every((muscleName) => filterSheetDraft.muscles.includes(muscleName));
+    const musclesOutsideGroup = filterSheetDraft.muscles.filter((muscleName) => !groupMuscleNames.includes(muscleName));
+    filterSheetDraft.muscles = isWholeGroupPicked ? musclesOutsideGroup : [...musclesOutsideGroup, ...groupMuscleNames];
     drawFilterSheet();
     return;
   }

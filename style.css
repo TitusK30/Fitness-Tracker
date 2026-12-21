@@ -670,6 +670,11 @@ button.week-strip-day { color: #c4d6ea; }
   font-size: 15px; font-weight: 600; transition: background 0.15s, transform 0.15s;
 }
 .filter-chip.selected { background: var(--blue); border-color: var(--blue); color: #fff; }
+/* Muscle groups: the main chip leads its row; a partly picked group gets a blue outline */
+.muscle-group-row { margin-bottom: 10px; }
+.muscle-group-row .filter-chip:not(.muscle-group-chip) { padding: 6px 12px; font-size: 14px; }
+.muscle-group-chip { font-weight: 700; }
+.muscle-group-chip.partial { border-color: var(--blue); color: #8cc4ff; background: rgba(61, 155, 233, 0.16); }
 #filter-apply-button { margin: 14px 0 6px; }
 #filter-apply-button:disabled { opacity: 0.45; }
 
