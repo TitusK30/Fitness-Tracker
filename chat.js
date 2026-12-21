@@ -21,11 +21,22 @@ const MESSAGES_KEPT = 40;
 export const getChatKey = () => localStorage.getItem(KEY_STORAGE_NAME) || "";
 export const setChatKey = (key) => (key ? localStorage.setItem(KEY_STORAGE_NAME, key) : localStorage.removeItem(KEY_STORAGE_NAME));
 export const getChatModel = () => localStorage.getItem(MODEL_STORAGE_NAME) || DEFAULT_CHAT_MODEL;
-export function loadChatMessages() {
-  try { return JSON.parse(localStorage.getItem(HISTORY_STORAGE_NAME)) ?? []; } catch { return []; }
+// Many chats: [{ id, title, updatedAt, messages }], newest first. An older single conversation becomes the first chat.
+const CHATS_KEPT = 30;
+export function loadChats() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HISTORY_STORAGE_NAME)) ?? [];
+    if (saved.length && saved[0].role) return [{ id: crypto.randomUUID(), title: makeChatTitle(saved), updatedAt: new Date().toISOString(), messages: saved }];
+    return saved;
+  } catch { return []; }
 }
-export function saveChatMessages(messages) {
-  localStorage.setItem(HISTORY_STORAGE_NAME, JSON.stringify(messages.slice(-MESSAGES_KEPT)));
+export function saveChats(chats) {
+  const chatsToKeep = chats.slice(0, CHATS_KEPT).map((chat) => ({ ...chat, messages: chat.messages.slice(-MESSAGES_KEPT) }));
+  localStorage.setItem(HISTORY_STORAGE_NAME, JSON.stringify(chatsToKeep));
+}
+export function makeChatTitle(messages) {
+  const firstQuestion = messages.find((message) => message.role === "user")?.text ?? "New chat";
+  return firstQuestion.length > 42 ? `${firstQuestion.slice(0, 40).trim()}…` : firstQuestion;
 }
 
 
@@ -95,11 +106,17 @@ const KNOWN_LIFT_NAMES = () => MOVES.filter((move) => ["Strength", "Core"].inclu
 
 export function buildSystemPrompt() {
   return `You are the helper inside a personal workout tracker app. Be brief, friendly and honest. Never invent numbers: use only the app data below.
-Reply with JSON only, shaped {"reply": "short text for the person", "actions": [ ... ]}. Use "actions": [] when you only answer.
-Allowed actions (each is one object in "actions"; use only these, and only what the person asked for):
+Answer like a normal helpful assistant: you have all of your general knowledge and Google Search, so use search for anything current or factual (news, records, courses, gear, nutrition). Keep answers short, plain text, no markdown tables.
+When the person wants something DONE in the app, put the actions after your answer in one block written exactly like this (a JSON list, nothing after it):
+\`\`\`actions
+[ {...}, {...} ]
+\`\`\`
+Leave the block out when there is nothing to do. Never describe an action as done in your text unless you put it in the block.
+Allowed actions (each is one object in the list; use only these, and only what the person asked for):
 ${Object.values(tools).map((tool) => "- " + tool.help).join("\n")}
 Prefer these exercise names when they fit: ${KNOWN_LIFT_NAMES().join(", ")}.
 For questions about race progress or how much to improve, use racePlan: compare projected speeds to goal leg minutes, say the gap in plain units (minutes per mile, mph, minutes per 100 yd) and whether the pace is on track. Mon to Sun weeks only. If there is no racePlan say so.
+You may also answer general fitness questions (what is a good mile time, how to train) from general knowledge, briefly, with no actions block. When asked what pace to hit in N weeks, give a realistic target: today's speed improved by about 1% per week (never more than 15% in total), next to the speed the goal needs, and say plainly if the goal speed is out of reach by then. When the person says not to do operations, leave the block out.
 If a request is unclear, ask one short question and use no actions. Do not give medical advice.
 APP DATA: ${JSON.stringify(buildAppSnapshot())}`;
 }
@@ -114,18 +131,22 @@ export async function askModel(messages, { fetchFunction = fetch } = {}) {
   const key = getChatKey();
   if (!key) throw new Error("Add your Gemini key first.");
   const recentMessages = messages.slice(-MESSAGES_SENT_TO_MODEL);
-  const response = await fetchFunction(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getChatModel())}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
-      contents: recentMessages.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.text }] })),
-      generationConfig: { maxOutputTokens: 1500, responseMimeType: "application/json" },
-    }),
+  const buildRequestBody = (withSearch) => JSON.stringify({
+    systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
+    contents: recentMessages.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.text }] })),
+    ...(withSearch ? { tools: [{ google_search: {} }] } : {}),
+    generationConfig: { maxOutputTokens: 2000 },
   });
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getChatModel())}:generateContent`;
+  const send = (withSearch) => fetchWithRetry(fetchFunction, url,
+    { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: buildRequestBody(withSearch) });
+  // Google Search is tried first. If the model refuses the search tool (400), ask again without it.
+  let response = await send(true);
+  if (response.status === 400) response = await send(false);
   if (!response.ok) {
     if (response.status === 400 || response.status === 403) throw new Error("Gemini did not accept the key.");
     if (response.status === 429) throw new Error("Out of free uses for now. Try again in a bit.");
+    if (response.status === 503) throw new Error("Google is busy right now. Send it again in a moment.");
     throw new Error(`Gemini failed (${response.status}).`);
   }
   const body = await response.json();
@@ -133,14 +154,25 @@ export async function askModel(messages, { fetchFunction = fetch } = {}) {
   return parseModelReply(text);
 }
 
-export function parseModelReply(text) {
-  const cleaned = String(text).replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
-  try {
-    const parsed = JSON.parse(cleaned);
-    return { reply: String(parsed.reply ?? ""), actions: Array.isArray(parsed.actions) ? parsed.actions : [] };
-  } catch {
-    return { reply: cleaned, actions: [] }; // plain text answer: show it, do nothing
+// Google answers 503 (busy) or 429 now and then. Waiting a moment and asking again usually works.
+const BUSY_STATUSES = [429, 500, 502, 503, 504];
+async function fetchWithRetry(fetchFunction, url, options, tries = 3, waitMilliseconds = 1200) {
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await fetchFunction(url, options);
+    if (!BUSY_STATUSES.includes(response.status) || attempt >= tries) return response;
+    await new Promise((resolve) => setTimeout(resolve, waitMilliseconds * attempt));
   }
+}
+
+// The answer is plain text. Actions, if any, sit in one ```actions block at the end.
+export function parseModelReply(text) {
+  const actionsBlock = String(text).match(/```actions\s*([\s\S]*?)```/i);
+  let actions = [];
+  if (actionsBlock) {
+    try { const parsed = JSON.parse(actionsBlock[1]); actions = Array.isArray(parsed) ? parsed : [parsed]; } catch { actions = []; }
+  }
+  const reply = String(text).replace(/```actions[\s\S]*?(```|$)/i, "").trim();
+  return { reply, actions };
 }
 
 

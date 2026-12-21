@@ -1306,17 +1306,69 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .typed-part:focus { outline: none; background: rgba(35, 130, 224, 0.22); box-shadow: inset 0 -2px 0 var(--blue); }
 #duration-clock { text-align: center; font: 700 26px/1.2 "Barlow Semi Condensed", sans-serif; color: var(--text); }
 
-/* ---------- Chat tab ---------- */
-.chat-bubble { max-width: 88%; margin: 0 0 10px; padding: 10px 14px; border-radius: 16px; font-size: 17px; line-height: 1.35; }
-.chat-bubble.is-mine { margin-left: auto; background: var(--header-band-light); border-bottom-right-radius: 4px; }
-.chat-bubble.is-agent { background: var(--card); border: 1px solid var(--card-edge); border-bottom-left-radius: 4px; }
-.chat-result { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--card-inner); color: var(--done); font-weight: 600; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.chat-result.is-problem { color: #ffb4a8; }
-.chat-result.is-pending { color: var(--text); }
-.chat-bubble .pill-button { margin-top: 8px; padding: 6px 14px; font-size: 15px; }
-.chat-hint ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); }
-.chat-form { position: sticky; bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 8px); display: flex; gap: 8px; margin-top: 14px; padding: 8px; background: var(--background); }
-.chat-form input { flex: 1; min-width: 0; }
-.chat-footnote { text-align: center; font-size: 14px; }
-.chat-footnote a { color: var(--blue); }
-.chat-setup input { width: 100%; margin: 8px 0; }
+/* ---------- Agent tab (chat-screens.js) ---------- */
+.agent-body { padding-bottom: 8px; }
+.agent-row { display: flex; flex-direction: column; margin: 0 0 14px; max-width: 92%; }
+.agent-row.is-mine { margin-left: auto; align-items: flex-end; }
+.agent-row.is-new { animation: agent-in 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.agent-row.is-mine.is-new { transform-origin: bottom right; }
+.agent-row.is-agent.is-new { transform-origin: bottom left; }
+@keyframes agent-in { from { opacity: 0; transform: translateY(14px) scale(0.94); } to { opacity: 1; transform: none; } }
+.agent-bubble { padding: 11px 15px; border-radius: 20px; font-size: 17px; line-height: 1.38; overflow-wrap: anywhere; }
+.is-mine .agent-bubble { background: linear-gradient(135deg, #1b73d1, #3d9be9); border-bottom-right-radius: 6px; box-shadow: 0 6px 18px rgba(29, 120, 215, 0.28); }
+.is-agent .agent-bubble { background: var(--card); border: 1px solid var(--card-edge); border-bottom-left-radius: 6px; }
+.agent-typing { display: flex; gap: 5px; padding: 15px 17px; }
+.agent-typing i { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: agent-dot 1.1s infinite ease-in-out; }
+.agent-typing i:nth-child(2) { animation-delay: 0.16s; }
+.agent-typing i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes agent-dot { 0%, 70%, 100% { transform: translateY(0); opacity: 0.4; } 35% { transform: translateY(-6px); opacity: 1; } }
+.agent-result { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 9px 12px; border-radius: 14px; background: rgba(31, 163, 91, 0.13); border: 1px solid rgba(31, 163, 91, 0.35); color: #6fe0a5; font-weight: 600; font-size: 15px; animation: agent-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.4) both; }
+.agent-result svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.agent-result.is-problem { background: rgba(242, 72, 47, 0.12); border-color: rgba(242, 72, 47, 0.4); color: #ffb4a8; }
+.agent-result.is-pending { justify-content: space-between; background: var(--card); border-color: var(--card-edge); color: var(--text); }
+@keyframes agent-pop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+.agent-undo { align-self: flex-start; margin-top: 8px; padding: 7px 15px; border-radius: 999px; background: var(--card-inner); border: 1px solid var(--card-edge); font-size: 15px; font-weight: 600; transition: transform 0.12s; }
+.agent-undo:active { transform: scale(0.93); }
+.agent-toolbar { display: flex; gap: 2px; margin-top: 4px; margin-left: 4px; }
+.agent-tool { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--muted); transition: transform 0.14s, background 0.14s, color 0.14s; }
+.agent-tool svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.agent-tool:active { transform: scale(0.8); background: rgba(255, 255, 255, 0.08); }
+.agent-tool.is-on { color: var(--blue); animation: agent-pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.5); }
+.agent-tool.is-on svg { fill: rgba(61, 155, 233, 0.25); }
+
+/* Welcome and setup */
+.agent-welcome, .agent-setup { text-align: center; padding: 24px 6px 8px; }
+.agent-welcome h2, .agent-setup h2 { margin: 14px 0 6px; font-size: 30px; }
+.agent-orb { width: 74px; height: 74px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 30% 25%, #7cc4ff, #1b73d1 55%, #0d407a); box-shadow: 0 0 34px rgba(61, 155, 233, 0.55); animation: agent-glow 3.2s ease-in-out infinite; }
+.agent-orb svg { width: 36px; height: 36px; fill: rgba(255, 255, 255, 0.9); stroke: #fff; stroke-width: 1.3; stroke-linejoin: round; }
+@keyframes agent-glow { 0%, 100% { transform: scale(1); box-shadow: 0 0 28px rgba(61, 155, 233, 0.45); } 50% { transform: scale(1.07); box-shadow: 0 0 46px rgba(61, 155, 233, 0.75); } }
+.agent-suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.agent-suggestion { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px; border-radius: 18px; background: var(--card); border: 1px solid var(--card-edge); font-size: 16px; font-weight: 700; text-align: left;
+  animation: agent-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; animation-delay: calc(var(--i) * 70ms); transition: transform 0.12s, border-color 0.12s; }
+.agent-suggestion span { font-size: 24px; }
+.agent-suggestion:active { transform: scale(0.95); border-color: var(--blue); }
+.agent-setup input { width: 100%; margin: 8px 0; }
+
+/* Composer */
+.agent-composer { position: sticky; bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 8px); display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 8px 0; background: linear-gradient(to top, var(--background) 70%, transparent); }
+.agent-input-wrap { position: relative; flex: 1; min-width: 0; }
+.agent-input-wrap input { width: 100%; height: 50px; padding: 0 46px 0 18px; border-radius: 25px; background: var(--card); border: 1px solid var(--card-edge); font-size: 17px; }
+.agent-clear { position: absolute; right: 7px; top: 7px; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--muted); animation: agent-pop 0.25s both; }
+.agent-clear:active { transform: scale(0.85); }
+.agent-clear svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.agent-send { flex: 0 0 50px; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #ff6a3d, var(--action)); color: #fff; box-shadow: 0 6px 18px rgba(242, 72, 47, 0.35); transition: transform 0.12s; }
+.agent-send:active { transform: scale(0.88) rotate(-8deg); }
+.agent-send svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* History */
+.agent-chat-list { display: flex; flex-direction: column; gap: 10px; }
+.agent-chat-item { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 4px; border-radius: 18px; background: var(--card); border: 1px solid var(--card-edge); animation: agent-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; animation-delay: calc(var(--i) * 50ms); }
+.agent-chat-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 11px 12px; text-align: left; border-radius: 14px; transition: background 0.12s; }
+.agent-chat-open:active { background: rgba(255, 255, 255, 0.06); }
+.agent-chat-open strong { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.primary-button svg { width: 18px; height: 18px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.agent-empty, .agent-footnote { text-align: center; }
+.agent-footnote a { color: var(--blue); }
+.menu-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { .agent-row.is-new, .agent-orb, .agent-suggestion, .agent-chat-item, .agent-result { animation: none; } }
