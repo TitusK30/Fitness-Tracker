@@ -12,6 +12,10 @@ import {
   drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrateLoggedWorkout, refreshCrewsInBackground,
 } from "./crew-screens.js";
 import { drawGoalsTab, buildGoalStripHtml, celebrateNewGoalsAndAwards } from "./goal-screens.js";
+import {
+  buildPlanGoalSectionHtml, buildGoalSessionBlocksHtml, findGoalTargetTextForExercise, applyGoalTargetsToDetails, getNextDateOfWeekday,
+} from "./plan-goal-screens.js";
+import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import "./clear-buttons.js";
 import "./sheets.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
@@ -261,6 +265,8 @@ function buildProgressRingHtml(doneCount, totalCount) {
 function buildTodayCardHtml() {
   const plan = data.plan;
   if (!plan) {
+    const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true });
+    if (goalSessionBlocksHtml) return goalSessionBlocksHtml;
     return `
       <div class="card hero-card">
         ${buildFigureStageHtml("jumpingjack", "medium")}
@@ -279,6 +285,8 @@ function buildTodayCardHtml() {
   }
 
   const todaysSavedWorkouts = getPlannedSavedWorkouts(getTodayCentralDayOfWeek());
+  const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(getTodayCentralDate(), todaysSavedWorkouts, { canLog: true });
+  if (todaysSavedWorkouts.length === 0 && goalSessionBlocksHtml) return goalSessionBlocksHtml;
   if (todaysSavedWorkouts.length === 0) {
     return `
       <div class="card hero-card">
@@ -297,10 +305,10 @@ function buildTodayCardHtml() {
     const footerHtml = isDoneToday
       ? `<div class="done-banner">✓ Logged</div>`
       : `<button class="${isAllChecked ? "primary-button" : "quiet-button accent"}" data-action="start-saved-workout" data-id="${savedWorkout.id}">Log it</button>`;
-    return buildPlanBlockHtml(savedWorkout, blockIndex + 1, { isCheckable: true, footerHtml });
+    return buildPlanBlockHtml(savedWorkout, blockIndex + 1, { isCheckable: true, footerHtml, sessionDate: getTodayCentralDate() });
   }).join("");
 
-  return buildTodaysOrderHtml(todaysSavedWorkouts) + blocksHtml;
+  return buildTodaysOrderHtml(todaysSavedWorkouts) + goalSessionBlocksHtml + blocksHtml;
 }
 
 // Name, type pill and time: the top of a saved workout card.
@@ -346,13 +354,14 @@ function buildSavedWorkoutRowsHtml(savedWorkout) {
 // ---------- Plan blocks: a numbered card per workout, a numbered row per move, circles to check off ----------
 
 // The rows of a saved workout: one per exercise for lifts, or one row for a run, swim, ride...
-function getSavedWorkoutItems(savedWorkout) {
+// With a sessionDate, a lift that a plan goal trains that day shows the goal's target instead.
+function getSavedWorkoutItems(savedWorkout, sessionDate = null) {
   const targetDetails = savedWorkout.targetDetails ?? {};
   const exerciseSets = targetDetails.exercise_sets ?? [];
   if (exerciseSets.length) {
     return exerciseSets.map((exerciseSet) => ({
       name: exerciseSet.exercise_name,
-      target: [describeExerciseTarget(exerciseSet), exerciseSet.exercise_note].filter(Boolean).join(" · "),
+      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeExerciseTarget(exerciseSet), exerciseSet.exercise_note].filter(Boolean).join(" · "),
       moveId: findMoveIdForExercise(exerciseSet.exercise_name),
     }));
   }
@@ -387,10 +396,10 @@ function toggleCheckedItem(checkKey) {
 }
 
 // isCheckable: show the circles (Today). builderButtonsHtml: reorder and remove (Plan tab).
-function buildPlanBlockHtml(savedWorkout, blockNumber, { isCheckable = false, builderButtonsHtml = "", footerHtml = "" } = {}) {
+function buildPlanBlockHtml(savedWorkout, blockNumber, { isCheckable = false, builderButtonsHtml = "", footerHtml = "", sessionDate = null } = {}) {
   const activityType = findActivityType(savedWorkout.activityTypeId);
   const typeColor = activityType?.color ?? "#5b6b78";
-  const items = getSavedWorkoutItems(savedWorkout);
+  const items = getSavedWorkoutItems(savedWorkout, sessionDate);
   const checkedKeys = getTodaysCheckedKeys();
   const isAllChecked = isCheckable && items.every((item, itemIndex) => checkedKeys.includes(makeCheckKey(savedWorkout.id, itemIndex)));
 
@@ -598,9 +607,13 @@ function drawWeekTab() {
   if (data.savedWorkouts.length === 0) {
     return `
       ${buildHeaderBandHtml("Plan")}
-      <div class="tab-body empty-state">${buildFigureStageHtml("overhead", "medium")}
+      <div class="tab-body">
+        ${buildPlanGoalSectionHtml()}
+        ${buildGoalSessionBlocksHtml(getNextDateOfWeekday(selectedPlanDayOfWeek), [])}
+        <div class="empty-state">${buildFigureStageHtml("overhead", "medium")}
         <p>Build a workout first</p>
-        <button class="pill-button" data-action="go-tab" data-tab="workouts">Go to Workouts</button></div>`;
+        <button class="pill-button" data-action="go-tab" data-tab="workouts">Go to Workouts</button></div>
+      </div>`;
   }
 
   const plan = data.plan;
@@ -624,7 +637,10 @@ function drawWeekTab() {
     </div>`;
 
   const plannedWorkouts = getPlannedSavedWorkouts(selectedPlanDayOfWeek);
+  const nextDateOfPickedDay = getNextDateOfWeekday(selectedPlanDayOfWeek);
+  const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(nextDateOfPickedDay, plannedWorkouts);
   const blocksHtml = plannedWorkouts.map((savedWorkout, blockIndex) => buildPlanBlockHtml(savedWorkout, blockIndex + 1, {
+    sessionDate: nextDateOfPickedDay,
     builderButtonsHtml: `
       ${blockIndex > 0 ? `<button class="icon-button" data-action="move-up-in-day" data-index="${blockIndex}" aria-label="Move up">↑</button>` : ""}
       <button class="icon-button" data-action="remove-from-day" data-index="${blockIndex}" aria-label="Remove">✕</button>`,
@@ -647,9 +663,11 @@ function drawWeekTab() {
   return `
     ${buildHeaderBandHtml("Plan", startsText, buildProgressRingHtml(trainingDayCount, 7), dayPickerHtml)}
     <div class="tab-body">
+      ${buildPlanGoalSectionHtml()}
       <div class="day-heading">${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</div>
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
-      ${blocksHtml || `<div class="card hero-card rest-card">${buildFigureStageHtml("stretch")}<span class="muted">Rest day</span></div>`}
+      ${goalSessionBlocksHtml}
+      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="card hero-card rest-card">${buildFigureStageHtml("stretch")}<span class="muted">Rest day</span></div>`)}
       <div class="add-grid">${addTilesHtml}</div>
       <div class="card plan-length-card">
         <span class="plan-length-label">↻ Weeks</span>
@@ -857,11 +875,18 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
   if (savedWorkoutToFillFrom) {
     element("saved-workout-name-input").value = savedWorkoutToFillFrom.name;
     element("duration-input").value = savedWorkoutToFillFrom.targetDurationMinutes ?? "";
-    fillTypeFields(savedWorkoutToFillFrom.targetDetails);
+    // Starting a planned workout on a goal day fills in the goal's weight and reps for today.
+    const isStartingToday = mode === "log" && startingSavedWorkout;
+    fillTypeFields(isStartingToday ? applyGoalTargetsToDetails(savedWorkoutToFillFrom.targetDetails ?? {}, getTodayCentralDate()) : savedWorkoutToFillFrom.targetDetails ?? {});
   }
 
   element("log-sheet").hidden = false;
   element("log-sheet").scrollTop = 0;
+}
+
+// Log a goal session: the sheet opens filled with the session's target (no saved workout behind it).
+export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes }) {
+  openSheet({ mode: "log", startingSavedWorkout: { id: null, name, activityTypeId, targetDetails, targetDurationMinutes } });
 }
 
 function closeSheet() {
@@ -1127,7 +1152,7 @@ function saveLoggedWorkout(durationMinutes, details) {
   }
 
   const workoutDaysBefore = countMyWorkoutDaysThisWeek();
-  data.workouts.push({
+  const loggedWorkout = {
     id: newId(),
     activityTypeId: selectedActivityTypeId,
     performedAt: performedAtTime.toISOString(),
@@ -1136,7 +1161,9 @@ function saveLoggedWorkout(durationMinutes, details) {
     note: element("note-input").value.trim() || null,
     details,
     savedWorkoutId: startedFromSavedWorkoutId,
-  });
+  };
+  data.workouts.push(loggedWorkout);
+  adjustPlanGoalsAfterWorkout(loggedWorkout); // plan goals move ahead, hold, or ease back from what you did
   saveData();
   closeSheet();
   goToTab("history");

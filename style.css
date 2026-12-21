@@ -928,3 +928,54 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   align-self: center; padding: 2px 9px; border-radius: 999px; font-size: 14px; font-weight: 700;
   background: var(--goal-color); color: #fff !important;
 }
+
+/* Plan goals: pace, training days, the session ramp, and the latest change */
+.plan-goal-card .goal-numbers b { font-size: 34px; }
+.pace-pill { padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; background: var(--card-inner); color: var(--muted); }
+.pace-pill.on, .pace-pill.ahead { background: rgba(31, 163, 91, 0.18); color: #43d07f; }
+.pace-pill.behind { background: rgba(238, 138, 31, 0.18); color: #ffb54d; }
+.pace-pill.missed { background: rgba(242, 72, 47, 0.18); color: var(--action); }
+.weekday-chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 12px; }
+.weekday-chip {
+  height: 36px; border-radius: 10px; background: var(--card-inner); border: 1px solid var(--card-edge);
+  font: 700 16px "Barlow Semi Condensed", sans-serif; color: var(--muted);
+}
+.weekday-chip.on { background: var(--goal-color, var(--blue)); border-color: var(--goal-color, var(--blue)); color: #fff; }
+#goal-sheet-body .weekday-chip.on { background: var(--blue); border-color: var(--blue); }
+#goal-sheet-body .weekday-chips { margin-top: 8px; }
+.session-ramp { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -2px 0; padding: 2px; }
+.session-ramp::-webkit-scrollbar { display: none; }
+.ramp-chip {
+  flex: none; min-width: 54px; display: flex; flex-direction: column; align-items: center; padding: 6px 8px; border-radius: 12px;
+  background: var(--card-inner); border: 1px solid var(--card-edge);
+}
+.ramp-chip small { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.ramp-chip b { font: 700 20px/1.1 "Barlow Semi Condensed", sans-serif; }
+.ramp-chip.is-next { background: var(--goal-color); border-color: var(--goal-color); box-shadow: 0 0 12px color-mix(in srgb, var(--goal-color) 45%, transparent); }
+.ramp-chip.is-next small { color: rgba(255, 255, 255, 0.85); }
+.ramp-empty { margin: 10px 0 0; }
+.plan-warning {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 8px 8px 12px;
+  border-radius: 12px; background: rgba(238, 138, 31, 0.14); color: #ffb54d; font-weight: 700;
+}
+.plan-warning .pill-button { padding: 6px 12px; }
+.change-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--card-edge); }
+.change-arrow { font-weight: 700; color: var(--muted); }
+.change-arrow b { color: var(--text); font-size: 18px; }
+.change-reason { flex: 1 1 100%; color: var(--muted); font-size: 14px; font-weight: 600; }
+.change-line.pending .change-reason { color: #ffb54d; }
+.change-buttons { display: flex; gap: 6px; width: 100%; margin-top: 4px; }
+.change-buttons .pill-button, .change-buttons .small-button { padding: 7px 12px; font-size: 15px; }
+.auto-pill { margin-left: auto; padding: 7px 12px; border-radius: 12px; border: 1px solid var(--card-edge); color: var(--muted); font-weight: 700; font-size: 15px; }
+.auto-pill.on { background: rgba(31, 163, 91, 0.18); border-color: rgba(31, 163, 91, 0.5); color: #43d07f; }
+.change-line.editing { flex-wrap: nowrap; }
+.round-step { width: 44px; height: 44px; border-radius: 12px; background: var(--card-inner); border: 1px solid var(--card-edge); font-size: 24px; font-weight: 700; color: var(--blue); }
+.round-step:active { transform: scale(0.92); }
+.inline-value { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.inline-value b { font: 700 30px/1 "Barlow Semi Condensed", sans-serif; }
+.inline-value small { color: var(--muted); font-weight: 700; font-size: 12px; }
+.attach-goal-chips { margin-bottom: 12px; }
+.attach-goal-chips .pill-button { font-size: 14px; }
+.plan-auto-row { margin: 0 0 12px; }
+.goal-session-block .exercise-row { width: 100%; }
+.session-target { color: var(--type-color); font-weight: 700; }
