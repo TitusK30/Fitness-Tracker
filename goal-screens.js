@@ -301,12 +301,10 @@ function openGoalSheet(goalToEdit = null) {
   drawGoalBuilder();
   element("goal-sheet").hidden = false;
   element("goal-sheet").scrollTop = 0;
-  document.body.style.overflow = "hidden";
 }
 
 function closeGoalSheet() {
   element("goal-sheet").hidden = true;
-  document.body.style.overflow = "";
 }
 
 // The draft as a goal that starts today (used for the "best so far" hint and the preview card).

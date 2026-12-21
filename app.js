@@ -13,6 +13,7 @@ import {
 } from "./crew-screens.js";
 import { drawGoalsTab, buildGoalStripHtml, celebrateNewGoalsAndAwards } from "./goal-screens.js";
 import "./clear-buttons.js";
+import "./sheets.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
@@ -861,12 +862,10 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
 
   element("log-sheet").hidden = false;
   element("log-sheet").scrollTop = 0;
-  document.body.style.overflow = "hidden";
 }
 
 function closeSheet() {
   element("log-sheet").hidden = true;
-  document.body.style.overflow = "";
 }
 
 element("cancel-log-button").addEventListener("click", closeSheet);
