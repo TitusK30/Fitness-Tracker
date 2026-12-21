@@ -244,7 +244,7 @@ function drawCrewList(profile) {
       <button class="primary-button" data-action="start-crew">+ Start a crew</button>
       ${isJoiningWithCode ? "" : `<button class="pill-button wide" data-action="show-join">Join with a code</button>`}
       <button class="switch-row" data-action="toggle-sharing">
-        <span class="switch-icon">👁</span><span class="switch-text">Share workout details</span>
+        <span class="switch-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><path d="M15 6.5h5.5M18 4l2.5 2.5L18 9"/></svg></span><span class="switch-text">Share workout details</span>
         <span class="switch ${isSharingDetails() ? "on" : ""}"></span>
       </button>
     </div>`;

@@ -36,6 +36,9 @@
       <div class="move-controls">
         <button type="button" id="pause-move-button" class="pill-button">❚❚ Pause</button>
         <button type="button" id="slow-move-button" class="pill-button">Slow motion</button>
+        <button type="button" id="favorite-move-button" class="pill-button favorite-button" aria-label="Favorite">
+          <svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>
+        </button>
       </div>
       <h2 id="move-sheet-name" class="display-title"></h2>
       <p id="move-sheet-muscles" class="muted"></p>
@@ -111,16 +114,31 @@
     <div id="goal-sheet-body" class="sheet-body"></div>
   </div>
 
-  <!-- Move picker: every move with its stick figure, filtered by category (move-picker.js) -->
+  <!-- Move picker: every move with its stick figure, narrowed by search and the filter sheet (move-picker.js) -->
   <div id="move-picker" hidden>
     <div class="picker-panel">
       <header class="picker-header">
-        <h2 class="display-title">Pick a move</h2>
+        <h2 class="display-title">Pick an exercise</h2>
         <button type="button" class="close-button" data-picker-close aria-label="Close">✕</button>
       </header>
-      <input id="move-search-input" type="search" placeholder="Search" autocomplete="off">
-      <div id="move-picker-categories"></div>
+      <div class="search-row">
+        <input id="move-search-input" type="search" placeholder="Search" autocomplete="off">
+        <span id="move-picker-filter-slot"></span>
+      </div>
       <div id="move-picker-list"></div>
+    </div>
+  </div>
+
+  <!-- Filter sheet: chips and toggles for the Exercises tab and the move picker (move-picker.js) -->
+  <div id="filter-sheet" hidden>
+    <div class="picker-panel filter-panel">
+      <header class="picker-header">
+        <button type="button" id="filter-reset-button" class="text-button">Reset</button>
+        <h2 class="display-title">Filter</h2>
+        <button type="button" class="close-button" data-filter-close aria-label="Close">✕</button>
+      </header>
+      <div id="filter-sheet-body"></div>
+      <button type="button" id="filter-apply-button" class="primary-button">Show</button>
     </div>
   </div>
 

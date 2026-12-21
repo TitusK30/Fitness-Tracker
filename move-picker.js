@@ -1,35 +1,76 @@
-// The move picker: every move in a list with its stick figure, filtered by category chips.
-// Used to pick an exercise in a workout and to pick the lift for a goal. The Moves tab uses the same chips.
+// The move picker: every move in a list with its stick figure, narrowed by search and the filter sheet.
+// Used to pick an exercise in a workout and to pick the lift for a goal. The Exercises tab uses the same filter sheet.
 import { data, saveData } from "./store.js";
 import { MOVES, buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
 
-// A move is in a category when its muscles mention one of the words, or its group matches.
-export const MOVE_CATEGORIES = [
-  { name: "All" },
+// ---------- Filters ----------
+// A filter is a few lists of picked chips. Inside one list any chip can match; every list that has picks must match.
+// An empty list means "everything".
+
+export const MUSCLE_FILTERS = [
   { name: "Chest", muscleWords: ["chest"] },
   { name: "Back", muscleWords: ["back", "lats"] },
   { name: "Shoulders", muscleWords: ["shoulder"] },
   { name: "Arms", muscleWords: ["biceps", "triceps", "forearm"] },
   { name: "Legs", muscleWords: ["quads", "hamstring", "calves", "calf", "shin", "tibialis", "adductor", "inner thigh", "knee", "feet", "foot"] },
   { name: "Glutes", muscleWords: ["glute"] },
-  { name: "Core", muscleWords: ["core", "abs", "oblique"], group: "Core" },
+  { name: "Core", muscleWords: ["core", "abs", "oblique"] },
+];
+
+// Chip name shown → the move group it picks.
+export const TYPE_FILTERS = [
+  { name: "Strength", group: "Strength" },
+  { name: "Core", group: "Core" },
   { name: "Cardio", group: "Cardio" },
   { name: "Warm-up", group: "Warm-up" },
   { name: "Mobility", group: "Mobility" },
   { name: "Stretch", group: "Stretches" },
-  { name: "Mine" }, // exercises you added yourself
 ];
 
-export function isMoveInCategory(move, categoryName) {
-  const category = MOVE_CATEGORIES.find((eachCategory) => eachCategory.name === categoryName);
-  if (!category || category.name === "All") return true;
-  if (category.group && move.group === category.group) return true;
-  if (category.group && !category.muscleWords) return false;
+export function makeEmptyFilters() {
+  return { types: [], muscles: [], equipment: [], favoritesOnly: false, mineOnly: false };
+}
+
+export function countActiveFilters(filters) {
+  return filters.types.length + filters.muscles.length + filters.equipment.length
+    + (filters.favoritesOnly ? 1 : 0) + (filters.mineOnly ? 1 : 0);
+}
+
+export function isFavoriteMove(moveId) {
+  return (data.favoriteMoveIds ?? []).includes(moveId);
+}
+
+function doesMoveWorkMuscle(move, muscleFilterName) {
+  const muscleFilter = MUSCLE_FILTERS.find((eachFilter) => eachFilter.name === muscleFilterName);
   const lowerCaseMuscles = move.muscles.toLowerCase();
-  return (category.muscleWords ?? []).some((muscleWord) => lowerCaseMuscles.includes(muscleWord));
+  if (muscleFilterName === "Core" && move.group === "Core") return true;
+  return (muscleFilter?.muscleWords ?? []).some((muscleWord) => lowerCaseMuscles.includes(muscleWord));
+}
+
+export function doesMovePassFilters(move, filters) {
+  if (filters.mineOnly) return false; // "Mine" shows only exercises you added yourself
+  if (filters.favoritesOnly && !isFavoriteMove(move.id)) return false;
+  if (filters.types.length && !filters.types.some((typeName) => TYPE_FILTERS.find((type) => type.name === typeName)?.group === move.group)) return false;
+  if (filters.muscles.length && !filters.muscles.some((muscleName) => doesMoveWorkMuscle(move, muscleName))) return false;
+  if (filters.equipment.length && !filters.equipment.includes(describeMoveEquipment(move))) return false;
+  return true;
+}
+
+// Your own exercises show with no filters on, or with only "Mine" on.
+export function shouldShowCustomExercises(filters) {
+  return countActiveFilters(filters) === (filters.mineOnly ? 1 : 0);
+}
+
+// The funnel button to the right of a search box. A badge shows how many filters are on.
+export function buildFilterButtonHtml(filters, extraButtonAttributes = "") {
+  const activeFilterCount = countActiveFilters(filters);
+  return `<button type="button" class="filter-button ${activeFilterCount ? "is-active" : ""}" aria-label="Filter" ${extraButtonAttributes}>
+    <svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
+    ${activeFilterCount ? `<span class="filter-badge">${activeFilterCount}</span>` : ""}
+  </button>`;
 }
 
 // What a move is done with. Moves from move-library.js say it; the first hand-drawn ones are worked out from their gear.
@@ -56,26 +97,15 @@ export function doesMoveMatchSearch(move, searchText) {
   return searchWords.every((searchWord) => moveText.includes(searchWord) || moveText.includes(SEARCH_SHORTHAND[searchWord] ?? "\u0000"));
 }
 
-// A sideways-scrolling row of category chips.
-// includeMine adds a chip for your own exercises (only once you have some).
-export function buildCategoryChipsHtml(selectedCategoryName, extraButtonAttributes = "", { includeMine = true } = {}) {
-  const categoryNames = MOVE_CATEGORIES.map((category) => category.name)
-    .filter((categoryName) => categoryName !== "Mine" || (includeMine && (data.customExercises ?? []).length > 0));
-  return `<div class="category-chips">${categoryNames.map((categoryName) => `
-    <button type="button" class="category-chip ${categoryName === selectedCategoryName ? "selected" : ""}"
-      data-category="${categoryName}" ${extraButtonAttributes}>${categoryName}</button>`).join("")}</div>`;
-}
-
-
 // ---------- The picker sheet ----------
 
-let pickerCategoryName = "All";
+let pickerFilters = makeEmptyFilters();
 let whenMovePicked = null; // called with { name, moveId }
 
 // onPick gets { name, moveId }. The picker closes itself after a pick.
 export function openMovePicker(onPick) {
   whenMovePicked = onPick;
-  pickerCategoryName = "All";
+  pickerFilters = makeEmptyFilters();
   element("move-search-input").value = "";
   drawMovePicker();
   element("move-picker").hidden = false;
@@ -89,17 +119,17 @@ function closeMovePicker() {
 }
 
 function drawMovePicker() {
-  element("move-picker-categories").innerHTML = buildCategoryChipsHtml(pickerCategoryName);
+  element("move-picker-filter-slot").innerHTML = buildFilterButtonHtml(pickerFilters, "data-open-picker-filter");
   const searchText = element("move-search-input").value.trim().toLowerCase();
   const matchesSearch = (text) => !searchText || text.toLowerCase().includes(searchText);
 
   const customExerciseNames = (data.customExercises ?? []).filter(matchesSearch);
-  const showCustom = pickerCategoryName === "Mine" || (pickerCategoryName === "All" && customExerciseNames.length);
+  const showCustom = shouldShowCustomExercises(pickerFilters);
   const customRowsHtml = showCustom ? customExerciseNames.map((exerciseName) =>
     buildPickerRowHtml(exerciseName, findMoveIdForExercise(exerciseName), "Mine")).join("") : "";
 
-  const moveRowsHtml = pickerCategoryName === "Mine" ? "" : MOVES
-    .filter((move) => isMoveInCategory(move, pickerCategoryName) && doesMoveMatchSearch(move, searchText))
+  const moveRowsHtml = MOVES
+    .filter((move) => doesMovePassFilters(move, pickerFilters) && doesMoveMatchSearch(move, searchText))
     .map((move) => buildPickerRowHtml(move.name, move.id, move.muscles)).join("");
 
   element("move-picker-list").innerHTML = `
@@ -128,8 +158,17 @@ function pickMove(name, moveId) {
 
 element("move-picker").addEventListener("click", (event) => {
   if (event.target === element("move-picker") || event.target.closest("[data-picker-close]")) { closeMovePicker(); return; }
-  const categoryChip = event.target.closest(".category-chip");
-  if (categoryChip) { pickerCategoryName = categoryChip.dataset.category; drawMovePicker(); return; }
+  if (event.target.closest("[data-open-picker-filter]")) {
+    const searchText = element("move-search-input").value.trim().toLowerCase();
+    openFilterSheet({
+      filters: pickerFilters,
+      includeMine: (data.customExercises ?? []).length > 0,
+      countResults: (draftFilters) => MOVES.filter((move) => doesMovePassFilters(move, draftFilters) && doesMoveMatchSearch(move, searchText)).length
+        + (shouldShowCustomExercises(draftFilters) ? (data.customExercises ?? []).filter((name) => !searchText || name.toLowerCase().includes(searchText)).length : 0),
+      onApply: (appliedFilters) => { pickerFilters = appliedFilters; drawMovePicker(); element("move-picker-list").scrollTop = 0; },
+    });
+    return;
+  }
   const pickerRow = event.target.closest(".picker-row");
   if (pickerRow) {
     // A quick wiggle so you see the figure move before the sheet closes.
@@ -149,3 +188,84 @@ element("move-picker").addEventListener("click", (event) => {
 });
 
 element("move-search-input").addEventListener("input", drawMovePicker);
+
+
+// ---------- The filter sheet ----------
+// Tap chips to narrow the list. Nothing changes until you tap the Show button, which counts the results live.
+
+let filterSheetDraft = null;
+let filterSheetOptions = null; // { filters, includeMine, countResults(draft), onApply(draft) }
+
+// Equipment chips: every kind a move uses, most common first.
+function listEquipmentNames() {
+  const moveCountByEquipment = new Map();
+  for (const move of MOVES) {
+    const equipmentName = describeMoveEquipment(move);
+    moveCountByEquipment.set(equipmentName, (moveCountByEquipment.get(equipmentName) ?? 0) + 1);
+  }
+  return [...moveCountByEquipment.entries()].sort((first, second) => second[1] - first[1]).map(([equipmentName]) => equipmentName);
+}
+
+export function openFilterSheet(options) {
+  filterSheetOptions = options;
+  filterSheetDraft = structuredClone(options.filters);
+  drawFilterSheet();
+  element("filter-sheet").hidden = false;
+}
+
+function closeFilterSheet() {
+  element("filter-sheet").hidden = true;
+  filterSheetOptions = null;
+  filterSheetDraft = null;
+}
+
+function buildFilterChipHtml(listName, chipName, label = chipName) {
+  const isPicked = filterSheetDraft[listName].includes(chipName);
+  return `<button type="button" class="filter-chip ${isPicked ? "selected" : ""}" data-filter-list="${listName}" data-filter-chip="${escapeHtml(chipName)}">${escapeHtml(label)}</button>`;
+}
+
+function drawFilterSheet() {
+  const draft = filterSheetDraft;
+  const toggleTilesHtml = `
+    <button type="button" class="filter-toggle ${draft.favoritesOnly ? "selected" : ""}" data-filter-toggle="favoritesOnly">
+      <svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>Favorites</button>
+    ${filterSheetOptions.includeMine ? `
+    <button type="button" class="filter-toggle ${draft.mineOnly ? "selected" : ""}" data-filter-toggle="mineOnly">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5"/></svg>Mine</button>` : ""}`;
+  element("filter-sheet-body").innerHTML = `
+    <div class="filter-toggles">${toggleTilesHtml}</div>
+    <h3 class="filter-section-title">Type</h3>
+    <div class="filter-chips">${TYPE_FILTERS.map((type) => buildFilterChipHtml("types", type.name)).join("")}</div>
+    <h3 class="filter-section-title">Muscle</h3>
+    <div class="filter-chips">${MUSCLE_FILTERS.map((muscle) => buildFilterChipHtml("muscles", muscle.name)).join("")}</div>
+    <h3 class="filter-section-title">Equipment</h3>
+    <div class="filter-chips">${listEquipmentNames().map((equipmentName) => buildFilterChipHtml("equipment", equipmentName)).join("")}</div>`;
+  const resultCount = filterSheetOptions.countResults(draft);
+  const applyButton = element("filter-apply-button");
+  applyButton.textContent = resultCount ? `Show ${resultCount}` : "No match";
+  applyButton.disabled = resultCount === 0;
+  element("filter-reset-button").disabled = countActiveFilters(draft) === 0;
+}
+
+element("filter-sheet").addEventListener("click", (event) => {
+  if (event.target === element("filter-sheet") || event.target.closest("[data-filter-close]")) { closeFilterSheet(); return; }
+  const chip = event.target.closest("[data-filter-chip]");
+  if (chip) {
+    const pickedList = filterSheetDraft[chip.dataset.filterList];
+    const chipName = chip.dataset.filterChip;
+    filterSheetDraft[chip.dataset.filterList] = pickedList.includes(chipName)
+      ? pickedList.filter((eachName) => eachName !== chipName)
+      : [...pickedList, chipName];
+    drawFilterSheet();
+    return;
+  }
+  const toggle = event.target.closest("[data-filter-toggle]");
+  if (toggle) { filterSheetDraft[toggle.dataset.filterToggle] = !filterSheetDraft[toggle.dataset.filterToggle]; drawFilterSheet(); return; }
+  if (event.target.closest("#filter-reset-button")) { filterSheetDraft = makeEmptyFilters(); drawFilterSheet(); return; }
+  if (event.target.closest("#filter-apply-button")) {
+    const onApply = filterSheetOptions.onApply;
+    const appliedFilters = filterSheetDraft;
+    closeFilterSheet();
+    onApply(appliedFilters);
+  }
+});

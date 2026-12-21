@@ -12,7 +12,8 @@ import {
   drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrateLoggedWorkout, refreshCrewsInBackground,
 } from "./crew-screens.js";
 import { drawGoalsTab, buildGoalStripHtml, celebrateNewGoalsAndAwards } from "./goal-screens.js";
-import { openMovePicker, buildCategoryChipsHtml, isMoveInCategory, doesMoveMatchSearch } from "./move-picker.js";
+import "./clear-buttons.js";
+import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
 const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -44,7 +45,7 @@ const TABS = [
   { name: "workouts", label: "Workouts", iconSvg: `<path d="M3 12h18M6 8v8M9 9.5v5M18 8v8M15 9.5v5"/>` },
   { name: "week", label: "Plan", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
   { name: "goals", label: "Goals", iconSvg: `<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5c0 3 1.5 4.5 3.5 4.8M16 6h3c0 3-1.5 4.5-3.5 4.8M12 13v4M8.5 20h7M10 17h4"/>` },
-  { name: "moves", label: "Moves", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
+  { name: "moves", label: "Exercises", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
   { name: "crew", label: "Crew", iconSvg: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/>` },
 ];
 
@@ -128,7 +129,7 @@ document.addEventListener("click", (event) => {
   if (action === "toggle-check") { toggleCheckedItem(actionButton.dataset.checkKey); drawCurrentTab(); }
   if (action === "open-move") openMoveSheet(actionButton.dataset.move, actionButton.dataset);
   if (action === "close-move") closeMoveSheet();
-  if (action === "filter-moves") { movesTabCategoryName = actionButton.dataset.category; drawCurrentTab(); }
+  if (action === "open-moves-filter") openMovesTabFilter();
   if (action === "set-plan-weeks") setPlanWeeks(Number(actionButton.dataset.weeks) || null);
 });
 
@@ -713,28 +714,38 @@ function deletePlan() {
 
 
 // ============================================================
-// Moves tab (every stick figure, tap one to watch it big)
+// Exercises tab (every stick figure, tap one to watch it big). Its id stays "moves".
 // ============================================================
 
 const MOVE_GROUPS_IN_ORDER = ["Strength", "Core", "Cardio", "Warm-up", "Mobility", "Stretches"];
-let movesTabCategoryName = "All";
+let movesTabFilters = makeEmptyFilters();
 let movesTabSearchText = "";
 
 function drawMovesTab() {
-  const categoryChipsHtml = buildCategoryChipsHtml(movesTabCategoryName, `data-action="filter-moves"`, { includeMine: false });
-  const searchBoxHtml = `<input id="moves-tab-search" class="band-search" type="search" placeholder="Search ${MOVES.length} moves" autocomplete="off" value="${escapeHtml(movesTabSearchText)}">`;
+  const searchBoxHtml = `<input id="moves-tab-search" class="band-search" type="search" placeholder="Search ${MOVES.length} exercises" autocomplete="off" value="${escapeHtml(movesTabSearchText)}">`;
+  const searchRowHtml = `<div class="search-row">${searchBoxHtml}${buildFilterButtonHtml(movesTabFilters, `data-action="open-moves-filter"`)}</div>`;
   return `
-    ${buildHeaderBandHtml("Moves", "Tap one to watch it", "", searchBoxHtml + categoryChipsHtml)}
+    ${buildHeaderBandHtml("Exercises", "", "", searchRowHtml)}
     <div class="tab-body" id="moves-tab-body">${buildMoveGroupsHtml()}</div>`;
+}
+
+function openMovesTabFilter() {
+  openFilterSheet({
+    filters: movesTabFilters,
+    includeMine: false,
+    countResults: (draftFilters) => MOVES.filter((move) => doesMovePassFilters(move, draftFilters) && doesMoveMatchSearch(move, movesTabSearchText)).length,
+    onApply: (appliedFilters) => { movesTabFilters = appliedFilters; drawCurrentTab(); },
+  });
 }
 
 function buildMoveGroupsHtml() {
   const groupsHtml = MOVE_GROUPS_IN_ORDER.map((groupName) => {
     const movesInGroup = MOVES.filter((move) => move.group === groupName
-      && isMoveInCategory(move, movesTabCategoryName) && doesMoveMatchSearch(move, movesTabSearchText));
+      && doesMovePassFilters(move, movesTabFilters) && doesMoveMatchSearch(move, movesTabSearchText));
     if (movesInGroup.length === 0) return "";
     const moveTilesHtml = movesInGroup.map((move) => `
       <button class="move-tile" data-action="open-move" data-move="${move.id}">
+        ${isFavoriteMove(move.id) ? `<span class="favorite-mark">★</span>` : ""}
         <div class="figure-stage medium">${buildFigureSvg(move.id)}</div>
         <strong>${escapeHtml(move.name)}</strong>
         <span class="muted">${escapeHtml(move.muscles)}</span>
@@ -753,6 +764,7 @@ document.addEventListener("input", (event) => {
 
 // From a plan row, the sheet also shows the target and a Mark as done button.
 let moveSheetCheckKey = null;
+let moveSheetMoveId = null;
 
 function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
   const move = findMove(moveId);
@@ -763,6 +775,8 @@ function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
   element("move-sheet-target").textContent = target;
   element("move-sheet-target").hidden = !target;
   moveSheetCheckKey = checkKey || null;
+  moveSheetMoveId = move.id;
+  element("favorite-move-button").classList.toggle("selected", isFavoriteMove(move.id));
   element("mark-done-button").hidden = !moveSheetCheckKey;
   element("mark-done-button").textContent = getTodaysCheckedKeys().includes(moveSheetCheckKey) ? "✓ Done" : "Mark as done";
   element("pause-move-button").textContent = "❚❚ Pause";
@@ -790,6 +804,18 @@ element("pause-move-button").addEventListener("click", () => {
   const bigFigure = element("move-sheet-figure").querySelector("svg");
   const isNowPaused = bigFigure.toggleAttribute("data-paused");
   element("pause-move-button").textContent = isNowPaused ? "▶ Play" : "❚❚ Pause";
+});
+
+// Favorites show a star on the Exercises tab and have their own filter.
+element("favorite-move-button").addEventListener("click", () => {
+  data.favoriteMoveIds ??= [];
+  const isNowFavorite = !data.favoriteMoveIds.includes(moveSheetMoveId);
+  data.favoriteMoveIds = isNowFavorite
+    ? [...data.favoriteMoveIds, moveSheetMoveId]
+    : data.favoriteMoveIds.filter((moveId) => moveId !== moveSheetMoveId);
+  saveData();
+  element("favorite-move-button").classList.toggle("selected", isNowFavorite);
+  if (element("moves-tab-body")) element("moves-tab-body").innerHTML = buildMoveGroupsHtml();
 });
 
 element("slow-move-button").addEventListener("click", () => {
@@ -956,7 +982,7 @@ function showPickedMoveOnLiftLine(liftLine) {
   moveButton.classList.toggle("is-empty", !exerciseName);
   moveButton.innerHTML = `
     <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: !exerciseName })}</span>
-    <strong>${exerciseName ? escapeHtml(exerciseName) : "Pick a move"}</strong>
+    <strong>${exerciseName ? escapeHtml(exerciseName) : "Pick an exercise"}</strong>
     <span class="chevron">›</span>`;
 }
 
