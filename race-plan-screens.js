@@ -31,6 +31,7 @@ const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: 
 
 let viewedWeekNumber = null;    // the week shown on the card (null = this week)
 let selectedDayNumber = null;   // the day opened on the card (null = today's, else the next one)
+let isRaceMoreOpen = false;      // the race legs, week bars and race-day forecast fold away to keep the card calm
 let raceDraft = null;           // the setup sheet's answers while open
 
 function getMoveIdForSport(sport) {
@@ -112,11 +113,16 @@ export function buildRaceCardHtml() {
         <div class="race-week-change race-updated-note"><span>⟳ Plan updated: long swims start at your mile, never below what you can already do</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
-      ${buildRaceLegsHtml(racePlan)}
-      ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
-      ${buildProjectionHtml(racePlan)}
-      <button class="race-safety-link" data-race-action="open-safety">ⓘ Safety · training aid, not medical advice</button>
+      <button class="race-more-toggle" data-race-action="toggle-race-more" aria-expanded="${isRaceMoreOpen}">
+        <span>${isRaceMoreOpen ? "Less" : "Race day forecast"}</span><span class="race-more-chevron">›</span>
+      </button>
+      <div class="race-more ${isRaceMoreOpen ? "is-open" : ""}"><div class="race-more-inner">
+        ${buildRaceLegsHtml(racePlan)}
+        ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
+        ${buildProjectionHtml(racePlan)}
+        <button class="race-safety-link" data-race-action="open-safety">ⓘ Safety · training aid, not medical advice</button>
+      </div></div>
     </div>`;
 }
 
@@ -622,6 +628,7 @@ document.addEventListener("click", (event) => {
   // Card taps redraw the tab.
   if (raceAction === "show-week") { viewedWeekNumber = Number(actionButton.dataset.week); selectedDayNumber = null; }
   if (raceAction === "open-day") selectedDayNumber = Number(actionButton.dataset.day);
+  if (raceAction === "toggle-race-more") isRaceMoreOpen = !isRaceMoreOpen;
   if (raceAction === "undo-swap") undoDaySwap(actionButton.dataset.swapKey);
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);
   if (raceAction === "dismiss-updated-note") { data.racePlan.showPlanUpdatedNote = false; saveData(); }

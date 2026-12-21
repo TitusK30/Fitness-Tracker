@@ -149,7 +149,9 @@ document.addEventListener("click", (event) => {
   if (action === "toggle-saved-workout") toggleSavedWorkoutCard(actionButton);
   if (action === "delete-workout") deleteWorkout(id);
   if (action === "delete-plan") deletePlan();
-  if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); drawCurrentTab(); }
+  if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); isCopyingPlanDay = false; drawCurrentTab(); }
+  if (action === "toggle-copy-day") { isCopyingPlanDay = !isCopyingPlanDay; drawCurrentTab(); }
+  if (action === "copy-plan-day") copyPlanDayTo(Number(actionButton.dataset.day));
   if (action === "open-plan-workout-picker") openPlanWorkoutPicker();
   if (action === "close-plan-workout-picker") closePlanWorkoutPicker();
   if (action === "add-to-day") { closePlanWorkoutPicker(); addWorkoutToPlanDay(id); }
@@ -933,8 +935,9 @@ function drawWeekTab() {
         const plannedWorkouts = getPlannedSavedWorkouts(dayOfWeek);
         const dayColor = findActivityType(plannedWorkouts[0]?.activityTypeId)?.color ?? "";
         const isDoneThisWeek = isDateDone(addDaysToDate(getMondayOfThisCentralWeek(), dayIndex));
+        const isToday = addDaysToDate(getMondayOfThisCentralWeek(), dayIndex) === getTodayCentralDate();
         return `
-          <button class="week-strip-day ${dayOfWeek === selectedPlanDayOfWeek ? "is-picked" : ""} ${isDoneThisWeek ? "is-done" : ""}" data-action="pick-plan-day" data-day="${dayOfWeek}">
+          <button class="week-strip-day ${dayOfWeek === selectedPlanDayOfWeek ? "is-picked" : ""} ${isDoneThisWeek ? "is-done" : ""} ${isToday ? "is-today" : ""}" data-action="pick-plan-day" data-day="${dayOfWeek}">
             <span>${dayName.slice(0, 3)}</span>
             <span class="week-strip-dot" ${dayColor ? `style="background:${dayColor};border-color:${dayColor}"` : ""}>
               ${isDoneThisWeek ? "✓" : plannedWorkouts.length || ""}
@@ -959,14 +962,51 @@ function drawWeekTab() {
     ${buildHeaderBandHtml("Plan", startsText, buildProgressRingHtml(trainingDayCount, 7), dayPickerHtml)}
     <div class="tab-body">
       ${buildRaceCardHtml()}
-      ${buildPlanGoalSectionHtml()}
-      <div class="day-heading">${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</div>
+      ${buildPlanDayHeadingHtml(plannedWorkouts.length > 0)}
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${goalSessionBlocksHtml}
-      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
+      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest day</div>`)}
       <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
+      <div class="section-label plan-goals-label">Goals</div>
+      ${buildPlanGoalSectionHtml()}
       ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
     </div>`;
+}
+
+// "Monday · Today" with ⧉ Copy: tap other days to give them the same workouts.
+let isCopyingPlanDay = false;
+
+function buildPlanDayHeadingHtml(hasWorkouts) {
+  const pickedDayDate = addDaysToDate(getMondayOfThisCentralWeek(), selectedPlanDayOfWeek - 1);
+  const isToday = pickedDayDate === getTodayCentralDate();
+  const copyRowHtml = isCopyingPlanDay && hasWorkouts ? `
+    <div class="copy-day-row">
+      <span class="muted">Copy to</span>
+      ${DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => dayIndex + 1 === selectedPlanDayOfWeek ? "" : `
+        <button class="weekday-chip ${isSameAsPickedDay(dayIndex + 1) ? "on" : ""}" data-action="copy-plan-day" data-day="${dayIndex + 1}">${dayName.slice(0, 2)}</button>`).join("")}
+    </div>` : "";
+  return `
+    <div class="plan-day-heading">
+      <h2>${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</h2>
+      ${isToday ? `<span class="today-tag">Today</span>` : ""}
+      ${hasWorkouts ? `<button class="pill-button copy-day-button ${isCopyingPlanDay ? "selected" : ""}" data-action="toggle-copy-day">${isCopyingPlanDay ? "Done" : "⧉ Copy"}</button>` : ""}
+    </div>
+    ${copyRowHtml}`;
+}
+
+function isSameAsPickedDay(dayOfWeek) {
+  const pickedIds = getPlanDayIds(selectedPlanDayOfWeek);
+  const otherIds = getPlanDayIds(dayOfWeek);
+  return pickedIds.length > 0 && pickedIds.join() === otherIds.join();
+}
+
+// Tapping a day gives it the picked day's workouts. Tapping it again (already the same) makes it a rest day.
+function copyPlanDayTo(targetDayOfWeek) {
+  ensurePlan();
+  const newIds = isSameAsPickedDay(targetDayOfWeek) ? [] : [...getPlanDayIds(selectedPlanDayOfWeek)];
+  setPlanDayIds(targetDayOfWeek, newIds);
+  saveData();
+  drawCurrentTab();
 }
 
 // A day can hold several workouts in order (warm-up, swim, lift, stretch).
