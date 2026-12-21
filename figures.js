@@ -117,13 +117,13 @@ export const MOVES = [
   },
   {
     id: "rdl", name: "Romanian deadlift", muscles: "Hamstrings, glutes, lower back", group: "Strength",
-    matchWords: ["romanian", "rdl", "stiff leg"], gear: "plate",
+    matchWords: ["romanian", "romanian deadlift", "rdl", "stiff leg"], gear: "plate",
     startPose: { h: [50, 13], n: [50, 24], p: [50, 52], k1: [50, 72], f1: [50, 91], e1: [51, 38], w1: [53, 51] },
     endPose: { h: [79, 43], n: [68, 46], p: [42, 56], k1: [53, 72], f1: [48, 91], e1: [68, 60], w1: [68, 74] },
   },
   {
     id: "dbrdl", name: "Dumbbell Romanian deadlift", muscles: "Hamstrings, glutes, lower back", group: "Strength",
-    matchWords: ["dumbbell romanian", "dumbbell rdl", "db rdl"], gear: "dumbbell",
+    matchWords: ["dumbbell romanian", "dumbbell romanian deadlift", "dumbbell rdl", "db rdl"], gear: "dumbbell",
     startPose: { h: [50, 13], n: [50, 24], p: [50, 52], k1: [50, 72], f1: [50, 91], e1: [51, 38], w1: [53, 51] },
     endPose: { h: [79, 43], n: [68, 46], p: [42, 56], k1: [53, 72], f1: [48, 91], e1: [68, 60], w1: [68, 74] },
   },
@@ -284,7 +284,7 @@ export const MOVES = [
   },
   {
     id: "smithsquat", name: "Smith machine squat", muscles: "Quads, glutes", group: "Strength",
-    matchWords: ["smith"], gear: "plate",
+    matchWords: ["smith", "smith machine"], gear: "plate",
     props: `<line x1="72" y1="-10" x2="72" y2="91"/><line x1="28" y1="-10" x2="28" y2="91"/>`,
     startPose: { h: [50, 13], n: [50, 24], p: [50, 52], k1: [50, 72], f1: [50, 91], e1: [46, 37], w1: [47, 24] },
     endPose: { h: [59, 36], n: [53, 45], p: [38, 69], k1: [57, 73], f1: [51, 91], e1: [53, 59], w1: [51, 46] },
@@ -323,7 +323,7 @@ export const MOVES = [
   },
   {
     id: "sideplankknees", name: "Side plank (knees down)", muscles: "Obliques, hips", group: "Core",
-    matchWords: ["knees down", "modified side plank"],
+    matchWords: ["knees down", "side plank (knees down)", "modified side plank"],
     startPose: { h: [24, 62], n: [33, 68], p: [56, 84], k1: [72, 91], f1: [84, 80], e1: [31, 80], w1: [30, 91], e2: [32, 54], w2: [30, 41] },
     endPose: { h: [21, 62], n: [31, 66], p: [56, 78], k1: [72, 89], f1: [84, 74], e1: [30, 80], w1: [30, 91], e2: [30, 52], w2: [30, 39] },
   },
@@ -453,6 +453,11 @@ export function findMove(moveId) {
 // "Romanian deadlift" -> deadlift, "Bulgarian split squat" -> lunge. Unknown lifts show a curl.
 export function findMoveIdForExercise(exerciseName) {
   return findMoveIdByLongestMatchingWord(exerciseName) ?? "curl";
+}
+
+// Same as above, but null when no move matches the name (so two unknown names never count as the same lift).
+export function findMoveIdByName(exerciseName) {
+  return findMoveIdByLongestMatchingWord(exerciseName);
 }
 
 // The longest matching word wins, so "split squat" beats "squat".
