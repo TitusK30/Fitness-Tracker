@@ -371,7 +371,7 @@ function drawGoalBuilder() {
     whichHtml = `
       <button type="button" class="picked-move-button ${goalDraft.exerciseName ? "" : "is-empty"}" data-goal-action="pick-move">
         <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: !goalDraft.exerciseName })}</span>
-        <strong>${goalDraft.exerciseName ? escapeHtml(goalDraft.exerciseName) : "Pick a move"}</strong>
+        <strong>${goalDraft.exerciseName ? escapeHtml(goalDraft.exerciseName) : "Pick an exercise"}</strong>
         <span class="chevron">›</span>
       </button>`;
   } else {
@@ -454,7 +454,7 @@ function buildTargetPickerHtml(draftGoal) {
 
 function saveGoalDraft() {
   const goalKind = findGoalKind(goalDraft.kind);
-  if (goalKind.needs === "exercise" && !goalDraft.exerciseName) { element("goal-message").textContent = "Pick a move first."; return; }
+  if (goalKind.needs === "exercise" && !goalDraft.exerciseName) { element("goal-message").textContent = "Pick an exercise first."; return; }
   if (!(goalDraft.target > 0)) { element("goal-message").textContent = "Set a target."; return; }
 
   const savedGoal = { ...getDraftAsGoal() };
