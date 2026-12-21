@@ -62,17 +62,17 @@ export const IMPORTED_PLAN = {
 // Version 3 (Dec 21, 2026): two runs a week instead of three. The extra easy run (D3) is gone
 // (easyRunMiles 0); the brick run and the long run stay. Swim and bike are unchanged.
 //
-// Version 5 (Dec 21, 2026): a short easy run joins the strength day (D2), still 5 days. It uses the
-// old brick-run minutes (5 up to 35, taper and race-week rows included), so it never asks for less than before.
+// Version 5 (Dec 21, 2026): a short easy run joins the strength day (D2), still 5 days.
+// Version 6: that run is in miles, half the long run and never under 2 mi (2 mi at the start, 3 mi at peak).
 //
 // Version 4 (Dec 21, 2026): five training days. Swim and bike intervals share D1, strength is a required
 // 1 hr session (D2), and the old all-three-events D4 is split: long swim D3, long bike D4. The brick run
 // is dropped, so the long run (D5) is the one run a week. The numbers in the table are unchanged.
-export const IMPORTED_PLAN_VERSION = 5;
+export const IMPORTED_PLAN_VERSION = 6;
 
 // One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
-// Day 4 long bike, D2 short run minutes, Day 5 long run. upTo = the optional top of a range.
+// Day 4 long bike, (unused now: the brick run is dropped), Day 5 long run. upTo = the optional top of a range.
 const IMPORTED_WEEK_ROWS = [
   { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 0,   swimYards: 1760, bikeMiles: 12, brickMinutes: 5,  longRunMiles: 3 },
   { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 0,   swimYards: 1760, bikeMiles: 14, brickMinutes: 10, longRunMiles: 3 },
@@ -356,7 +356,8 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   const brickRun = row.brickMinutes > 0 ? { sport: "run", style: "brick", minutes: row.brickMinutes, upTo: row.upTo?.brickMinutes } : null;
   const longRun = { sport: "run", style: "long", miles: row.longRunMiles, upTo: row.upTo?.longRunMiles };
   const strength = buildStrengthSession(racePlan);
-  const shortRun = brickRun && { ...brickRun, style: "short" };
+  // D2 short easy run: half the long run, never under 2 mi.
+  const shortRun = { sport: "run", style: "short", miles: roundTo(Math.max(2, row.longRunMiles * 0.5), 0.5) };
   const daysPerWeek = getRaceDaysPerWeek(racePlan);
 
   // The imported plan: swim + bike intervals share a day, strength is its own day, the long swim and
