@@ -965,31 +965,27 @@ function drawWeekTab() {
       ${buildPlanDayHeadingHtml(plannedWorkouts.length > 0)}
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${goalSessionBlocksHtml}
-      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest day</div>`)}
+      ${blocksHtml}
       <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
-      <div class="section-label plan-goals-label">Goals</div>
       ${buildPlanGoalSectionHtml()}
       ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
     </div>`;
 }
 
-// "Monday · Today" with ⧉ Copy: tap other days to give them the same workouts.
+// Just ⧉ Copy (shown when the day has workouts): tap other days to give them the same workouts.
 let isCopyingPlanDay = false;
 
 function buildPlanDayHeadingHtml(hasWorkouts) {
-  const pickedDayDate = addDaysToDate(getMondayOfThisCentralWeek(), selectedPlanDayOfWeek - 1);
-  const isToday = pickedDayDate === getTodayCentralDate();
   const copyRowHtml = isCopyingPlanDay && hasWorkouts ? `
     <div class="copy-day-row">
       <span class="muted">Copy to</span>
       ${DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => dayIndex + 1 === selectedPlanDayOfWeek ? "" : `
         <button class="weekday-chip ${isSameAsPickedDay(dayIndex + 1) ? "on" : ""}" data-action="copy-plan-day" data-day="${dayIndex + 1}">${dayName.slice(0, 2)}</button>`).join("")}
     </div>` : "";
+  if (!hasWorkouts) return "";
   return `
     <div class="plan-day-heading">
-      <h2>${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</h2>
-      ${isToday ? `<span class="today-tag">Today</span>` : ""}
-      ${hasWorkouts ? `<button class="pill-button copy-day-button ${isCopyingPlanDay ? "selected" : ""}" data-action="toggle-copy-day">${isCopyingPlanDay ? "Done" : "⧉ Copy"}</button>` : ""}
+      <button class="pill-button copy-day-button ${isCopyingPlanDay ? "selected" : ""}" data-action="toggle-copy-day">${isCopyingPlanDay ? "Done" : "⧉ Copy this day"}</button>
     </div>
     ${copyRowHtml}`;
 }

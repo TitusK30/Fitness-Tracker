@@ -18,6 +18,7 @@ const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const PACE_LABELS = { on: "On pace", ahead: "Ahead", behind: "Behind", missed: "Past due" };
 
 const openPlanGoalIds = new Set(); // plan goal cards opened to show the ramp and changes
+let isPlanGoalSectionOpen = false; // the "Plan toward a goal" pill, folded by default
 let goalBeingEditedInlineId = null; // the goal whose next target is open in the inline stepper
 let inlineEditValue = null;
 
@@ -49,10 +50,20 @@ export function buildPlanGoalSectionHtml() {
     </button>` : "";
 
   return `
-    ${planGoals.map(buildPlanGoalCardHtml).join("")}
-    <button class="add-workout-button plan-goal-add" data-plan-goal-action="new-plan-goal">🎯 ${planGoals.length ? "Another goal" : "Plan toward a goal"}</button>
-    ${attachChipsHtml ? `<div class="deadline-chips attach-goal-chips">${attachChipsHtml}</div>` : ""}
-    ${planAutoSwitchHtml}`;
+    <div class="plan-goal-section ${isPlanGoalSectionOpen ? "is-expanded" : ""}">
+      <button class="plan-goal-pill" data-plan-goal-action="toggle-section" aria-expanded="${isPlanGoalSectionOpen}">
+        <span class="plan-goal-pill-icon">🎯</span>
+        <span class="plan-goal-pill-text">Plan toward a goal</span>
+        ${planGoals.length ? `<span class="plan-goal-count">${planGoals.length}</span>` : ""}
+        <span class="plan-goal-chevron">⌄</span>
+      </button>
+      <div class="goal-details"><div class="goal-details-inner">
+        ${planGoals.map(buildPlanGoalCardHtml).join("")}
+        <button class="add-workout-button plan-goal-add" data-plan-goal-action="new-plan-goal">+ ${planGoals.length ? "Another goal" : "New goal"}</button>
+        ${attachChipsHtml ? `<div class="plan-attach-label">Or add one you already have</div><div class="deadline-chips attach-goal-chips">${attachChipsHtml}</div>` : ""}
+        ${planAutoSwitchHtml}
+      </div></div>
+    </div>`;
 }
 
 function buildPlanGoalCardHtml(goal) {
@@ -261,6 +272,12 @@ document.addEventListener("click", (event) => {
     if (isNowOpen) openPlanGoalIds.add(goalId); else openPlanGoalIds.delete(goalId);
     actionButton.closest(".goal-card").classList.toggle("is-expanded", isNowOpen);
     actionButton.setAttribute("aria-expanded", isNowOpen);
+    return;
+  }
+  if (planGoalAction === "toggle-section") {
+    isPlanGoalSectionOpen = !isPlanGoalSectionOpen;
+    actionButton.closest(".plan-goal-section").classList.toggle("is-expanded", isPlanGoalSectionOpen);
+    actionButton.setAttribute("aria-expanded", isPlanGoalSectionOpen);
     return;
   }
   if (planGoalAction === "new-plan-goal") { openGoalSheet(null, { forPlan: true }); return; }
