@@ -1304,3 +1304,16 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .goal-metric-chips button:active { transform: scale(0.95); }
 .goal-metric-chips button.selected { background: var(--type-color); border-color: var(--type-color); color: #fff; }
 #goal-sheet-body .goal-metric-chips + .picked-move-button { margin-top: 8px; }
+
+/* Tap-to-type numbers on steppers (typed-number.js): each box is the size of its digits,
+   with a faint line under it so it reads as tappable; minutes and seconds are separate boxes. */
+span.typed-number { display: inline-flex; flex-direction: row; align-items: baseline; justify-content: center; font: inherit; color: inherit; }
+.typed-number i { font-style: normal; padding: 0 1px; }
+.typed-part {
+  margin: 0; padding: 0 1px; border: 0; border-radius: 6px; background: none;
+  font: inherit; font-variant-numeric: tabular-nums; color: inherit; text-align: center; caret-color: var(--blue);
+  box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.12); box-sizing: content-box;
+  -webkit-user-select: text; user-select: text;
+}
+.typed-part:focus { outline: none; background: rgba(35, 130, 224, 0.22); box-shadow: inset 0 -2px 0 var(--blue); }
+#duration-clock { text-align: center; font: 700 26px/1.2 "Barlow Semi Condensed", sans-serif; color: var(--text); }

@@ -12,6 +12,7 @@ import { openMovePicker } from "./move-picker.js";
 import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart } from "./plan-progression.js";
 import { buildStartingPointHtml, readStartingPointTap, readStartingPointTyped } from "./starting-point.js";
 import { isSequencePlan } from "./plan-schedule.js";
+import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { popConfetti, showCheerWord } from "./crew-screens.js";
 
@@ -597,7 +598,7 @@ function buildTargetPickerHtml(draftGoal) {
   const bestSoFar = goalDraft.scope === "one" ? measureGoal(draftGoal) : null;
   const isAlreadyThere = bestSoFar != null && (isClock ? bestSoFar <= goalDraft.target : bestSoFar >= goalDraft.target);
   const valueHtml = isClock
-    ? `<span class="big-stepper-value">${formatMinutesAsClock(goalDraft.target)}</span>`
+    ? `<span class="big-stepper-value">${buildTypedClockHtml("goal-target", goalDraft.target)}</span>`
     : `<input id="goal-target-input" class="big-stepper-value" inputmode="decimal" value="${formatGoalValue(goalDraft, goalDraft.target)}">`;
 
   return `
@@ -625,12 +626,13 @@ function buildConditionsHtml() {
       <button type="button" data-goal-action="step-condition" data-condition-id="${condition.id}" data-step="${sign * step}">${sign < 0 ? "−" : "+"}${stepLabel(step)}</button>`).join("");
     // A single − / + sits next to the number, with an empty slot outside it, so every row lines up.
     const emptySlot = conditionType.steps.length === 1 ? "<span></span>" : "";
-    const valueText = conditionType.isClock ? formatMinutesAsClock(condition.value) : formatNumber(condition.value);
+    const typedKey = `goal-condition:${condition.id}`;
+    const valueHtml = conditionType.isClock ? buildTypedClockHtml(typedKey, condition.value) : buildTypedNumberHtml(typedKey, condition.value);
     return `
       <div class="condition-row">
         <span class="condition-name">${conditionType.label}</span>
         ${emptySlot}${stepButtons(-1)}
-        <span class="condition-value"><b>${valueText}</b><small>${conditionType.isClock || conditionType.unit === conditionType.label.toLowerCase() ? "" : conditionType.unit}</small></span>
+        <span class="condition-value"><b>${valueHtml}</b><small>${conditionType.isClock || conditionType.unit === conditionType.label.toLowerCase() ? "" : conditionType.unit}</small></span>
         ${stepButtons(1)}${emptySlot}
         <button type="button" class="condition-remove" data-goal-action="remove-condition" data-condition-id="${condition.id}" aria-label="Remove">✕</button>
       </div>`;
@@ -794,6 +796,19 @@ document.addEventListener("click", (event) => {
   if (!startTap || startTap.key !== "goal-start" || !goalDraft) return;
   navigator.vibrate?.(8);
   setDraftStartByHand(startTap.value);
+});
+
+// A typed time (target, start, "Under") or a typed condition number, read when you leave its boxes.
+document.addEventListener("number-typed", (event) => {
+  if (!goalDraft || element("goal-sheet").hidden) return;
+  const { key, value, isDone } = event.detail;
+  if (key === "goal-target" && value > 0) goalDraft.target = value;
+  if (key === "goal-start") { goalDraft.startValue = value; goalDraft.isStartSetByYou = true; }
+  if (key.startsWith("goal-condition:")) {
+    const condition = goalDraft.conditions.find((eachCondition) => eachCondition.id === key.split(":")[1]);
+    if (condition) condition.value = Math.max(value, findGoalCondition(condition.id).steps[0]);
+  }
+  if (isDone) drawGoalBuilder();
 });
 
 // Typing a target is optional; the number is read when you leave the box.

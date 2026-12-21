@@ -25,6 +25,7 @@ import {
 import "./clear-buttons.js";
 import "./sheets.js";
 import "./exercise-reorder.js";
+import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
@@ -1165,6 +1166,7 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
   const isBuildingSavedWorkout = mode === "saved-workout";
 
   element("log-form").reset();
+  showDurationMinutes(null);
   element("log-message").textContent = "";
   element("new-type-row").hidden = true;
   element("sheet-title").textContent = isBuildingSavedWorkout
@@ -1186,7 +1188,7 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
 
   if (savedWorkoutToFillFrom) {
     element("saved-workout-name-input").value = savedWorkoutToFillFrom.name;
-    element("duration-input").value = savedWorkoutToFillFrom.targetDurationMinutes ?? "";
+    showDurationMinutes(savedWorkoutToFillFrom.targetDurationMinutes ?? null);
     // Starting a planned workout on a goal day fills in the goal's weight and reps for today.
     const isStartingToday = mode === "log" && startingSavedWorkout;
     fillTypeFields(isStartingToday ? applyGoalTargetsToDetails(savedWorkoutToFillFrom.targetDetails ?? {}, getTodayCentralDate()) : savedWorkoutToFillFrom.targetDetails ?? {});
@@ -1345,8 +1347,22 @@ element("log-form").addEventListener("click", (event) => {
   const steppedValue = numberInput.value === "" && stepSize > 0
     ? Number(numberInput.dataset.firstValue)
     : Math.max(0, Math.round((Number(numberInput.value || 0) + stepSize) * 100) / 100);
-  numberInput.value = steppedValue || "";
+  if (numberInput.id === "duration-input") showDurationMinutes(steppedValue || null);
+  else numberInput.value = steppedValue || "";
   navigator.vibrate?.(8);
+});
+
+// The workout's time: minutes and seconds typed in their own boxes (hours too past an hour),
+// kept as minutes in the hidden #duration-input that Save reads.
+function showDurationMinutes(minutes) {
+  element("duration-input").value = minutes ?? "";
+  element("duration-clock").innerHTML = buildTypedClockHtml("log-duration", minutes);
+}
+
+element("log-form").addEventListener("number-typed", (event) => {
+  if (event.detail.key !== "log-duration") return;
+  element("duration-input").value = Math.round(event.detail.value * 100) / 100 || "";
+  if (event.detail.isDone) showDurationMinutes(Number(element("duration-input").value) || null);
 });
 
 // The move button on a lift line shows the picked move's figure and name.
