@@ -260,11 +260,11 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     },
 
     setup_race_plan: {
-      help: `{"do":"setup_race_plan","source":"imported|built","race_type":"sprint|olympic|half","race_date":"YYYY-MM-DD","goal_minutes":null,"days_per_week":5}
-  "imported" is the person's own saved Olympic plan. Replaces any current race plan. Only use when asked to set up or change the race plan.`,
+      help: `{"do":"setup_race_plan","source":"built","race_type":"sprint|olympic|half","race_date":"YYYY-MM-DD","goal_minutes":null,"days_per_week":5}
+  Builds a new race plan. Replaces any current race plan. Only use when asked to set up or change the race plan.`,
       run(action) {
-        const draft = makeRacePlanDraft(action.source === "built" ? "built" : "imported");
-        if (draft.source === "built") {
+        const draft = makeRacePlanDraft("built");
+        {
           if (RACE_TYPES[action.race_type]) draft.raceType = action.race_type;
           const raceDate = asDate(action.race_date);
           if (raceDate) {
@@ -275,7 +275,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         }
         if (action.goal_minutes !== undefined) draft.goalMinutes = positiveNumber(action.goal_minutes);
         saveRacePlan(draft);
-        return `Race plan set (${draft.source === "imported" ? "your imported plan" : RACE_TYPES[draft.raceType].label}, race ${draft.raceDate})`;
+        return `Race plan set (${RACE_TYPES[draft.raceType].label}, race ${draft.raceDate})`;
       },
     },
 

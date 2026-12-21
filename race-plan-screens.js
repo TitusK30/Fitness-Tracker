@@ -9,7 +9,7 @@ import {
   RACE_TYPES, getEffectiveWeeks, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
   undoChange, undoDaySwap, reviewFinishedWeeks, projectFinish, getGoalSplits, makeRacePlanDraft,
-  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
+  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
   getRaceDayOnDate, getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays,
 } from "./race-plan.js";
 import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned, buildExerciseRowHtml, buildTypePillHtml } from "./app.js";
@@ -441,7 +441,7 @@ element("race-check-fields").addEventListener("click", (event) => {
 // ============================================================
 
 function openRaceSetup() {
-  raceDraft = data.racePlan ? structuredClone(data.racePlan) : makeRacePlanDraft("imported");
+  raceDraft = data.racePlan ? structuredClone(data.racePlan) : makeRacePlanDraft("built");
   drawRaceSetup();
   element("race-sheet").hidden = false;
   element("race-sheet").scrollTop = 0;
@@ -468,11 +468,6 @@ function drawRaceSetup() {
   const isImported = raceDraft.source === "imported";
   const totalWeeks = countPlanWeeks(raceDraft.startDate, raceDraft.raceDate);
   const baseline = raceDraft.baseline;
-
-  const sourceTilesHtml = [["imported", "My plan", "swim"], ["built", "Build one", "bike"]].map(([source, label, moveId]) => `
-    <button type="button" class="chip type-tile ${raceDraft.source === source ? "selected" : ""}" style="--type-color:${source === "imported" ? "#2382e0" : "#ee8a1f"}" data-race-action="pick-source" data-source="${source}">
-      ${buildFigureSvg(moveId, { isStill: raceDraft.source !== source })}<span>${label}</span>
-    </button>`).join("");
 
   const raceTypeTilesHtml = Object.values(RACE_TYPES).map((race) => `
     <button type="button" class="chip type-tile ${raceDraft.raceType === race.id ? "selected" : ""}" style="--type-color:#1fa35b" data-race-action="pick-race" data-race="${race.id}">
@@ -535,7 +530,6 @@ function drawRaceSetup() {
   const shortBuildHtml = shortBuildWarnings.length ? `<div class="plan-warning"><span>⚠️ Short build: ${[...new Set(shortBuildWarnings.map((name) => warningNames[name]))].join(", ")} peak lower</span></div>` : "";
 
   element("race-sheet-body").innerHTML = `
-    <div class="chips race-source-tiles">${sourceTilesHtml}</div>
     ${whenHtml}
     ${buildWeekdayPickerHtml()}
     <p class="sheet-label">🎯 Goal</p>
@@ -649,9 +643,6 @@ document.addEventListener("click", (event) => {
 
   // Setup sheet answers redraw the sheet.
   if (raceDraft && !element("race-sheet").hidden) {
-    if (raceAction === "pick-source") {
-      if (actionButton.dataset.source !== raceDraft.source) raceDraft = makeRacePlanDraft(actionButton.dataset.source);
-    }
     if (raceAction === "pick-race") raceDraft.raceType = actionButton.dataset.race;
     if (raceAction === "pick-days") { raceDraft.daysPerWeek = Number(actionButton.dataset.days); raceDraft.dayWeekdays = getDefaultRaceWeekdays(raceDraft.daysPerWeek); }
     if (raceAction === "toggle-weekday") {
@@ -696,5 +687,5 @@ document.addEventListener("click", (event) => {
 });
 
 // A saved copy of the imported plan moves to the newest table; a week that ended while the app was closed gets checked now.
-updateImportedPlanVersion();
+await storeImportedPlanWeeksOnce();
 reviewFinishedWeeks();
