@@ -8,7 +8,7 @@ import {
   RACE_TYPES, getEffectiveWeeks, buildDaysForWeek, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
   undoChange, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
-  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers,
+  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs,
 } from "./race-plan.js";
 import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled } from "./app.js";
 
@@ -25,7 +25,7 @@ const STYLE_LABELS = {
   intervals: "Intervals", steady: "Steady", long: "Long", easy: "Easy", brick: "Brick", relaxed: "Relaxed",
   shakeout: "Shakeout", race: "Race", strength: "Strength",
 };
-const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: "Missed" };
+const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: "Missed", fast: "Ease up" };
 
 let viewedWeekNumber = null;    // the week shown on the card (null = this week)
 let selectedDayNumber = null;   // the day opened on the card (null = the next day)
@@ -102,6 +102,7 @@ export function buildRaceCardHtml() {
     <div class="card race-card">
       ${hasRecentHeartSymptoms() ? buildHeartNoteHtml() : ""}
       ${topHtml}
+      ${buildRaceLegsHtml(racePlan)}
       ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
       ${buildProjectionHtml(racePlan)}
@@ -196,8 +197,43 @@ function buildDaySessionsHtml(day, weekNumber, { canLog }) {
           </span>
         </button>
         ${rightHtml}
-      </div>`;
+      </div>
+      ${buildSessionGoalHtml(session, weekNumber, loggedWorkout)}`;
   }).join("")}</div>`;
+}
+
+// Swim 0.93 mi · T1 · Bike 24.9 mi · T2 · Run 6.2 mi, each with its goal time (or today's time).
+function buildRaceLegsHtml(racePlan) {
+  const legsHtml = getRaceLegs(racePlan).map((leg) => {
+    if (!leg.miles) return `<span class="race-leg-chip transition"><b>${leg.id.toUpperCase()}</b><small>${formatRaceClock(leg.minutes)}</small></span>`;
+    return `
+      <span class="race-leg-chip" style="--sport-color:${SPORT_LOOKS[leg.id].color}">
+        <span class="race-leg-chip-figure">${buildFigureSvg(SPORT_LOOKS[leg.id].moveId, { isStill: true })}</span>
+        <b>${leg.miles.toFixed(leg.miles < 1 ? 2 : 1)} mi</b>
+        <small>${racePlan.goalMinutes ? "🎯 " : "≈ "}${formatRaceClock(leg.minutes)}</small>
+      </span>`;
+  }).join("");
+  return `<div class="race-legs">${legsHtml}</div>`;
+}
+
+// Under a long swim, long ride or run: "🎯 55:00–1:00 · 11:00–12:00 /mi  On track", and why.
+function buildSessionGoalHtml(session, weekNumber, loggedWorkout) {
+  const goal = getSessionGoal(session, weekNumber, loggedWorkout);
+  if (!goal) return "";
+  const paceText = session.sport === "bike"
+    ? `${(60 / goal.highMinutesPerUnit).toFixed(1)}–${(60 / goal.lowMinutesPerUnit).toFixed(1)} mph`
+    : `${formatRaceClock(goal.lowMinutesPerUnit)}–${formatRaceClock(goal.highMinutesPerUnit)} /${session.sport === "swim" ? "100yd" : "mi"}`;
+  const comparedText = goal.comparedPace == null ? ""
+    : session.sport === "bike" ? `${(60 / goal.comparedPace).toFixed(1)} mph` : formatRaceClock(goal.comparedPace);
+  return `
+    <div class="race-session-goal" style="--type-color:${SPORT_LOOKS[session.sport].color}">
+      <div class="race-session-goal-top">
+        <b>🎯 ${goal.lowMinutes ? `${formatRaceClock(goal.lowMinutes)}–${formatRaceClock(goal.highMinutes)}` : paceText}</b>
+        ${goal.lowMinutes ? `<small>${paceText}</small>` : ""}
+        ${goal.state ? `<span class="pace-pill ${goal.state === "fast" ? "behind" : goal.state}">${PACE_LABELS[goal.state]}</span>` : ""}
+      </div>
+      <small class="race-session-goal-why">${comparedText ? `${goal.isLogged ? "✓ This one" : "Last"} ${comparedText} · ` : ""}${escapeHtml(goal.reason)}</small>
+    </div>`;
 }
 
 // "Race today 4:10 → 🎯 3:00" with a bar per leg (fill = today, tick = goal) and honest warnings.
