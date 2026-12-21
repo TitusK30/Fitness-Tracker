@@ -307,7 +307,7 @@ export function buildRaceTodayHtml() {
       ${heartNoteHtml}
       <div class="card plan-block race-today">
         <div class="plan-block-top"><span class="block-number">1</span>
-          <div class="plan-block-title"><h2 class="display-title">Day 1</h2><span class="time-tag">🏁 Starts ${formatShortDate(racePlan.startDate)}</span></div></div>
+          <div class="plan-block-title"><h2 class="display-title">Race · Day 1</h2><span class="time-tag">🏁 Starts ${formatShortDate(racePlan.startDate)}</span></div></div>
         ${buildDaySessionsHtml(firstWeek.dayStates[0], 1, { canLog: false })}
       </div>`;
   }
@@ -333,7 +333,7 @@ export function buildRaceTodayHtml() {
       <div class="plan-block-top">
         <span class="block-number">${isRaceDay ? "🏁" : nextDay.dayNumber}</span>
         <div class="plan-block-title">
-          <h2 class="display-title">${isRaceDay ? "Race day" : `Day ${nextDay.dayNumber}`}</h2>
+          <h2 class="display-title">${isRaceDay ? "Race day" : `Race · Day ${nextDay.dayNumber}`}</h2>
           <div class="card-heading-tags">${trainedToday ? `<span class="time-tag">Up next · rest first if needed</span>` : weekTagHtml}</div>
         </div>
       </div>
