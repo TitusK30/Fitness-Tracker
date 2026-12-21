@@ -21,11 +21,22 @@ const MESSAGES_KEPT = 40;
 export const getChatKey = () => localStorage.getItem(KEY_STORAGE_NAME) || "";
 export const setChatKey = (key) => (key ? localStorage.setItem(KEY_STORAGE_NAME, key) : localStorage.removeItem(KEY_STORAGE_NAME));
 export const getChatModel = () => localStorage.getItem(MODEL_STORAGE_NAME) || DEFAULT_CHAT_MODEL;
-export function loadChatMessages() {
-  try { return JSON.parse(localStorage.getItem(HISTORY_STORAGE_NAME)) ?? []; } catch { return []; }
+// Many chats: [{ id, title, updatedAt, messages }], newest first. An older single conversation becomes the first chat.
+const CHATS_KEPT = 30;
+export function loadChats() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HISTORY_STORAGE_NAME)) ?? [];
+    if (saved.length && saved[0].role) return [{ id: crypto.randomUUID(), title: makeChatTitle(saved), updatedAt: new Date().toISOString(), messages: saved }];
+    return saved;
+  } catch { return []; }
 }
-export function saveChatMessages(messages) {
-  localStorage.setItem(HISTORY_STORAGE_NAME, JSON.stringify(messages.slice(-MESSAGES_KEPT)));
+export function saveChats(chats) {
+  const chatsToKeep = chats.slice(0, CHATS_KEPT).map((chat) => ({ ...chat, messages: chat.messages.slice(-MESSAGES_KEPT) }));
+  localStorage.setItem(HISTORY_STORAGE_NAME, JSON.stringify(chatsToKeep));
+}
+export function makeChatTitle(messages) {
+  const firstQuestion = messages.find((message) => message.role === "user")?.text ?? "New chat";
+  return firstQuestion.length > 42 ? `${firstQuestion.slice(0, 40).trim()}…` : firstQuestion;
 }
 
 
