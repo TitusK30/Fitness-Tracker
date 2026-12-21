@@ -26,7 +26,7 @@ import "./exercise-reorder.js";
 import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml } from "./lift-hints.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
-import { getRaceDayOnDate, getCurrentWeekNumber, getEffectiveWeeks } from "./race-plan.js";
+import { getRaceHintOnDate, getCurrentWeekNumber, getEffectiveWeeks } from "./race-plan.js";
 import { drawChatTab } from "./chat-screens.js";
 import { buildRecapCardHtml } from "./insights-screens.js";
 import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
@@ -46,7 +46,8 @@ let historyTypeFilter = "all";            // History: "all" or one activity type
 let sheetMode = "log";                  // "log" or "saved-workout"
 let savedWorkoutBeingEditedId = null;   // set when editing an existing saved workout
 let startedFromSavedWorkoutId = null;   // set when logging a saved workout via Start
-let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, dayNumber, sessionIndex })
+let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, sessionKey })
+let editingWorkoutId = null;            // set when ✎ editing a workout already logged (saves over it, same id)
 let startedGoalSessionGoalId = null;    // set when logging a plan goal's session for today
 let isTodayLaterOpen = false;           // the "Later" fold on Today
 let stayOnTodayAfterSave = false;       // a one-tap ✓ Done stays on Today instead of jumping to History
@@ -152,6 +153,7 @@ document.addEventListener("click", (event) => {
   if (action === "delete-saved-workout") deleteSavedWorkout(id);
   if (action === "toggle-saved-workout") toggleSavedWorkoutCard(actionButton);
   if (action === "delete-workout") deleteWorkout(id);
+  if (action === "edit-logged-workout") openEditWorkoutSheet(id);
   if (action === "delete-plan") deletePlan();
   if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); isCopyingPlanDay = false; drawCurrentTab(); }
   if (action === "toggle-copy-day") { isCopyingPlanDay = !isCopyingPlanDay; drawCurrentTab(); }
@@ -274,7 +276,7 @@ function drawTodayTab() {
         const isMarked = !firstWorkoutThatDay && isDateMarkedDone(date);
         const planned = getPlannedLookOnDate(date);
         const dayColor = firstWorkoutThatDay ? findActivityType(firstWorkoutThatDay.activityTypeId)?.color ?? "#5b6b78" : "";
-        const isMissed = planned && !firstWorkoutThatDay && !isMarked && date < todayDate;
+        const isMissed = planned && !planned.isSoft && !firstWorkoutThatDay && !isMarked && date < todayDate;
         const canMark = !firstWorkoutThatDay && date <= todayDate;
         const dotStyle = dayColor ? `background:${dayColor};border-color:${dayColor}` : planned && !isMissed && date !== todayDate ? `border-color:${planned.color}` : "";
         return `
@@ -344,19 +346,19 @@ function buildThisWeekTotalsHtml(thisWeekDates) {
     </div>`;
 }
 
-// What's planned on a date: the race D# placed on it, or the plan's workouts for that weekday.
+// What's planned on a date: race sessions that usually go on it (a soft hint, never "missed"), or the plan's workouts for that weekday.
 function getPlannedLookOnDate(centralDate) {
-  const raceDay = getRaceDayOnDate(centralDate);
-  if (raceDay) {
-    const sport = raceDay.sessions[0]?.sport;
-    return { tag: raceDay.isRaceDay ? "🏁" : `D${raceDay.dayNumber}`, color: findActivityType(sport === "strength" ? "lift" : sport)?.color ?? "#5b6b78" };
+  const raceHint = getRaceHintOnDate(centralDate);
+  if (raceHint) {
+    const sport = raceHint.sessions[0]?.sport;
+    return { tag: raceHint.isRaceDay ? "🏁" : "", color: findActivityType(sport === "strength" ? "lift" : sport)?.color ?? "#5b6b78", isSoft: true };
   }
   const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
   const firstPlanned = getPlannedSavedWorkouts(sundayIsZero === 0 ? 7 : sundayIsZero)[0];
   return firstPlanned ? { tag: "", color: findActivityType(firstPlanned.activityTypeId)?.color ?? "#5b6b78" } : null;
 }
 
-// "Tue" or "Tue · D1": the next day with something planned, for the weekly recap.
+// "Tue" or "Sun · 🏁": the next day with something planned, for the weekly recap.
 function findNextPlannedDayText() {
   for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
     const date = addDaysToDate(getTodayCentralDate(), daysAhead);
@@ -789,6 +791,7 @@ function buildWorkoutCardHtml(workout) {
           ${buildExerciseSetsHtml(exerciseSets)}
           ${workout.skippedExerciseNames?.length ? `<div class="workout-note">Skipped: ${escapeHtml(workout.skippedExerciseNames.join(", "))}</div>` : ""}
           <div class="card-actions">
+            <button class="pill-button" data-action="edit-logged-workout" data-id="${workout.id}">✎ Edit</button>
             <button class="pill-button" data-action="log-again" data-id="${workout.id}">↻ Again</button>
             <button class="icon-button" data-action="delete-workout" data-id="${workout.id}" aria-label="Delete workout">✕</button>
           </div>
@@ -821,6 +824,33 @@ function logWorkoutAgain(workoutId) {
       targetDetails: structuredClone(pastWorkout.details ?? {}),
     },
   });
+}
+
+// ✎ Edit: the log sheet, filled in with what you saved, any time later. Saving writes over the same workout
+// (same id, no copy), so streaks, goals, records, the race checklist and recaps all re-count from it.
+export function openEditWorkoutSheet(workoutId) {
+  const pastWorkout = data.workouts.find((workout) => workout.id === workoutId);
+  if (!pastWorkout) return;
+  const savedWorkout = findSavedWorkout(pastWorkout.savedWorkoutId);
+  openSheet({
+    mode: "log",
+    startingSavedWorkout: {
+      id: pastWorkout.savedWorkoutId ?? null,
+      name: savedWorkout?.name ?? pastWorkout.details?.activity_name ?? findActivityType(pastWorkout.activityTypeId)?.name ?? "Workout",
+      activityTypeId: pastWorkout.activityTypeId,
+      targetDurationMinutes: pastWorkout.durationMinutes,
+      targetDetails: {},
+    },
+  });
+  fillTypeFields(structuredClone(pastWorkout.details ?? {})); // exactly what you saved (no goal numbers filled in)
+  editingWorkoutId = pastWorkout.id;
+  element("sheet-title").textContent = "Edit workout";
+  setWhen("earlier");
+  element("performed-at-input").min = "";
+  element("when-toggle").hidden = true; // the date and time it was done, any day back
+  element("performed-at-input").value = toDateTimeLocalValue(new Date(pastWorkout.performedAt));
+  setHowItFelt(pastWorkout.howItFelt ?? null);
+  element("note-input").value = pastWorkout.note ?? "";
 }
 
 function buildExerciseSetsHtml(exerciseSets = []) {
@@ -1272,7 +1302,9 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
   resetRaceCheckFields(mode === "log"); // knee / heart / recovery taps while a race plan is on
   startedRaceSession = null;
   startedGoalSessionGoalId = null;
+  editingWorkoutId = null;
   stayOnTodayAfterSave = false;
+  element("when-toggle").hidden = false;
 
   selectedActivityTypeId = savedWorkoutToFillFrom?.activityTypeId ?? getAllActivityTypes()[0].id;
   drawTypeChips();
@@ -1662,6 +1694,7 @@ element("log-form").addEventListener("submit", (event) => {
 
 function saveLoggedWorkout(durationMinutes, details) {
   const performedAtTime = isLoggingEarlierWorkout ? new Date(element("performed-at-input").value) : new Date();
+  if (editingWorkoutId) { saveEditedWorkout(performedAtTime, durationMinutes, details); return; }
 
   // 24-hour backfill: a missed workout can be added for the last 24 hours only.
   const earliestAllowedTime = Date.now() - BACKFILL_WINDOW_HOURS * 60 * 60 * 1000;
@@ -1694,6 +1727,34 @@ function saveLoggedWorkout(durationMinutes, details) {
   closeSheet();
   if (stayOnTodayAfterSave) drawCurrentTab(); else goToTab("history");
   celebrateLoggedWorkout(workoutDaysBefore, countMyWorkoutDaysThisWeek());
+  celebrateNewGoalsAndAwards();
+  refreshCrewsInBackground();
+}
+
+// ✎ Edit saves over the same workout. Any date in the past is fine here (the 24-hour rule is for adding new logs).
+// Plan-goal steps are not taken again: they moved once, when it was first logged.
+function saveEditedWorkout(performedAtTime, durationMinutes, details) {
+  const workout = data.workouts.find((eachWorkout) => eachWorkout.id === editingWorkoutId);
+  if (!workout) { closeSheet(); return; }
+  if (Number.isNaN(performedAtTime.getTime()) || performedAtTime.getTime() > Date.now() + 5 * 60 * 1000) {
+    element("log-message").textContent = "Pick a time that has already happened.";
+    return;
+  }
+  Object.assign(workout, {
+    activityTypeId: selectedActivityTypeId,
+    performedAt: performedAtTime.toISOString(),
+    durationMinutes,
+    howItFelt: selectedHowItFelt,
+    note: element("note-input").value.trim() || null,
+    details,
+  });
+  const raceCheck = readRaceCheck();
+  if (raceCheck) workout.raceCheck = raceCheck;
+  const skippedExerciseNames = collectSkippedExerciseNames();
+  if (skippedExerciseNames.length) workout.skippedExerciseNames = skippedExerciseNames; // skipped lifts aren't on the sheet, so earlier skips stay
+  saveData();
+  closeSheet();
+  drawCurrentTab();
   celebrateNewGoalsAndAwards();
   refreshCrewsInBackground();
 }
