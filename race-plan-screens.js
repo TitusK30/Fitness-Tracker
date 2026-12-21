@@ -24,7 +24,7 @@ const SPORT_LOOKS = {
   strength: { label: "Strength", color: "#6c4ee6", moveId: null },
 };
 const STYLE_LABELS = {
-  intervals: "Intervals", steady: "Steady", long: "Long", easy: "Easy", brick: "Brick", relaxed: "Relaxed",
+  intervals: "Intervals", steady: "Steady", long: "Long", easy: "Easy", brick: "Brick", short: "Short", relaxed: "Relaxed",
   shakeout: "Shakeout", race: "Race", strength: "Strength",
 };
 const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: "Missed", fast: "Ease up" };
@@ -68,7 +68,7 @@ function getPhaseLabel(row, totalWeeks) {
 function estimateWeekLoad(row) {
   if (row.kind === "race") return 0;
   return row.swimYards / 40 + row.swimReps * row.swimRepYards / 40 + row.bikeMiles * 4 + row.bikeReps * row.bikeRepMinutes * 2
-    + (row.easyRunMiles + row.longRunMiles) * 11;
+    + (row.easyRunMiles + row.longRunMiles) * 11 + row.brickMinutes;
 }
 
 
@@ -110,7 +110,7 @@ export function buildRaceCardHtml() {
   return `
     <div class="card race-card">
       ${racePlan.showPlanUpdatedNote ? `
-        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: swim + bike intervals share a day, strength is a required 1 hr session, the long swim and long bike each get their own day, and the brick run is dropped (5 days a week, one long run)</span>
+        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: swim + bike intervals share a day, strength is a required 1 hr session with a short run after it, and the long swim and long bike each get their own day (5 days a week)</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
