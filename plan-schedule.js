@@ -13,7 +13,7 @@ import { getTodayCentralDate, getMondayOfThisCentralWeek } from "./dates.js";
 const DAY_LETTERS_MONDAY_FIRST = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function makeEmptyPlan() {
-  return { name: "My plan", startDate: getMondayOfThisCentralWeek(), numberOfWeeks: null, days: {}, mode: "weekdays" };
+  return { name: "My plan", startDate: getMondayOfThisCentralWeek(), numberOfWeeks: null, days: {}, mode: "weekdays", wasPutBackToWeekdays: true };
 }
 
 export function ensurePlan() {
@@ -51,6 +51,28 @@ export function setPlanMode(mode) {
     const hasAnyWorkout = copiedWeek.some((day) => day.savedWorkoutIds.length);
     plan.sequenceDays = hasAnyWorkout ? copiedWeek : [makeSequenceDay()];
     restartSequence();
+  }
+  saveData();
+}
+
+// One time only: plans that were in Day 1..N go back to Mon-Sun (the user wants Mon-Sun by default).
+// Nothing is deleted: the Day 1..N list stays saved and can be picked again in the plan's ⚙ menu.
+// If the Mon-Sun week is empty but Day 1-7 have workouts, those fill Mon-Sun so the week isn't blank.
+export function putPlanBackToWeekdaysOnce() {
+  const plan = data.plan;
+  if (!plan || plan.wasPutBackToWeekdays) return;
+  plan.wasPutBackToWeekdays = true;
+  if (plan.mode === "sequence") {
+    const weekHasWorkouts = [1, 2, 3, 4, 5, 6, 7].some((dayOfWeek) => [].concat(plan.days?.[dayOfWeek] ?? []).length);
+    if (!weekHasWorkouts) {
+      plan.days = {};
+      (plan.sequenceDays ?? []).slice(0, 7).forEach((sequenceDay, dayIndex) => {
+        if (sequenceDay.savedWorkoutIds.length) plan.days[dayIndex + 1] = [...sequenceDay.savedWorkoutIds];
+      });
+    }
+    plan.mode = "weekdays";
+    const firstDayWasRest = !(plan.sequenceDays?.[0]?.savedWorkoutIds.length);
+    if (plan.currentDayIndex === 1 && firstDayWasRest) undoFinishedSequenceDay(); // Day 1 was ticked by accident
   }
   saveData();
 }
@@ -185,8 +207,21 @@ export function finishCurrentSequenceDay() {
   if (!getCurrentSequenceDay()) return;
   plan.lastFinishedDayIndex = getCurrentSequenceDayIndex();
   plan.lastFinishedDate = getTodayCentralDate();
+  plan.lastFinishedStepKey = plan.currentStepKey;
   plan.currentDayIndex = getCurrentSequenceDayIndex() + 1;
   plan.currentStepKey = newId();
+  saveData();
+}
+
+// Undo a ✓ Day: go back to that day. Its old key comes back too, so workouts logged for it still count.
+export function undoFinishedSequenceDay() {
+  const plan = data.plan;
+  if (!plan || plan.lastFinishedDayIndex == null) return;
+  plan.currentDayIndex = plan.lastFinishedDayIndex;
+  plan.currentStepKey = plan.lastFinishedStepKey ?? newId();
+  plan.lastFinishedDate = null;
+  plan.lastFinishedDayIndex = null;
+  plan.lastFinishedStepKey = null;
   saveData();
 }
 

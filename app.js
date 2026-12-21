@@ -17,7 +17,7 @@ import {
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import {
-  ensurePlan, isSequencePlan, setPlanMode, getPlanDayIds, setPlanDayIds, removeSavedWorkoutFromPlan, describeWhereInPlan,
+  ensurePlan, isSequencePlan, setPlanMode, putPlanBackToWeekdaysOnce, undoFinishedSequenceDay, getPlanDayIds, setPlanDayIds, removeSavedWorkoutFromPlan, describeWhereInPlan,
   getSequenceDays, getSequenceDayLabel, getCurrentSequenceDayIndex, getCurrentSequenceDay, isSequenceFinished,
   didFinishSequenceDayToday, insertSequenceDayAfter, removeSequenceDay, setSequenceDayDate,
   tagWorkoutWithPlanDay, advanceSequenceIfDayDone, finishCurrentSequenceDay, restartSequence,
@@ -152,6 +152,8 @@ document.addEventListener("click", (event) => {
   }
   if (action === "clear-sequence-day-date") { setSequenceDayDate(getPickedSequenceDayIndex(), null); drawCurrentTab(); }
   if (action === "finish-sequence-day") { finishCurrentSequenceDay(); drawCurrentTab(); }
+  if (action === "undo-finished-day") { undoFinishedSequenceDay(); drawCurrentTab(); }
+  if (action === "undo-quick-log") undoQuickLog();
   if (action === "start-next-day-now") { data.plan.lastFinishedDate = null; saveData(); drawCurrentTab(); }
   if (action === "restart-sequence" && (isSequenceFinished() || confirm("Back to Day 1?"))) { restartSequence(); selectedSequenceDayIndex = null; drawCurrentTab(); }
   if (action === "open-plan-day") { selectedSequenceDayIndex = Number(actionButton.dataset.index); goToTab("week"); }
@@ -419,7 +421,37 @@ export function logAsPlanned(openTheFilledSheet) {
   openTheFilledSheet();
   if (!element("log-form").checkValidity()) return;
   stayOnTodayAfterSave = true;
+  quickLogUndo = { workoutCountBefore: data.workouts.length, savedBefore: JSON.stringify({ plan: data.plan, goals: data.goals, racePlan: data.racePlan }) };
   element("log-form").requestSubmit();
+  if (data.workouts.length > quickLogUndo.workoutCountBefore) showUndoToast(); else quickLogUndo = null;
+}
+
+// Undo a one-tap ✓ Done: remove only that workout and put the plan, goals and race plan back how they were.
+let quickLogUndo = null;
+let undoToastTimer = null;
+
+function showUndoToast() {
+  let toast = document.getElementById("undo-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "undo-toast";
+    toast.innerHTML = `<span>✓ Logged</span><button data-action="undo-quick-log">↶ Undo</button>`;
+    document.body.append(toast);
+  }
+  toast.hidden = false;
+  clearTimeout(undoToastTimer);
+  undoToastTimer = setTimeout(() => { toast.hidden = true; quickLogUndo = null; }, 8000);
+}
+
+function undoQuickLog() {
+  document.getElementById("undo-toast").hidden = true;
+  if (!quickLogUndo) return;
+  const loggedWorkout = data.workouts[quickLogUndo.workoutCountBefore];
+  data.workouts = data.workouts.filter((workout) => workout !== loggedWorkout);
+  Object.assign(data, JSON.parse(quickLogUndo.savedBefore));
+  quickLogUndo = null;
+  saveData();
+  drawCurrentTab();
 }
 
 
@@ -848,14 +880,20 @@ function deletePlan() {
 // Day 1..N plans (a playlist of days instead of Mon-Sun). The rules live in plan-schedule.js.
 // ============================================================
 
-// Weekdays | Day 1..N, at the top of the Plan tab. Both layouts stay saved.
+// A small ⚙ menu on the Plan tab: Schedule style Mon–Sun (default) or Day 1…N. Both layouts stay saved.
+// It only changes when you tap one, never on its own.
 function buildPlanModeToggleHtml() {
   const mode = isSequencePlan() ? "sequence" : "weekdays";
   return `
-    <div class="segmented plan-mode-toggle">
-      <button class="${mode === "weekdays" ? "selected" : ""}" data-action="set-plan-mode" data-mode="weekdays">Mon–Sun</button>
-      <button class="${mode === "sequence" ? "selected" : ""}" data-action="set-plan-mode" data-mode="sequence">Day 1…N</button>
-    </div>`;
+    <details class="plan-settings">
+      <summary aria-label="Plan settings">⚙</summary>
+      <div class="plan-settings-menu">
+        <small>Schedule style</small>
+        <button class="${mode === "weekdays" ? "selected" : ""}" data-action="set-plan-mode" data-mode="weekdays">${mode === "weekdays" ? "✓ " : ""}Mon–Sun</button>
+        <button class="${mode === "sequence" ? "selected" : ""}" data-action="set-plan-mode" data-mode="sequence">${mode === "sequence" ? "✓ " : ""}Day 1…N</button>
+        <p class="muted">Day 1…N: next day waits until you finish the last one.</p>
+      </div>
+    </details>`;
 }
 
 function getPickedSequenceDayIndex() {
@@ -917,6 +955,7 @@ function buildSequenceTodayHtml() {
       <div class="card hero-card day-done-card">
         <span class="day-done-check">✓</span>
         <h2 class="display-title">${getSequenceDayLabel(data.plan.lastFinishedDayIndex ?? currentDayIndex - 1)}</h2>
+        <button class="pill-button" data-action="undo-finished-day">↶ Undo</button>
       </div>
       ${goalBlocksTodayHtml}
       ${buildNextUpCardHtml(currentDayIndex, { showStartNow: true })}`;
@@ -948,7 +987,6 @@ function drawSequencePlanTab() {
   const sequenceDays = getSequenceDays();
   const currentDayIndex = getCurrentSequenceDayIndex();
   const pickedDayIndex = getPickedSequenceDayIndex();
-  const pickedDay = sequenceDays[pickedDayIndex];
 
   // Day 1, 2, 3... along the bottom of the blue band (scrolls sideways), then + for a new day.
   const dayPickerHtml = `
@@ -980,25 +1018,12 @@ function drawSequencePlanTab() {
       <button class="icon-button" data-action="remove-from-day" data-index="${blockIndex}" aria-label="Remove">✕</button>`,
   })).join("");
 
-  // The picked day's own row: its number, an optional date, + a day after it, remove it.
-  const dateHtml = `
-    <label class="pill-button date-pill ${pickedDay.date ? "selected" : ""}">📅 ${pickedDay.date ? formatShortPlanDate(pickedDay.date) : "Date"}
-      <input type="date" data-sequence-day-date="${pickedDayIndex}" value="${pickedDay.date ?? ""}" aria-label="Date for this day">
-    </label>
-    ${pickedDay.date ? `<button class="icon-button" data-action="clear-sequence-day-date" aria-label="No date">✕</button>` : ""}`;
-  const dayHeadingHtml = `
-    <div class="sequence-day-row">
-      <span class="day-heading">${getSequenceDayLabel(pickedDayIndex)}${pickedDayIndex < currentDayIndex ? " ✓" : ""}</span>
-      ${dateHtml}
-      <span class="sequence-day-buttons">
-        <button class="pill-button" data-action="add-sequence-day" data-index="${pickedDayIndex}" aria-label="Add a day after this one">+ Day</button>
-        ${sequenceDays.length > 1 ? `<button class="icon-button" data-action="remove-sequence-day" aria-label="Remove this day">🗑</button>` : ""}
-      </span>
-    </div>`;
+  // Just the day's name. New days come from the + at the end of the strip.
+  const dayHeadingHtml = `<div class="day-heading">${getSequenceDayLabel(pickedDayIndex)}${pickedDayIndex < currentDayIndex ? " ✓" : ""}</div>`;
 
   const subtitle = isSequenceFinished() ? "Finished 🎉" : `Next up: ${getSequenceDayLabel(currentDayIndex)}`;
   return `
-    ${buildHeaderBandHtml("Plan", subtitle, buildProgressRingHtml(Math.min(currentDayIndex, sequenceDays.length), sequenceDays.length), dayPickerHtml)}
+    ${buildHeaderBandHtml("Plan", subtitle, "", dayPickerHtml)}
     <div class="tab-body">
       ${buildPlanModeToggleHtml()}
       ${buildRaceCardHtml()}
@@ -1009,7 +1034,7 @@ function drawSequencePlanTab() {
       ${goalSessionBlocksHtml}
       ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
       <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
-      ${currentDayIndex > 0 ? `<button class="quiet-button" data-action="restart-sequence">↺ Back to Day 1</button>` : ""}
+      ${sequenceDays.length > 1 ? `<button class="quiet-button" data-action="remove-sequence-day">Remove ${getSequenceDayLabel(pickedDayIndex)}</button>` : ""}
       <button class="quiet-button" data-action="delete-plan">Delete plan</button>
     </div>`;
 }
@@ -1595,4 +1620,5 @@ function escapeHtml(text) {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
+putPlanBackToWeekdaysOnce();
 drawCurrentTab();
