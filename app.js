@@ -11,6 +11,8 @@ import { MOVES, findMove, findMoveIdForExercise, findMoveIdForActivityType, buil
 import {
   drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrateLoggedWorkout, refreshCrewsInBackground,
 } from "./crew-screens.js";
+import { drawGoalsTab, buildGoalStripHtml, celebrateNewGoalsAndAwards } from "./goal-screens.js";
+import { openMovePicker, buildCategoryChipsHtml, isMoveInCategory } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
 const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -41,6 +43,7 @@ const TABS = [
   { name: "history", label: "History", iconSvg: `<path d="M5 7h14M5 12h14M5 17h14"/>` },
   { name: "workouts", label: "Workouts", iconSvg: `<path d="M3 12h18M6 8v8M9 9.5v5M18 8v8M15 9.5v5"/>` },
   { name: "week", label: "Plan", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
+  { name: "goals", label: "Goals", iconSvg: `<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5c0 3 1.5 4.5 3.5 4.8M16 6h3c0 3-1.5 4.5-3.5 4.8M12 13v4M8.5 20h7M10 17h4"/>` },
   { name: "moves", label: "Moves", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
   { name: "crew", label: "Crew", iconSvg: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/>` },
 ];
@@ -83,7 +86,7 @@ function drawCurrentTab() {
   for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-panel button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
-  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, moves: drawMovesTab, crew: drawCrewTab };
+  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, goals: drawGoalsTab, moves: drawMovesTab, crew: drawCrewTab };
   screenElement.innerHTML = tabDrawers[currentTab]();
 }
 
@@ -125,6 +128,8 @@ document.addEventListener("click", (event) => {
   if (action === "toggle-check") { toggleCheckedItem(actionButton.dataset.checkKey); drawCurrentTab(); }
   if (action === "open-move") openMoveSheet(actionButton.dataset.move, actionButton.dataset);
   if (action === "close-move") closeMoveSheet();
+  if (action === "filter-moves") { movesTabCategoryName = actionButton.dataset.category; drawCurrentTab(); }
+  if (action === "set-plan-weeks") setPlanWeeks(Number(actionButton.dataset.weeks) || null);
 });
 
 
@@ -224,6 +229,7 @@ function drawTodayTab() {
     <div class="tab-body">
       ${buildTodayCardHtml()}
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
+      ${buildGoalStripHtml()}
     </div>`;
 }
 
@@ -643,11 +649,14 @@ function drawWeekTab() {
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${blocksHtml || `<div class="card hero-card rest-card">${buildFigureStageHtml("stretch")}<span class="muted">Rest day</span></div>`}
       <div class="add-grid">${addTilesHtml}</div>
-      <div class="card">
-        <label class="week-weeks-row">Weeks to run
-          <input id="plan-weeks-input" type="number" min="1" step="1" inputmode="numeric" placeholder="Forever" value="${plan?.numberOfWeeks ?? ""}">
-        </label>
+      <div class="card plan-length-card">
+        <span class="plan-length-label">↻ Weeks</span>
+        <div class="deadline-chips">${PLAN_WEEK_CHOICES.map((weekCount) => `
+          <button class="pill-button ${(plan?.numberOfWeeks ?? null) === weekCount ? "selected" : ""}" data-action="set-plan-weeks" data-weeks="${weekCount ?? ""}">${weekCount ?? "∞"}</button>`).join("")}
+        </div>
+        ${plan?.numberOfWeeks ? `<div class="muted plan-ends">🏁 ${new Date(`${addDaysToDate(plan.startDate, plan.numberOfWeeks * 7 - 1)}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })}</div>` : ""}
       </div>
+      ${buildGoalStripHtml()}
       ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
     </div>`;
 }
@@ -685,11 +694,15 @@ function moveWorkoutUpInPlanDay(blockIndex) {
   changePlanDay((plannedIds) => plannedIds.splice(blockIndex - 1, 0, ...plannedIds.splice(blockIndex, 1)));
 }
 
-document.addEventListener("change", (event) => {
-  if (event.target.id !== "plan-weeks-input" || !data.plan) return;
-  data.plan.numberOfWeeks = Number(event.target.value) || null;
+// How many weeks the plan runs: forever, or a set number of weeks from its start.
+const PLAN_WEEK_CHOICES = [null, 4, 6, 8, 12, 16];
+
+function setPlanWeeks(numberOfWeeks) {
+  if (!data.plan) return;
+  data.plan.numberOfWeeks = numberOfWeeks;
   saveData();
-});
+  drawCurrentTab();
+}
 
 function deletePlan() {
   if (!confirm("Delete this plan? Your saved workouts and history stay.")) return;
@@ -704,10 +717,13 @@ function deletePlan() {
 // ============================================================
 
 const MOVE_GROUPS_IN_ORDER = ["Strength", "Core", "Cardio", "Warm-up", "Stretches"];
+let movesTabCategoryName = "All";
 
 function drawMovesTab() {
   const groupsHtml = MOVE_GROUPS_IN_ORDER.map((groupName) => {
-    const moveTilesHtml = MOVES.filter((move) => move.group === groupName).map((move) => `
+    const movesInGroup = MOVES.filter((move) => move.group === groupName && isMoveInCategory(move, movesTabCategoryName));
+    if (movesInGroup.length === 0) return "";
+    const moveTilesHtml = movesInGroup.map((move) => `
       <button class="move-tile" data-action="open-move" data-move="${move.id}">
         <div class="figure-stage medium">${buildFigureSvg(move.id)}</div>
         <strong>${escapeHtml(move.name)}</strong>
@@ -715,8 +731,9 @@ function drawMovesTab() {
       </button>`).join("");
     return `<h2 class="move-group-title">${groupName}</h2><div class="move-grid">${moveTilesHtml}</div>`;
   }).join("");
+  const categoryChipsHtml = buildCategoryChipsHtml(movesTabCategoryName, `data-action="filter-moves"`, { includeMine: false });
   return `
-    ${buildHeaderBandHtml("Moves", "Tap one to watch it")}
+    ${buildHeaderBandHtml("Moves", "Tap one to watch it", "", categoryChipsHtml)}
     <div class="tab-body">${groupsHtml}</div>`;
 }
 
@@ -868,7 +885,10 @@ function drawTypeFields() {
       fieldsContainer.insertAdjacentHTML("beforeend", `
         <div id="lift-lines"></div>
         <button type="button" id="add-lift-line-button" class="quiet-button accent">+ Add exercise</button>`);
-      element("add-lift-line-button").addEventListener("click", () => addLiftLine());
+      element("add-lift-line-button").addEventListener("click", () => {
+        const newLiftLine = addLiftLine();
+        pickMoveForLiftLine(newLiftLine); // a new line goes straight to the move list
+      });
       addLiftLine();
     }
     if (fieldName === "distance_miles") {
@@ -891,17 +911,62 @@ function drawTypeFields() {
   }
 }
 
+// − number + with a small label. The first + jumps to a common starting number (3 sets, 10 reps, 45 lb).
+function buildStepperHtml(inputClass, label, stepSize, firstValue) {
+  return `
+    <div class="stepper">
+      <button type="button" data-stepper-step="${-stepSize}" aria-label="Less">−</button>
+      <input class="${inputClass}" type="number" min="0" step="any" inputmode="decimal" placeholder="–" data-first-value="${firstValue}">
+      <button type="button" data-stepper-step="${stepSize}" aria-label="More">+</button>
+      <small>${label}</small>
+    </div>`;
+}
+
+element("log-form").addEventListener("click", (event) => {
+  const stepButton = event.target.closest("[data-stepper-step]");
+  if (!stepButton) return;
+  const numberInput = stepButton.parentElement.querySelector("input");
+  const stepSize = Number(stepButton.dataset.stepperStep);
+  const steppedValue = numberInput.value === "" && stepSize > 0
+    ? Number(numberInput.dataset.firstValue)
+    : Math.max(0, Number(numberInput.value || 0) + stepSize);
+  numberInput.value = steppedValue || "";
+  navigator.vibrate?.(8);
+});
+
+// The move button on a lift line shows the picked move's figure and name.
+function showPickedMoveOnLiftLine(liftLine) {
+  const exerciseName = liftLine.querySelector(".exercise-name-input").value;
+  const moveId = findMoveIdForExercise(exerciseName);
+  const moveButton = liftLine.querySelector(".lift-move-button");
+  moveButton.classList.toggle("is-empty", !exerciseName);
+  moveButton.innerHTML = `
+    <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: !exerciseName })}</span>
+    <strong>${exerciseName ? escapeHtml(exerciseName) : "Pick a move"}</strong>
+    <span class="chevron">›</span>`;
+}
+
+function pickMoveForLiftLine(liftLine) {
+  openMovePicker(({ name }) => {
+    liftLine.querySelector(".exercise-name-input").value = name;
+    showPickedMoveOnLiftLine(liftLine);
+  });
+}
+
 function addLiftLine(prefilledExerciseSet = {}) {
   element("lift-lines").insertAdjacentHTML("beforeend", `
     <div class="lift-line">
-      <input class="exercise-name-input" list="exercise-options" placeholder="Exercise" autocomplete="off">
-      <div class="numbers">
-        <input class="sets-input" type="number" min="0" placeholder="Sets" inputmode="numeric">
-        <input class="reps-input" type="number" min="0" placeholder="Reps" inputmode="numeric">
-        <input class="weight-input" type="number" min="0" step="0.5" placeholder="Lbs" inputmode="decimal">
+      <div class="lift-line-top">
+        <button type="button" class="picked-move-button lift-move-button"></button>
         <button type="button" class="remove-line-button" aria-label="Remove exercise">✕</button>
       </div>
-      <input class="exercise-note-input" maxlength="100" placeholder="Note, like slow tempo (optional)">
+      <input class="exercise-name-input" type="hidden">
+      <div class="numbers">
+        ${buildStepperHtml("sets-input", "sets", 1, 3)}
+        ${buildStepperHtml("reps-input", "reps", 1, 10)}
+        ${buildStepperHtml("weight-input", "lb", 5, 45)}
+      </div>
+      <input class="exercise-note-input" maxlength="100" placeholder="Note (optional)">
     </div>`);
 
   const newLiftLine = element("lift-lines").lastElementChild;
@@ -911,6 +976,9 @@ function addLiftLine(prefilledExerciseSet = {}) {
   newLiftLine.querySelector(".weight-input").value = prefilledExerciseSet.weight_lbs ?? "";
   newLiftLine.querySelector(".exercise-note-input").value = prefilledExerciseSet.exercise_note ?? "";
   newLiftLine.querySelector(".remove-line-button").addEventListener("click", () => newLiftLine.remove());
+  newLiftLine.querySelector(".lift-move-button").addEventListener("click", () => pickMoveForLiftLine(newLiftLine));
+  showPickedMoveOnLiftLine(newLiftLine);
+  return newLiftLine;
 }
 
 // Reads the type-specific inputs into one object, saved as the workout's "details".
@@ -1034,6 +1102,7 @@ function saveLoggedWorkout(durationMinutes, details) {
   closeSheet();
   goToTab("history");
   celebrateLoggedWorkout(workoutDaysBefore, countMyWorkoutDaysThisWeek());
+  celebrateNewGoalsAndAwards();
   refreshCrewsInBackground();
 }
 

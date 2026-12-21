@@ -100,6 +100,29 @@
     </form>
   </div>
 
+  <!-- Goal builder: tiles, steppers and date chips (filled in by goal-screens.js) -->
+  <div id="goal-sheet" hidden>
+    <header class="sheet-header">
+      <button type="button" class="text-button" data-goal-action="cancel-goal">Cancel</button>
+      <h2 id="goal-sheet-title">New goal</h2>
+      <button type="button" class="text-button strong save-button" data-goal-action="save-goal">Save</button>
+    </header>
+    <div id="goal-sheet-body" class="sheet-body"></div>
+  </div>
+
+  <!-- Move picker: every move with its stick figure, filtered by category (move-picker.js) -->
+  <div id="move-picker" hidden>
+    <div class="picker-panel">
+      <header class="picker-header">
+        <h2 class="display-title">Pick a move</h2>
+        <button type="button" class="close-button" data-picker-close aria-label="Close">✕</button>
+      </header>
+      <input id="move-search-input" type="search" placeholder="Search" autocomplete="off">
+      <div id="move-picker-categories"></div>
+      <div id="move-picker-list"></div>
+    </div>
+  </div>
+
   <datalist id="exercise-options"></datalist>
 
   <script type="module" src="app.js"></script>

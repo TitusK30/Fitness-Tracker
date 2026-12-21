@@ -22,7 +22,7 @@ export const SWIM_STROKES = ["Freestyle", "Backstroke", "Breaststroke", "Butterf
 const CUSTOM_TYPE_COLOR = "#c84f94";
 
 function loadSavedData() {
-  const emptyData = { customActivityTypes: [], customExercises: [], workouts: [], savedWorkouts: [], plan: null };
+  const emptyData = { customActivityTypes: [], customExercises: [], workouts: [], savedWorkouts: [], plan: null, goals: [] };
   try {
     return { ...emptyData, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") };
   } catch {

@@ -1,0 +1,286 @@
+// All goal, award and personal-record math lives here, so every screen shows the same numbers.
+// Nothing in this file draws anything; goal-screens.js does the drawing.
+import { data, findActivityType } from "./store.js";
+import { getCentralDate, getTodayCentralDate, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
+import { getMondayOfDate, computePersonalStreak } from "./streaks.js";
+import { findMoveIdByName } from "./figures.js";
+
+// ============================================================
+// Goals
+// ============================================================
+
+// Each kind of goal. "scopes" are the ways to count it:
+//   one   = best single effort (heaviest set, longest run)
+//   total = added up from the day the goal starts
+//   week  = hit a number of days every week until the deadline
+export const GOAL_KINDS = [
+  { id: "heavier", label: "Heavier", moveId: "bench", color: "#6c4ee6", needs: "exercise", scopes: ["one"] },
+  { id: "reps", label: "Reps", moveId: "pushup", color: "#c84f94", needs: "exercise", scopes: ["one"] },
+  { id: "farther", label: "Distance", moveId: "bike", color: "#ee8a1f", needs: "distance-type", scopes: ["one", "total"] },
+  { id: "faster", label: "Faster", moveId: "run", color: "#1fa35b", needs: "mile-type", scopes: ["one"] },
+  { id: "time", label: "Time", moveId: "plank", color: "#2382e0", needs: "any-type", scopes: ["one", "total"] },
+  { id: "showup", label: "Show up", moveId: "jumpingjack", color: "#f2482f", needs: "any-type", scopes: ["week", "total"] },
+];
+
+export const RACE_DISTANCES = [
+  { label: "1 mi", miles: 1 }, { label: "5K", miles: 3.1 }, { label: "10K", miles: 6.2 },
+  { label: "Half", miles: 13.1 }, { label: "Full", miles: 26.2 },
+];
+
+export function findGoalKind(kindId) {
+  return GOAL_KINDS.find((goalKind) => goalKind.id === kindId);
+}
+
+// Swim distance is counted in laps; everything else in miles.
+function getDistanceField(activityTypeId) {
+  return findActivityType(activityTypeId)?.fields.includes("laps") ? "laps" : "distance_miles";
+}
+
+export function getGoalUnit(goal) {
+  if (goal.kind === "heavier") return "lb";
+  if (goal.kind === "reps") return "reps";
+  if (goal.kind === "farther") return getDistanceField(goal.activityTypeId) === "laps" ? "laps" : "mi";
+  if (goal.kind === "faster") return "";
+  if (goal.kind === "time") return "min";
+  return goal.scope === "week" ? "wk" : "times";
+}
+
+// "Bench press", "Run", "Any workout"
+export function getGoalSubjectName(goal) {
+  if (goal.exerciseName) return goal.exerciseName;
+  if (goal.activityTypeId === "any") return "Any workout";
+  return findActivityType(goal.activityTypeId)?.name ?? "Workout";
+}
+
+// "Bench press" matches "bench press", and a typed "Bench Press" matches the "Bench press" move.
+export function isSameExercise(firstName, secondName) {
+  if (String(firstName).toLowerCase() === String(secondName).toLowerCase()) return true;
+  const firstMoveId = findMoveIdByName(firstName);
+  return Boolean(firstMoveId) && firstMoveId === findMoveIdByName(secondName);
+}
+
+function isWorkoutOfGoalType(workout, goal) {
+  return goal.activityTypeId === "any" || workout.activityTypeId === goal.activityTypeId;
+}
+
+// Pace-adjusted time for the goal distance, from any effort at least that long. Lower is better.
+function findFastestTimeForDistance(workouts, goalMiles) {
+  const finishTimes = workouts
+    .filter((workout) => workout.durationMinutes && workout.details?.distance_miles >= goalMiles * 0.98)
+    .map((workout) => workout.durationMinutes * (goalMiles / workout.details.distance_miles));
+  return finishTimes.length ? Math.min(...finishTimes) : null;
+}
+
+// Monday to Sunday weeks from the goal's start week through its deadline week.
+function getGoalWeekMondays(goal) {
+  const firstMonday = getMondayOfDate(goal.startDate);
+  const lastMonday = getMondayOfDate(goal.deadlineDate ?? addDaysToDate(goal.startDate, 7 * 8));
+  const mondays = [];
+  for (let monday = firstMonday; monday <= lastMonday; monday = addDaysToDate(monday, 7)) mondays.push(monday);
+  return mondays;
+}
+
+// The number a goal is judged on, from a list of workouts. null means nothing logged yet.
+export function measureGoal(goal, workouts = data.workouts) {
+  const matchingWorkouts = workouts.filter((workout) => isWorkoutOfGoalType(workout, goal));
+  const sinceStart = matchingWorkouts.filter((workout) => getCentralDate(workout.performedAt) >= goal.startDate);
+  const largestOf = (numbers) => (numbers.length ? Math.max(...numbers) : null);
+  const sumOf = (numbers) => numbers.reduce((total, number) => total + number, 0);
+
+  if (goal.kind === "heavier" || goal.kind === "reps") {
+    const fieldName = goal.kind === "heavier" ? "weight_lbs" : "reps";
+    const matchingSets = workouts.flatMap((workout) => workout.details?.exercise_sets ?? [])
+      .filter((exerciseSet) => exerciseSet[fieldName] && isSameExercise(exerciseSet.exercise_name, goal.exerciseName));
+    return largestOf(matchingSets.map((exerciseSet) => exerciseSet[fieldName]));
+  }
+  if (goal.kind === "farther") {
+    const distanceField = getDistanceField(goal.activityTypeId);
+    const distances = (goal.scope === "total" ? sinceStart : matchingWorkouts).map((workout) => workout.details?.[distanceField] ?? 0);
+    return goal.scope === "total" ? sumOf(distances) : largestOf(distances.filter(Boolean));
+  }
+  if (goal.kind === "faster") return findFastestTimeForDistance(matchingWorkouts, goal.distanceMiles);
+  if (goal.kind === "time") {
+    const minutes = (goal.scope === "total" ? sinceStart : matchingWorkouts).map((workout) => workout.durationMinutes ?? 0);
+    return goal.scope === "total" ? sumOf(minutes) : largestOf(minutes.filter(Boolean));
+  }
+  // Show up: total workouts since the start, or weeks where you hit your days-per-week.
+  if (goal.scope === "total") return sinceStart.length;
+  const workoutDates = new Set(sinceStart.map((workout) => getCentralDate(workout.performedAt)));
+  return getGoalWeekMondays(goal).filter((monday) =>
+    [0, 1, 2, 3, 4, 5, 6].filter((dayIndex) => workoutDates.has(addDaysToDate(monday, dayIndex))).length >= goal.perWeek).length;
+}
+
+// The number the goal counts toward. For "3 days a week" it is the number of weeks.
+export function getGoalTarget(goal) {
+  return goal.kind === "showup" && goal.scope === "week" ? getGoalWeekMondays(goal).length : goal.target;
+}
+
+// Where a new goal starts from: your best so far for "one go" goals, zero for totals.
+export function measureGoalStart(goal) {
+  if (goal.scope === "total" || goal.scope === "week") return 0;
+  const bestSoFar = measureGoal(goal);
+  if (goal.kind === "faster") return bestSoFar ?? roundGoalValue(goal, goal.target * 1.25);
+  return bestSoFar ?? 0;
+}
+
+// Checkpoints land on round numbers: 5 lb, whole reps, a tenth of a mile, 15 seconds.
+export function roundGoalValue(goal, value) {
+  const unit = getGoalUnit(goal);
+  const roundTo = unit === "lb" ? 5 : unit === "mi" ? 0.1 : goal.kind === "faster" ? 0.25 : 1;
+  return Math.round(value / roundTo) * roundTo;
+}
+
+export function getGoalProgress(goal) {
+  const isLowerBetter = goal.kind === "faster";
+  const current = measureGoal(goal);
+  const target = getGoalTarget(goal);
+  const start = goal.startValue ?? 0;
+  const isReached = (value) => value != null && (isLowerBetter ? value <= target : value >= target);
+  const isDone = isReached(current);
+
+  const fullDistance = target - start;
+  let fraction = current == null ? 0 : fullDistance === 0 ? (isDone ? 1 : 0) : (current - start) / fullDistance;
+  fraction = isDone ? 1 : Math.min(Math.max(fraction, 0), 0.99);
+
+  // Checkpoints sit evenly between the start and the target, in value and in date.
+  const checkpointCount = goal.checkpointCount ?? 0;
+  const totalDays = goal.deadlineDate ? Math.max(countDaysBetween(goal.startDate, goal.deadlineDate), 1) : null;
+  const checkpoints = [];
+  for (let checkpointNumber = 1; checkpointNumber <= checkpointCount; checkpointNumber++) {
+    const shareOfTheWay = checkpointNumber / (checkpointCount + 1);
+    const value = roundGoalValue(goal, start + fullDistance * shareOfTheWay);
+    const isHit = current != null && (isLowerBetter ? current <= value : current >= value);
+    const date = totalDays ? addDaysToDate(goal.startDate, Math.round(totalDays * shareOfTheWay)) : null;
+    checkpoints.push({ value, date, shareOfTheWay, isHit });
+  }
+
+  // On pace when you are at least as far along as the calendar is.
+  const todayDate = getTodayCentralDate();
+  const daysLeft = goal.deadlineDate ? countDaysBetween(todayDate, goal.deadlineDate) : null;
+  let paceState = null;
+  if (!isDone && totalDays) {
+    const shareOfTimeGone = Math.min(Math.max(countDaysBetween(goal.startDate, todayDate) / totalDays, 0), 1);
+    paceState = daysLeft < 0 ? "missed" : fraction + 0.05 >= shareOfTimeGone ? (fraction >= shareOfTimeGone + 0.15 ? "ahead" : "on") : "behind";
+  }
+
+  return { current, start, target, fraction, isDone, checkpoints, daysLeft, paceState, unit: getGoalUnit(goal) };
+}
+
+// "24:10" for minutes like 24.17; plain numbers otherwise ("13.1", "225").
+export function formatGoalValue(goal, value) {
+  if (value == null) return "–";
+  if (goal.kind === "faster") return formatMinutesAsClock(value);
+  return getGoalUnit(goal) === "mi" ? String(Math.round(value * 10) / 10) : String(Math.round(value));
+}
+
+export function formatMinutesAsClock(minutes) {
+  const totalSeconds = Math.round(minutes * 60);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutesPart = Math.floor((totalSeconds % 3600) / 60);
+  const secondsPart = String(totalSeconds % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutesPart).padStart(2, "0")}:${secondsPart}` : `${minutesPart}:${secondsPart}`;
+}
+
+
+// ============================================================
+// Awards: ladders you climb from your own workouts (personal only, never compared)
+// ============================================================
+
+function getCentralHour(timestamp) {
+  return Number(new Date(timestamp).toLocaleString("en-US", { timeZone: CREW_TIME_ZONE, hour: "numeric", hour12: false })) % 24;
+}
+
+function sumWorkoutField(readNumber) {
+  return data.workouts.reduce((total, workout) => total + (readNumber(workout) || 0), 0);
+}
+
+function countDistinctMoves() {
+  const moveNames = new Set();
+  for (const workout of data.workouts) {
+    moveNames.add(`type:${workout.activityTypeId}`);
+    for (const exerciseSet of workout.details?.exercise_sets ?? []) moveNames.add(exerciseSet.exercise_name.toLowerCase());
+  }
+  return moveNames.size;
+}
+
+// stepLabels are shown on the medals instead of the plain numbers.
+export const AWARD_LADDERS = [
+  { id: "workouts", name: "Workouts", moveId: "jumpingjack", color: "#f2482f", steps: [1, 10, 25, 50, 100, 250, 500],
+    measure: () => data.workouts.length },
+  { id: "streak", name: "Week streak", moveId: "run", color: "#ff9a1f", unit: "wk", steps: [2, 4, 8, 12, 26, 52],
+    measure: () => computePersonalStreak({
+      workoutDates: data.workouts.map((workout) => getCentralDate(workout.performedAt)),
+      weeklyGoals: data.weeklyGoals, outWeeks: data.outWeeks,
+    }).longest },
+  { id: "miles", name: "Miles", moveId: "bike", color: "#ee8a1f", unit: "mi", steps: [10, 26.2, 50, 100, 250, 500, 1000],
+    measure: () => sumWorkoutField((workout) => workout.details?.distance_miles) },
+  { id: "longest-run", name: "Longest run", moveId: "run", color: "#1fa35b", unit: "mi",
+    steps: RACE_DISTANCES.map((raceDistance) => raceDistance.miles), stepLabels: RACE_DISTANCES.map((raceDistance) => raceDistance.label),
+    measure: () => Math.max(0, ...data.workouts.filter((workout) => workout.activityTypeId === "run").map((workout) => workout.details?.distance_miles ?? 0)) },
+  { id: "heaviest", name: "Heaviest lift", moveId: "deadlift", color: "#6c4ee6", unit: "lb", steps: [95, 135, 185, 225, 315, 405, 495],
+    measure: () => Math.max(0, ...data.workouts.flatMap((workout) => workout.details?.exercise_sets ?? []).map((exerciseSet) => exerciseSet.weight_lbs ?? 0)) },
+  { id: "laps", name: "Laps", moveId: "swim", color: "#2382e0", steps: [50, 100, 250, 500, 1000, 2500],
+    measure: () => sumWorkoutField((workout) => workout.details?.laps) },
+  { id: "hours", name: "Hours", moveId: "plank", color: "#159c92", unit: "h", steps: [1, 5, 10, 25, 50, 100, 250],
+    measure: () => sumWorkoutField((workout) => workout.durationMinutes) / 60 },
+  { id: "variety", name: "Variety", moveId: "greatest", color: "#c84f94", steps: [3, 10, 25, 50],
+    measure: countDistinctMoves },
+  { id: "early-bird", name: "Early bird", moveId: "walk", color: "#e0b21f", steps: [1, 10, 25, 50],
+    measure: () => data.workouts.filter((workout) => getCentralHour(workout.performedAt) < 7).length },
+  { id: "night-owl", name: "Night owl", moveId: "stretch", color: "#7d6bf0", steps: [1, 10, 25, 50],
+    measure: () => data.workouts.filter((workout) => getCentralHour(workout.performedAt) >= 21).length },
+  { id: "goals-hit", name: "Goals hit", moveId: "overhead", color: "#ffd25a", steps: [1, 3, 5, 10, 25],
+    measure: () => (data.goals ?? []).filter((goal) => goal.completedDate).length },
+];
+
+export function computeAwardLadders() {
+  return AWARD_LADDERS.map((ladder) => {
+    const value = ladder.measure();
+    const earnedStepCount = ladder.steps.filter((step) => value >= step).length;
+    return { ...ladder, value, earnedStepCount, nextStep: ladder.steps[earnedStepCount] ?? null };
+  });
+}
+
+// "workouts:10", "miles:26.2"... one key per medal earned.
+export function getEarnedAwardKeys() {
+  return computeAwardLadders().flatMap((ladder) =>
+    ladder.steps.slice(0, ladder.earnedStepCount).map((step) => `${ladder.id}:${step}`));
+}
+
+
+// ============================================================
+// Personal records (your bests, shown as a high-five)
+// ============================================================
+
+export function findPersonalRecords() {
+  const records = [];
+
+  // Heaviest set for every exercise you have logged.
+  const heaviestByExercise = new Map();
+  for (const exerciseSet of data.workouts.flatMap((workout) => workout.details?.exercise_sets ?? [])) {
+    if (!exerciseSet.weight_lbs) continue;
+    const key = exerciseSet.exercise_name.toLowerCase();
+    if (!heaviestByExercise.has(key) || exerciseSet.weight_lbs > heaviestByExercise.get(key).weight_lbs) heaviestByExercise.set(key, exerciseSet);
+  }
+  for (const exerciseSet of [...heaviestByExercise.values()].sort((a, b) => b.weight_lbs - a.weight_lbs)) {
+    records.push({ name: exerciseSet.exercise_name, exerciseName: exerciseSet.exercise_name, valueText: `${exerciseSet.weight_lbs} lb` });
+  }
+
+  // Longest and fastest for each distance type, and most laps.
+  const typeIds = [...new Set(data.workouts.map((workout) => workout.activityTypeId))];
+  for (const activityTypeId of typeIds) {
+    const typeWorkouts = data.workouts.filter((workout) => workout.activityTypeId === activityTypeId);
+    const typeName = findActivityType(activityTypeId)?.name ?? "Workout";
+    const longestMiles = Math.max(0, ...typeWorkouts.map((workout) => workout.details?.distance_miles ?? 0));
+    if (longestMiles) records.push({ name: `Longest ${typeName.toLowerCase()}`, activityTypeId, valueText: `${longestMiles} mi` });
+    const fastestMile = findFastestTimeForDistance(typeWorkouts, 1);
+    if (fastestMile) records.push({ name: `Fastest mile pace`, activityTypeId, valueText: `${formatMinutesAsClock(fastestMile)} /mi` });
+    const mostLaps = Math.max(0, ...typeWorkouts.map((workout) => workout.details?.laps ?? 0));
+    if (mostLaps) records.push({ name: `Most laps`, activityTypeId, valueText: `${mostLaps}` });
+  }
+
+  const longestSession = data.workouts.reduce((longest, workout) =>
+    (workout.durationMinutes ?? 0) > (longest?.durationMinutes ?? 0) ? workout : longest, null);
+  if (longestSession) records.push({ name: "Longest session", activityTypeId: longestSession.activityTypeId, valueText: `${longestSession.durationMinutes} min` });
+  return records;
+}

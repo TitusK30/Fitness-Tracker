@@ -2,7 +2,7 @@
 // Network first, so updates arrive as soon as there is a connection; the saved copy is the fallback.
 const CACHE_NAME = "fitness-tracker-files";
 const FILES_TO_KEEP = [
-  "./", "index.html", "style.css", "app.js", "store.js", "dates.js", "figures.js", "streaks.js", "crew.js", "crew-config.js", "crew-screens.js", "manifest.webmanifest", "icon-180.png",
+  "./", "index.html", "style.css", "app.js", "store.js", "dates.js", "figures.js", "streaks.js", "crew.js", "crew-config.js", "crew-screens.js", "goals.js", "goal-screens.js", "move-picker.js", "manifest.webmanifest", "icon-180.png",
   "fonts/barlow-400.woff2", "fonts/barlow-600.woff2", "fonts/barlow-700.woff2", "fonts/barlow-semi-condensed-700.woff2",
 ];
 

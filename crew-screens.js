@@ -451,7 +451,7 @@ setInterval(() => { if (!document.hidden) refreshCrewsInBackground(); }, 30000);
 
 const CONFETTI_COLORS = ["#f2482f", "#ee8a1f", "#e0b21f", "#1fa35b", "#3d9be9", "#6c4ee6"];
 
-function popConfetti(fromRectangle, pieceCount) {
+export function popConfetti(fromRectangle, pieceCount) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const startX = fromRectangle.left + fromRectangle.width / 2;
   const startY = fromRectangle.top + fromRectangle.height / 2;
@@ -474,7 +474,7 @@ function popConfetti(fromRectangle, pieceCount) {
   }
 }
 
-function showCheerWord(text) {
+export function showCheerWord(text) {
   const word = document.createElement("div");
   word.className = "cheer-word";
   word.innerHTML = text;
