@@ -49,11 +49,12 @@ function isBetterThan(goal, firstValue, secondValue) {
   return isLowerBetter(goal) ? firstValue < secondValue : firstValue > secondValue;
 }
 
-// The smallest change the plan makes: 5 lb, 1 rep, 0.1 mi, 15 seconds, 1 lap, 1 minute.
+// The smallest change the plan makes: 5 lb, 1 rep, 0.1 mi, 25 yd, 15 seconds, 1 lap, 1 minute.
 export function getStepSize(goal) {
   const unit = getGoalUnit(goal);
   if (unit === "lb") return 5;
   if (unit === "mi") return 0.1;
+  if (unit === "yd") return 25;
   if (goal.kind === "faster") return 0.25;
   return 1;
 }
@@ -175,7 +176,7 @@ function getRealisticGainPerWeek(goal, level) {
   if (goal.kind === "heavier") return Math.max(5, level * 0.025);
   if (goal.kind === "reps") return Math.max(1, level * 0.1);
   if (goal.kind === "faster") return level * 0.01;
-  if (goal.kind === "farther") return Math.max(getGoalUnit(goal) === "laps" ? 2 : 0.25, level * 0.1);
+  if (goal.kind === "farther") return Math.max({ laps: 2, yd: 50 }[getGoalUnit(goal)] ?? 0.25, level * 0.1);
   return Math.max(2, level * 0.1); // time, in minutes
 }
 
@@ -323,7 +324,7 @@ export function buildSessionLogDetails(goal, sessionValue) {
     return { exercise_sets: [{ exercise_name: goal.exerciseName, sets: getConditionValue(goal, "sets") ?? 3, reps: sessionValue, weight_lbs: getConditionValue(goal, "weight") }] };
   }
   if (goal.kind === "faster") return { distance_miles: goal.distanceMiles };
-  if (goal.kind === "farther") return getGoalUnit(goal) === "laps" ? { laps: sessionValue } : { distance_miles: sessionValue };
+  if (goal.kind === "farther") return { laps: { laps: sessionValue }, yd: { yards: sessionValue } }[getGoalUnit(goal)] ?? { distance_miles: sessionValue };
   if (goal.kind === "showup") return { distance_miles: getConditionValue(goal, "minMiles") ?? undefined };
   return {};
 }
