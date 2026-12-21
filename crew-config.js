@@ -4,5 +4,5 @@
 // While the key is empty, the Crew tab says "not connected yet" and the rest of the app works as before.
 export const CREW_SERVER = {
   url: "https://dkccnqzrheiwdsgnyywo.supabase.co",
-  publishableKey: "",
+  publishableKey: "sb_publishable_8BBr-TlZoepI18f5q7TGYw_ooVudW-k",
 };
