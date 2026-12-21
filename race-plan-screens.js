@@ -110,7 +110,7 @@ export function buildRaceCardHtml() {
   return `
     <div class="card race-card">
       ${racePlan.showPlanUpdatedNote ? `
-        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: long swims start at your mile, never below what you can already do</span>
+        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: now 2 runs a week (brick + long run), easy run dropped. Swim and bike unchanged</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
