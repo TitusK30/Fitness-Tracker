@@ -279,16 +279,49 @@ function buildProgressRingHtml(doneCount, totalCount) {
     </div>`;
 }
 
+// The big calm card on Today for a day with nothing to do: a glowing icon, one word or two, and an optional line under it.
+// iconName is "moon" (rest day) or "sun" (no plan yet). No stick figure here on purpose.
+function buildTodayHeroHtml(iconName, title, footerHtml = "") {
+  const iconSvg = iconName === "moon"
+    ? `<svg class="today-hero-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M40 10a22 22 0 1 0 14 38A24 24 0 0 1 40 10z" fill="currentColor"/>
+        <circle class="today-hero-star" cx="50" cy="14" r="2"/><circle class="today-hero-star" cx="58" cy="28" r="1.4"/></svg>`
+    : `<svg class="today-hero-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="12" fill="currentColor"/>
+        <g stroke="currentColor" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map((angle) =>
+          `<line x1="32" y1="8" x2="32" y2="13" transform="rotate(${angle} 32 32)"/>`).join("")}</g></svg>`;
+  return `
+    <div class="card today-hero today-hero-${iconName}">
+      <span class="today-hero-glow">${iconSvg}</span>
+      <h2 class="today-hero-title">${title}</h2>
+      ${footerHtml}
+    </div>`;
+}
+
+// "Next · Tue  [Swim]" under Rest day: the next weekday in the plan that has a workout.
+function buildNextPlannedDayHtml() {
+  const todayDayOfWeek = getTodayCentralDayOfWeek();
+  for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
+    const dayOfWeek = ((todayDayOfWeek - 1 + daysAhead) % 7) + 1;
+    const nextSavedWorkout = getPlannedSavedWorkouts(dayOfWeek)[0];
+    if (!nextSavedWorkout) continue;
+    const dayLabel = daysAhead === 1 ? "Tomorrow" : DAY_NAMES_MONDAY_FIRST[dayOfWeek - 1].slice(0, 3);
+    const typeColor = findActivityType(nextSavedWorkout.activityTypeId)?.color ?? "#5b6b78";
+    return `
+      <div class="today-hero-next">
+        <span>${dayLabel}</span>
+        <span class="type-pill" style="background:${typeColor}">${escapeHtml(nextSavedWorkout.name)}</span>
+      </div>`;
+  }
+  return "";
+}
+
 function buildTodayCardHtml() {
   const plan = data.plan;
   if (!plan) {
     const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true });
     if (goalSessionBlocksHtml) return goalSessionBlocksHtml;
-    return `
-      <div class="card hero-card">
-        ${buildFigureStageHtml("jumpingjack", "medium")}
-        <button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>
-      </div>`;
+    return buildTodayHeroHtml("sun", "Free day", `<button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>`);
   }
   if (isSequencePlan()) return buildSequenceTodayHtml();
 
@@ -305,13 +338,7 @@ function buildTodayCardHtml() {
   const todaysSavedWorkouts = getPlannedSavedWorkouts(getTodayCentralDayOfWeek());
   const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(getTodayCentralDate(), todaysSavedWorkouts, { canLog: true });
   if (todaysSavedWorkouts.length === 0 && goalSessionBlocksHtml) return goalSessionBlocksHtml;
-  if (todaysSavedWorkouts.length === 0) {
-    return `
-      <div class="card hero-card">
-        ${buildFigureStageHtml("stretch", "medium")}
-        <h2 class="display-title">Rest day</h2>
-      </div>`;
-  }
+  if (todaysSavedWorkouts.length === 0) return buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
 
   const blocksHtml = todaysSavedWorkouts.map((savedWorkout, blockIndex) => {
     const isDoneToday = data.workouts.some((workout) =>
@@ -684,16 +711,15 @@ function drawWeekTab() {
       <div class="day-heading">${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</div>
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${goalSessionBlocksHtml}
-      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="card hero-card rest-card">${buildFigureStageHtml("stretch")}<span class="muted">Rest day</span></div>`)}
+      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
       <div class="add-grid">${addTilesHtml}</div>
       <div class="card plan-length-card">
-        <span class="plan-length-label">↻ Weeks</span>
+        <span class="plan-length-label" aria-label="Weeks">↻</span>
         <div class="deadline-chips">${PLAN_WEEK_CHOICES.map((weekCount) => `
           <button class="pill-button ${(plan?.numberOfWeeks ?? null) === weekCount ? "selected" : ""}" data-action="set-plan-weeks" data-weeks="${weekCount ?? ""}">${weekCount ?? "∞"}</button>`).join("")}
         </div>
         ${plan?.numberOfWeeks ? `<div class="muted plan-ends">🏁 ${new Date(`${addDaysToDate(plan.startDate, plan.numberOfWeeks * 7 - 1)}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })}</div>` : ""}
       </div>
-      ${buildGoalStripHtml()}
       ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
     </div>`;
 }
@@ -815,7 +841,7 @@ function buildSequenceTodayHtml() {
   // Done for today: a check for the day you finished, and what comes next (you can start it early).
   if (didFinishSequenceDayToday()) {
     return `
-      <div class="card hero-card rest-card day-done-card">
+      <div class="card hero-card day-done-card">
         <span class="day-done-check">✓</span>
         <h2 class="display-title">${getSequenceDayLabel(data.plan.lastFinishedDayIndex ?? currentDayIndex - 1)}</h2>
       </div>
@@ -838,11 +864,7 @@ function buildSequenceTodayHtml() {
       : `<button class="${isAllChecked ? "primary-button" : "quiet-button accent"}" data-action="start-saved-workout" data-id="${savedWorkout.id}">Log it</button>`;
     return buildPlanBlockHtml(savedWorkout, blockIndex + 1, { isCheckable: true, footerHtml, sessionDate: todayDate });
   }).join("");
-  const restHtml = savedWorkouts.length || goalSessionBlocksHtml ? "" : `
-    <div class="card hero-card">
-      ${buildFigureStageHtml("stretch", "medium")}
-      <h2 class="display-title">Rest day</h2>
-    </div>`;
+  const restHtml = savedWorkouts.length || goalSessionBlocksHtml ? "" : buildTodayHeroHtml("moon", "Rest day");
 
   return `
     <div class="day-heading sequence-day-heading">${getSequenceDayLabel(currentDayIndex)}${currentDay.date ? ` <small class="muted">${formatShortPlanDate(currentDay.date)}</small>` : ""}</div>
@@ -926,10 +948,9 @@ function drawSequencePlanTab() {
       ${dayHeadingHtml}
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${goalSessionBlocksHtml}
-      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="card hero-card rest-card">${buildFigureStageHtml("stretch")}<span class="muted">Rest day</span></div>`)}
+      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
       <div class="add-grid">${addTilesHtml}</div>
       ${currentDayIndex > 0 ? `<button class="quiet-button" data-action="restart-sequence">↺ Back to Day 1</button>` : ""}
-      ${buildGoalStripHtml()}
       <button class="quiet-button" data-action="delete-plan">Delete plan</button>
     </div>`;
 }
