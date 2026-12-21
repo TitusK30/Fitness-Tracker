@@ -41,6 +41,16 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Side margins stay locked: the page and every popup scroll up and down only.
+   (A box that scrolls up/down can also be dragged sideways on iPhone unless told not to.)
+   Chip rows that scroll sideways on purpose still do, inside their own row. */
+html { overflow-x: hidden; overscroll-behavior-x: none; }
+body { max-width: 100%; overflow-x: clip; }
+#side-menu-panel, .move-sheet-panel, #log-sheet, #goal-sheet, #race-sheet,
+#filter-sheet-body, #move-picker-list, .recent-list {
+  overflow-x: hidden; overscroll-behavior-x: none;
+}
+
 #screen {
   max-width: 560px;
   margin: 0 auto;
