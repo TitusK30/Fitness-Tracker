@@ -207,7 +207,9 @@ export function getPaceState(goal) {
 // target and a one-line reason. With auto-adjust off, the change waits for Accept, Edit or Skip.
 export function adjustPlanGoalsAfterWorkout(workout) {
   for (const goal of getPlanGoals()) {
-    if (!isRampGoal(goal) || !doesWorkoutTrainGoal(goal, workout)) continue;
+    // A goal lift tapped as skipped while logging counts as a miss (nothing achieved), not as "not trained".
+    const skippedThisGoal = goal.exerciseName && (workout.skippedExerciseNames ?? []).some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName));
+    if (!isRampGoal(goal) || (!doesWorkoutTrainGoal(goal, workout) && !skippedThisGoal)) continue;
     const plannedValue = clampToTarget(goal, goal.planning.nextValue ?? makeStartingNextValue(goal));
     const achievedValue = measureGoal(goal, [workout]);
     const sessionsLeft = getUpcomingSessionDates(goal).length; // today no longer counts, it's done

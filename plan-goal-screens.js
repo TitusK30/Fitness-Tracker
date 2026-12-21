@@ -2,7 +2,7 @@
 // the latest change with Undo / Edit, auto-adjust switch) and the goal session blocks on Today and Plan.
 // All the math is in plan-progression.js.
 import { data, saveData } from "./store.js";
-import { getTodayCentralDate, getTodayCentralDayOfWeek, addDaysToDate } from "./dates.js";
+import { getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, addDaysToDate } from "./dates.js";
 import { findGoalKind, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnit } from "./goals.js";
 import {
   getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism,
@@ -11,7 +11,7 @@ import {
   isSequenceGoal, countGoalSessionsDone, spreadDaysOverWeek,
 } from "./plan-progression.js";
 import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
-import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled } from "./app.js";
+import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned } from "./app.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -210,15 +210,18 @@ export function buildGoalSessionBlocksHtml(centralDate, savedWorkoutsThatDay, { 
     if (!session) return "";
     if (goal.exerciseName && exerciseNamesThatDay.some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName))) return "";
     const goalKind = findGoalKind(goal.kind);
+    const isLoggedToday = data.workouts.some((workout) => workout.goalSessionGoalId === goal.id && getCentralDate(workout.performedAt) === centralDate);
+    const rightHtml = isLoggedToday ? `<span class="race-done-mark">✓</span>`
+      : canLog ? buildDoneAndEditButtonsHtml(`data-plan-goal-action="log-session" data-goal-id="${goal.id}"`, getGoalSubjectName(goal), goalKind.color, { isSmall: true }) : "";
     return `
-      <div class="card plan-block goal-session-block" style="--type-color:${goalKind.color}">
+      <div class="card plan-block goal-session-block ${isLoggedToday ? "is-checked" : ""}" style="--type-color:${goalKind.color}">
         <div class="exercise-row">
           ${buildFigureStageHtml(getGoalMoveId(goal))}
           <span class="exercise-row-text">
             <strong>🎯 ${escapeHtml(getGoalSubjectName(goal))}</strong>
             <span class="session-target">${escapeHtml(describeSessionTarget(goal, session.value))}</span>
           </span>
-          ${canLog ? `<button class="small-button" data-plan-goal-action="log-session" data-goal-id="${goal.id}">Log it</button>` : ""}
+          ${rightHtml}
         </div>
       </div>`;
   }).join("");
@@ -232,6 +235,7 @@ function logGoalSession(goal) {
     activityTypeId,
     targetDetails: buildSessionLogDetails(goal, session?.value),
     targetDurationMinutes: buildSessionLogMinutes(goal, session?.value),
+    goalId: goal.id,
   });
 }
 
@@ -248,7 +252,10 @@ document.addEventListener("click", (event) => {
 
   if (planGoalAction === "new-plan-goal") { openGoalSheet(null, { forPlan: true }); return; }
   if (planGoalAction === "edit-plan-goal" || planGoalAction === "attach-goal") { openGoalSheet(goal, { forPlan: true }); return; }
-  if (planGoalAction === "log-session") { logGoalSession(goal); return; }
+  if (planGoalAction === "log-session") {
+    if (actionButton.dataset.quick) logAsPlanned(() => logGoalSession(goal)); else logGoalSession(goal);
+    return;
+  }
 
   if (planGoalAction === "detach-goal") {
     if (!confirm("Take this goal off the plan? The goal stays on the Goals tab.")) return;
