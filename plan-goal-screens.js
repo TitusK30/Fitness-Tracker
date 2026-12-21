@@ -10,7 +10,7 @@ import {
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
   isSequenceGoal, countGoalSessionsDone, spreadDaysOverWeek,
 } from "./plan-progression.js";
-import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate } from "./goal-screens.js";
+import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
 import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled } from "./app.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -107,7 +107,7 @@ function buildPlanGoalCardHtml(goal) {
       </div>
       <div class="goal-numbers">${numbersHtml}</div>
       ${buildGoalTrackHtml(progress, progress.isDone)}
-      ${goal.deadlineDate ? `<div class="goal-dates"><span>${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
+      ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
       <div class="weekday-chips">${weekdayChipsHtml}</div>
       ${rampHtml}
       ${buildRealismWarningHtml(goal)}

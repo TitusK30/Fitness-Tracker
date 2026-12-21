@@ -16,7 +16,7 @@
 import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { ensurePlan } from "./plan-schedule.js";
-import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue } from "./goals.js";
+import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart } from "./goals.js";
 
 // Goals whose numbers climb session by session. Totals and "show up" goals are split evenly instead.
 export function isRampGoal(goal) {
@@ -117,14 +117,6 @@ export function getUpcomingSessionDates(goal) {
   return sessionDates;
 }
 
-// Where you are now. With nothing logged yet, a lift starts at about 70% of the goal, as a test day.
-function getCurrentLevel(goal) {
-  const bestSoFar = measureGoal(goal);
-  if (bestSoFar != null) return bestSoFar;
-  if (goal.startValue) return goal.startValue;
-  return roundGoalValue(goal, isLowerBetter(goal) ? goal.target * 1.25 : goal.target * 0.7);
-}
-
 // Never past the goal itself.
 function clampToTarget(goal, value) {
   return isLowerBetter(goal) ? Math.max(value, goal.target) : Math.min(value, goal.target);
@@ -136,7 +128,7 @@ function stepTowardTarget(goal, level, sessionsLeft) {
   return clampToTarget(goal, roundGoalValue(goal, level + shareOfGap));
 }
 
-// The first next-session target for a brand new plan goal.
+// The first next-session target for a brand new plan goal: one step up from where you start.
 export function makeStartingNextValue(goal) {
   return stepTowardTarget(goal, getCurrentLevel(goal), getUpcomingSessionDates(goal).length);
 }
@@ -273,6 +265,11 @@ export function undoLatestChange(goal) {
   if (!latestChange) return;
   goal.planning.nextValue = latestChange.fromValue;
   goal.planning.missStreak = latestChange.missStreakBefore;
+  if (latestChange.startBefore) { // a changed starting point goes back too
+    goal.startValue = latestChange.startBefore.startValue;
+    goal.startValueDate = latestChange.startBefore.startValueDate;
+    goal.isStartSetByYou = latestChange.startBefore.isStartSetByYou;
+  }
   latestChange.isUndone = true;
   saveData();
 }
@@ -297,6 +294,17 @@ export function setNextValueByHand(goal, value) {
   saveData();
 }
 
+// You moved your starting point: the ramp is worked out again from there, with a reason and Undo.
+// startBefore holds the old start fields ({ startValue, startValueDate, isStartSetByYou }).
+export function replanFromNewStart(goal, startBefore) {
+  const goalAsBefore = { ...goal, ...startBefore };
+  const change = {
+    date: getTodayCentralDate(), fromValue: goal.planning.nextValue ?? makeStartingNextValue(goalAsBefore), toValue: makeStartingNextValue(goal),
+    reason: `Start ${formatGoalValue(goal, getGoalStart(goalAsBefore))} → ${formatGoalValue(goal, getGoalStart(goal))}. Replanned.`,
+    missStreakBefore: goal.planning.missStreak ?? 0, missStreakAfter: 0, startBefore,
+  };
+  applyChange(goal, change);
+}
 
 // ============================================================
 // What a session asks for, as log-form details

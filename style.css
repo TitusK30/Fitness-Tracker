@@ -1015,6 +1015,12 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .sequence-day-heading small { font-size: 14px; font-weight: 600; }
 .goal-days-mode { margin: 0 0 10px; }
 
+/* Starting point row (starting-point.js): stepper plus "From your logs" chip */
+.starting-point .start-logs { text-align: center; font-weight: 600; font-size: 14px; margin: 8px 0 0; }
+.starting-point .start-logs.matched { color: #43d07f; }
+.starting-point .start-logs-chip { display: block; margin: 8px auto 0; padding: 8px 14px; }
+.starting-point .start-logs-chip b { color: var(--text); }
+
 /* Race plan (race-plan-screens.js) */
 .race-add-button { display: block; width: 100%; margin-bottom: 10px; }
 .race-card { --goal-color: #1fa35b; }

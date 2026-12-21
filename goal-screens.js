@@ -5,11 +5,12 @@ import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js
 import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
   GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalUnit, getGoalSubjectName, measureGoal, measureGoalStart,
-  getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
+  hasStartingPoint, findStartFromLogs, getGoalStart, getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
   computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal,
 } from "./goals.js";
 import { openMovePicker } from "./move-picker.js";
-import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal } from "./plan-progression.js";
+import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart } from "./plan-progression.js";
+import { buildStartingPointHtml, readStartingPointTap, readStartingPointTyped } from "./starting-point.js";
 import { isSequencePlan } from "./plan-schedule.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { popConfetti, showCheerWord } from "./crew-screens.js";
@@ -164,8 +165,13 @@ function buildGoalCardHtml(goal, { isPreview = false } = {}) {
       <div class="goal-numbers">${numbersHtml}${conditionTagsHtml}</div>
       ${buildGoalTrackHtml(progress, isCompleted)}
       ${checkpointChipsHtml ? `<div class="checkpoint-chips">${checkpointChipsHtml}</div>` : ""}
-      ${goal.deadlineDate ? `<div class="goal-dates"><span>${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
+      ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
     </div>`;
+}
+
+// "▶ 185 ·" in front of the start date, for goals that start from a number.
+export function buildStartTagHtml(goal, progress) {
+  return hasStartingPoint(goal) ? `▶ ${formatGoalValue(goal, progress.start)} · ` : "";
 }
 
 export function buildGoalTrackHtml(progress, isCompleted) {
@@ -364,11 +370,32 @@ function closeGoalSheet() {
 }
 
 // The draft as a goal that starts today (used for the "best so far" hint and the preview card).
+// The starting point comes from your logs until you set it yourself.
 function getDraftAsGoal() {
   const keepsOldStart = goalBeingEditedId && !hasGoalSubjectChanged(findGoal(goalBeingEditedId), goalDraft);
   const draftGoal = { ...goalDraft, startDate: keepsOldStart ? goalDraft.startDate : getTodayCentralDate() };
-  draftGoal.startValue = keepsOldStart ? goalDraft.startValue : measureGoalStart(draftGoal);
+  if (!goalDraft.isStartSetByYou && !keepsOldStart) draftGoal.startValue = measureGoalStart(draftGoal);
   return draftGoal;
+}
+
+function setDraftStartByHand(value) {
+  goalDraft.startValue = value;
+  goalDraft.isStartSetByYou = true;
+  drawGoalBuilder();
+}
+
+function buildDraftStartingPointHtml(draftGoal) {
+  if (!hasStartingPoint(draftGoal)) return "";
+  return `
+    <p class="sheet-label">▶ Start</p>
+    ${buildStartingPointHtml({
+      key: "goal-start",
+      value: getGoalStart(draftGoal),
+      unit: getGoalUnit(draftGoal),
+      steps: getTargetStepSizes(),
+      fromLogsValue: findStartFromLogs(draftGoal),
+      isClock: draftGoal.kind === "faster",
+    })}`;
 }
 
 function hasGoalSubjectChanged(oldGoal, newGoal) {
@@ -411,7 +438,10 @@ function getTypesForKind(goalKind) {
 
 function drawGoalBuilder() {
   const goalKind = findGoalKind(goalDraft.kind);
-  if (goalDraft.target == null) goalDraft.target = suggestTarget();
+  if (goalDraft.target == null) {
+    goalDraft.target = suggestTarget();
+    goalDraft.isStartSetByYou = false; // a new exercise or kind starts again from your logs
+  }
   const draftGoal = getDraftAsGoal();
 
   const kindTilesHtml = GOAL_KINDS.map((eachKind) => `
@@ -460,6 +490,7 @@ function drawGoalBuilder() {
     <div class="chips three">${kindTilesHtml}</div>
     ${whichHtml}
     ${scopeHtml}
+    ${buildDraftStartingPointHtml(draftGoal)}
     <p class="sheet-label">🎯 Target</p>
     ${buildTargetPickerHtml(draftGoal)}
     ${buildConditionsHtml()}
@@ -550,6 +581,8 @@ function saveGoalDraft() {
   goalDraft.conditions = goalDraft.conditions.filter((condition) => allowedIds.includes(condition.id));
   const savedGoal = { ...getDraftAsGoal() };
   const existingGoal = findGoal(goalBeingEditedId);
+  const isStartMoved = !existingGoal || getGoalStart(existingGoal) !== getGoalStart(savedGoal) || existingGoal.startDate !== savedGoal.startDate;
+  if (isStartMoved) savedGoal.startValueDate = getTodayCentralDate(); // logs from here on can only lift you above it
   if (!existingGoal || hasGoalSubjectChanged(existingGoal, savedGoal)) {
     // Checkpoints already behind you count as seen, so only new ones get confetti.
     savedGoal.celebratedCheckpointCount = getGoalProgress(savedGoal).checkpoints.filter((checkpoint) => checkpoint.isHit).length;
@@ -579,6 +612,14 @@ function attachPlanningToGoal(savedGoal, existingGoal) {
     weekdays: savedGoal.planningWeekdays,
     mode: savedGoal.planningMode,
   };
+  // Same goal, new starting point: replan from it and say so, with Undo.
+  const isSameGoal = oldPlanning && !hasGoalSubjectChanged(existingGoal, savedGoal);
+  if (isSameGoal && isRampGoal(savedGoal) && getGoalStart(existingGoal) !== getGoalStart(savedGoal)) {
+    const { startValue, startValueDate, isStartSetByYou } = existingGoal;
+    replanFromNewStart(savedGoal, { startValue, startValueDate, isStartSetByYou });
+    stretchPlanToDate(savedGoal.deadlineDate);
+    return;
+  }
   const needsFreshRamp = !oldPlanning || hasGoalSubjectChanged(existingGoal, savedGoal)
     || existingGoal.target !== savedGoal.target || existingGoal.deadlineDate !== savedGoal.deadlineDate
     || JSON.stringify(oldPlanning.weekdays) !== JSON.stringify(savedGoal.planningWeekdays)
@@ -671,8 +712,18 @@ document.addEventListener("click", (event) => {
   drawGoalBuilder();
 });
 
+// The starting-point row: a stepper tap or the "From your logs" chip.
+document.addEventListener("click", (event) => {
+  const startTap = readStartingPointTap(event);
+  if (!startTap || startTap.key !== "goal-start" || !goalDraft) return;
+  navigator.vibrate?.(8);
+  setDraftStartByHand(startTap.value);
+});
+
 // Typing a target is optional; the number is read when you leave the box.
 document.addEventListener("change", (event) => {
+  const startTyped = readStartingPointTyped(event);
+  if (startTyped?.key === "goal-start" && goalDraft) { setDraftStartByHand(startTyped.value); return; }
   if (event.target.id === "goal-target-input") {
     const typedNumber = Number(event.target.value);
     if (typedNumber > 0) goalDraft.target = typedNumber;
