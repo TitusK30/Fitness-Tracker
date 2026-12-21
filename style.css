@@ -1548,7 +1548,7 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .week-strip-day.is-today > span:first-child::after {
   content: ""; position: absolute; left: 50%; bottom: -3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #fff;
 }
-.plan-day-heading { display: flex; align-items: center; gap: 10px; margin: 14px 2px 10px; }
+.plan-day-heading { display: flex; justify-content: flex-end; margin: 12px 2px 8px; }
 .plan-day-heading h2 { margin: 0; font: 700 26px/1 "Barlow Semi Condensed", sans-serif; }
 .today-tag { padding: 3px 10px; border-radius: 999px; background: rgba(61, 155, 233, 0.16); color: var(--blue); font-size: 13px; font-weight: 700; }
 .copy-day-button { margin-left: auto; padding: 6px 12px; font-size: 14px; }
@@ -1558,7 +1558,19 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 }
 .copy-day-row .muted { font-size: 14px; font-weight: 600; margin-right: auto; }
 .copy-day-row .weekday-chip { width: 36px; height: 36px; padding: 0; }
-.plan-goals-label { margin: 22px 2px 10px; }
+.plan-goal-section { margin: 14px 0; }
+.plan-goal-pill {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--card-edge); color: inherit; font: 700 17px/1 "Barlow Semi Condensed", sans-serif; text-align: left;
+}
+.plan-goal-pill-text { flex: 1; }
+.plan-goal-count { min-width: 24px; padding: 3px 8px; border-radius: 999px; background: rgba(255, 181, 77, 0.18); color: #ffb54d; font-size: 14px; text-align: center; }
+.plan-goal-chevron { font-size: 20px; transition: transform 0.3s var(--ease-out); }
+.plan-goal-section.is-expanded .plan-goal-chevron { transform: rotate(180deg); }
+.plan-goal-section.is-expanded > .goal-details { grid-template-rows: 1fr; }
+.plan-goal-section.is-expanded > .goal-details > .goal-details-inner { opacity: 1; }
+.plan-goal-section .goal-details-inner > :first-child { margin-top: 12px; }
+.plan-attach-label { margin: 4px 2px 8px; font-size: 14px; color: var(--muted, #8b92a0); }
 .plan-goal-add { color: var(--goal-color, #ffb54d); }
 .plan-goal-card .goal-numbers { flex-wrap: wrap; margin: 12px 0 6px; }
 .next-session-chip {
