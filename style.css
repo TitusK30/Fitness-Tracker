@@ -1243,3 +1243,48 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .saved-workout-card.is-expanded .saved-workout-details { grid-template-rows: 1fr; }
 .saved-workout-details-inner > :first-child { margin-top: 12px; }
 .saved-workout-details .exercise-list { margin-bottom: 0; }
+/* ---------- ✓ Done (as planned) and ✎ (change what you did) ---------- */
+.done-edit-row { display: flex; gap: 10px; margin: 12px 0; }
+.done-button {
+  flex: 1; padding: 15px; border-radius: 14px; background: var(--action); color: #fff;
+  font: 700 20px "Barlow Semi Condensed", sans-serif; letter-spacing: 0.02em;
+  box-shadow: 0 6px 18px rgba(242, 72, 47, 0.25); transition: transform 0.1s;
+}
+.done-edit-row .edit-done-button {
+  flex: none; width: 56px; border-radius: 14px; font-size: 20px; color: var(--blue);
+  background: var(--card-inner); border: 1px solid var(--card-edge);
+}
+.done-edit-mini { display: flex; gap: 6px; flex: none; margin-right: 12px; }
+.done-edit-mini button { width: 40px; height: 40px; border-radius: 50%; font-size: 17px; font-weight: 700; transition: transform 0.1s; }
+.done-edit-mini .edit-done-button { color: var(--blue); background: var(--card-inner); border: 1px solid var(--card-edge); }
+.done-edit-mini .done-mini { background: var(--type-color, var(--action)); color: #fff; font-size: 19px; }
+.goal-session-block .exercise-row { padding-right: 0; }
+.goal-session-block .done-edit-mini, .goal-session-block .race-done-mark { margin-right: 0; }
+.goal-session-block.is-checked .exercise-row-text { opacity: 0.55; }
+.done-button:active, .done-edit-mini button:active, .plan-quick-chip button:active { transform: scale(0.92); }
+
+/* Today's plan chips at the top of a blank Log workout sheet */
+#todays-plan-chips { margin-bottom: 14px; }
+#todays-plan-chips .field-label { margin-top: 0; }
+.plan-quick-chip {
+  display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px;
+  border-radius: 14px; background: var(--card); border: 1px solid var(--card-edge); border-left: 4px solid var(--type-color);
+}
+.plan-quick-done { flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--type-color); color: #fff; font-size: 20px; font-weight: 700; }
+.plan-quick-name { flex: 1; min-width: 0; text-align: left; font-weight: 700; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-quick-name::after { content: " ✎"; color: var(--blue); font-weight: 600; }
+
+/* Logging: each exercise has a filled ✓. Tap it when skipped: the card greys out and isn't saved. */
+.line-done-circle {
+  flex: none; width: 38px; height: 38px; border-radius: 50%;
+  background: #1fa35b; border: 2.5px solid #1fa35b; color: #fff; font-size: 18px; font-weight: 700; transition: transform 0.1s;
+}
+.line-done-circle:active { transform: scale(0.88); }
+.lift-line.is-skipped .line-done-circle { background: none; border-color: var(--muted); color: transparent; }
+.lift-line.is-skipped .numbers, .lift-line.is-skipped .lift-move-button, .lift-line.is-skipped .lift-line-bottom { opacity: 0.35; }
+.lift-line.is-skipped .lift-move-button strong { text-decoration: line-through; }
+
+/* One big − number + (miles, yards, minutes) */
+.wide-stepper { margin-top: 12px; grid-template-columns: 52px 1fr 52px; }
+.wide-stepper button { height: 46px; font-size: 24px; }
+.wide-stepper input { margin: 0; padding: 4px 0; border: 0; background: none; text-align: center; font-weight: 700; font-size: 26px; -moz-appearance: textfield; }

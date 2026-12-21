@@ -64,6 +64,7 @@
       </header>
 
       <div class="sheet-body">
+        <div id="todays-plan-chips" hidden></div>
         <input id="saved-workout-name-input" placeholder="Workout name, like Push Day" maxlength="40" hidden>
 
         <div id="type-chips" class="chips"></div>
@@ -75,9 +76,12 @@
 
         <div id="type-fields"></div>
 
-        <label>Duration in minutes (optional)
-          <input id="duration-input" type="number" min="0" step="1" inputmode="numeric">
-        </label>
+        <div class="stepper wide-stepper">
+          <button type="button" data-stepper-step="-5" aria-label="Less">−</button>
+          <input id="duration-input" type="number" min="0" step="any" inputmode="numeric" placeholder="–" data-first-value="30">
+          <button type="button" data-stepper-step="5" aria-label="More">+</button>
+          <small>minutes</small>
+        </div>
 
         <div id="log-only-fields">
           <div class="segmented" id="when-toggle">

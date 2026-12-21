@@ -10,7 +10,7 @@ import {
   undoChange, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
   saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
 } from "./race-plan.js";
-import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled } from "./app.js";
+import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned } from "./app.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
@@ -190,7 +190,8 @@ function buildDaySessionsHtml(day, weekNumber, { canLog }) {
       session.isStandIn ? `<span class="race-style-tag heart">❤️ until cleared</span>` : "",
     ].join("");
     const rightHtml = loggedWorkout ? `<span class="race-done-mark">✓</span>`
-      : canLog ? `<button class="small-button" data-race-action="log-session" data-week="${weekNumber}" data-day="${day.dayNumber}" data-session="${sessionIndex}">Log</button>` : "";
+      : canLog ? buildDoneAndEditButtonsHtml(`data-race-action="log-session" data-week="${weekNumber}" data-day="${day.dayNumber}" data-session="${sessionIndex}"`,
+        `D${day.dayNumber} · ${describeSessionAmount(session)}`, look.color, { isSmall: true }) : "";
     return `
       <div class="plan-row race-session ${loggedWorkout ? "is-checked" : ""}" style="--type-color:${look.color}">
         <button class="exercise-row" data-action="open-move" data-move="${getMoveIdForSport(session.sport)}" data-target="${escapeHtml(describeSessionAmount(session))}">
@@ -574,7 +575,11 @@ document.addEventListener("click", (event) => {
   if (raceAction === "cancel-setup") { closeRaceSetup(); return; }
   if (raceAction === "save-setup") { saveRacePlan(raceDraft); closeRaceSetup(); viewedWeekNumber = null; selectedDayNumber = null; redrawCurrentTab(); return; }
   if (raceAction === "open-safety") { openSafetySheet(); return; }
-  if (raceAction === "log-session") { logRaceSession(Number(actionButton.dataset.week), Number(actionButton.dataset.day), Number(actionButton.dataset.session)); return; }
+  if (raceAction === "log-session") {
+    const openFilledSheet = () => logRaceSession(Number(actionButton.dataset.week), Number(actionButton.dataset.day), Number(actionButton.dataset.session));
+    if (actionButton.dataset.quick) logAsPlanned(openFilledSheet); else openFilledSheet();
+    return;
+  }
 
   // Setup sheet answers redraw the sheet.
   if (raceDraft && !element("race-sheet").hidden) {

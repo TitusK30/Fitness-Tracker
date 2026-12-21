@@ -41,6 +41,8 @@ let sheetMode = "log";                  // "log" or "saved-workout"
 let savedWorkoutBeingEditedId = null;   // set when editing an existing saved workout
 let startedFromSavedWorkoutId = null;   // set when logging a saved workout via Start
 let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, dayNumber, sessionIndex })
+let startedGoalSessionGoalId = null;    // set when logging a plan goal's session for today
+let stayOnTodayAfterSave = false;       // a one-tap ✓ Done stays on Today instead of jumping to History
 let selectedActivityTypeId = null;
 let selectedHowItFelt = null;
 let isLoggingEarlierWorkout = false;
@@ -121,7 +123,10 @@ document.addEventListener("click", (event) => {
   if (action === "go-tab") { closeSideMenu(); goToTab(tab); }
   if (action === "open-side-menu") openSideMenu();
   if (action === "log-workout") openSheet({ mode: "log" });
-  if (action === "start-saved-workout") openSheet({ mode: "log", startingSavedWorkout: findSavedWorkout(id) });
+  if (action === "start-saved-workout") {
+    const openFilledSheet = () => openSheet({ mode: "log", startingSavedWorkout: findSavedWorkout(id) });
+    if (actionButton.dataset.quick) logAsPlanned(openFilledSheet); else openFilledSheet();
+  }
   if (action === "new-saved-workout") openSheet({ mode: "saved-workout" });
   if (action === "edit-saved-workout") openSheet({ mode: "saved-workout", savedWorkoutToEdit: findSavedWorkout(id) });
   if (action === "delete-saved-workout") deleteSavedWorkout(id);
@@ -347,12 +352,9 @@ function buildTodayCardHtml() {
     const isDoneToday = data.workouts.some((workout) =>
       workout.savedWorkoutId === savedWorkout.id &&
       getCentralDate(workout.performedAt) === getTodayCentralDate());
-    // The big Log it button shows once every row is checked; before that it stays small.
-    const isAllChecked = getSavedWorkoutItems(savedWorkout).every((item, itemIndex) =>
-      getTodaysCheckedKeys().includes(makeCheckKey(savedWorkout.id, itemIndex)));
     const footerHtml = isDoneToday
       ? `<div class="done-banner">✓ Logged</div>`
-      : `<button class="${isAllChecked ? "primary-button" : "quiet-button accent"}" data-action="start-saved-workout" data-id="${savedWorkout.id}">Log it</button>`;
+      : buildDoneAndEditButtonsHtml(`data-action="start-saved-workout" data-id="${savedWorkout.id}"`, savedWorkout.name, findActivityType(savedWorkout.activityTypeId)?.color);
     return buildPlanBlockHtml(savedWorkout, blockIndex + 1, { isCheckable: true, footerHtml, sessionDate: getTodayCentralDate() });
   }).join("");
 
@@ -384,6 +386,38 @@ function buildSavedWorkoutRowsHtml(savedWorkout) {
         <span class="chevron">›</span>
       </button>
     </div>`;
+}
+
+
+// ---------- ✓ Done (log it exactly as planned) and ✎ (change what you actually did) ----------
+
+// actionAttributes is what the old "Log it" button had (e.g. data-action="start-saved-workout" data-id="…").
+// Both buttons carry it: ✓ adds data-quick so the same start logs it in one tap; ✎ opens the filled-in sheet.
+// isSmall: a round ✓ and ✎ for one-line rows (goal sessions, race sessions) instead of a full-width bar.
+export function buildDoneAndEditButtonsHtml(actionAttributes, label, color = "#5b6b78", { isSmall = false } = {}) {
+  const sharedAttributes = `${actionAttributes} data-label="${escapeHtml(label)}" data-color="${color}"`;
+  if (isSmall) {
+    return `
+      <span class="done-edit-mini">
+        <button class="edit-done-button" ${sharedAttributes} aria-label="Change what you did">✎</button>
+        <button class="done-mini" ${sharedAttributes} data-quick="1" aria-label="Done as planned">✓</button>
+      </span>`;
+  }
+  return `
+    <div class="done-edit-row">
+      <button class="done-button" ${sharedAttributes} data-quick="1">✓ Done</button>
+      <button class="edit-done-button" ${sharedAttributes} aria-label="Change what you did">✎</button>
+    </div>`;
+}
+
+// One tap: open the sheet filled with the plan (the same start the ✎ button uses), then save it right away.
+// Saving goes through the normal path, so streaks, Day N, goals, auto-adjust and race check-ins all update.
+// If something still needs typing (say an "Other" with no name), the sheet just stays open.
+export function logAsPlanned(openTheFilledSheet) {
+  openTheFilledSheet();
+  if (!element("log-form").checkValidity()) return;
+  stayOnTodayAfterSave = true;
+  element("log-form").requestSubmit();
 }
 
 
@@ -890,11 +924,9 @@ function buildSequenceTodayHtml() {
   const blocksHtml = savedWorkouts.map((savedWorkout, blockIndex) => {
     const isLoggedForThisDay = data.workouts.some((workout) =>
       workout.savedWorkoutId === savedWorkout.id && workout.planStepKey === data.plan.currentStepKey);
-    const isAllChecked = getSavedWorkoutItems(savedWorkout).every((item, itemIndex) =>
-      getTodaysCheckedKeys().includes(makeCheckKey(savedWorkout.id, itemIndex)));
     const footerHtml = isLoggedForThisDay
       ? `<div class="done-banner">✓ Logged</div>`
-      : `<button class="${isAllChecked ? "primary-button" : "quiet-button accent"}" data-action="start-saved-workout" data-id="${savedWorkout.id}">Log it</button>`;
+      : buildDoneAndEditButtonsHtml(`data-action="start-saved-workout" data-id="${savedWorkout.id}"`, savedWorkout.name, findActivityType(savedWorkout.activityTypeId)?.color);
     return buildPlanBlockHtml(savedWorkout, blockIndex + 1, { isCheckable: true, footerHtml, sessionDate: todayDate });
   }).join("");
   const restHtml = savedWorkouts.length || goalSessionBlocksHtml ? "" : buildTodayHeroHtml("moon", "Rest day");
@@ -1126,6 +1158,8 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
   setHowItFelt(null);
   resetRaceCheckFields(mode === "log"); // knee / heart / recovery taps while a race plan is on
   startedRaceSession = null;
+  startedGoalSessionGoalId = null;
+  stayOnTodayAfterSave = false;
 
   selectedActivityTypeId = savedWorkoutToFillFrom?.activityTypeId ?? getAllActivityTypes()[0].id;
   drawTypeChips();
@@ -1139,14 +1173,42 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
     fillTypeFields(isStartingToday ? applyGoalTargetsToDetails(savedWorkoutToFillFrom.targetDetails ?? {}, getTodayCentralDate()) : savedWorkoutToFillFrom.targetDetails ?? {});
   }
 
+  drawTodaysPlanChips(mode === "log" && !startingSavedWorkout);
+
   element("log-sheet").hidden = false;
   element("log-sheet").scrollTop = 0;
 }
 
+// A blank "Log workout" sheet opened from Today shows what's still planned for today:
+// ✓ logs it as planned, the name fills the sheet with it to change. Built from Today's own ✓ buttons,
+// so each chip does exactly what that card's buttons do.
+function drawTodaysPlanChips(shouldShow) {
+  const doneButtonsOnScreen = shouldShow ? [...screenElement.querySelectorAll("[data-quick]")] : [];
+  element("todays-plan-chips").hidden = doneButtonsOnScreen.length === 0;
+  element("todays-plan-chips").innerHTML = doneButtonsOnScreen.length ? `<p class="field-label">Today's plan</p>` : "";
+  for (const doneButton of doneButtonsOnScreen) {
+    const chip = document.createElement("div");
+    chip.className = "plan-quick-chip";
+    chip.style.setProperty("--type-color", doneButton.dataset.color);
+    const quickButton = doneButton.cloneNode(false);
+    quickButton.className = "plan-quick-done";
+    quickButton.type = "button";
+    quickButton.textContent = "✓";
+    const editButton = doneButton.cloneNode(false);
+    delete editButton.dataset.quick;
+    editButton.className = "plan-quick-name";
+    editButton.type = "button";
+    editButton.textContent = doneButton.dataset.label;
+    chip.append(quickButton, editButton);
+    element("todays-plan-chips").append(chip);
+  }
+}
+
 // Log a goal session: the sheet opens filled with the session's target (no saved workout behind it).
-export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes, raceSession = null }) {
+export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes, raceSession = null, goalId = null }) {
   openSheet({ mode: "log", startingSavedWorkout: { id: null, name, activityTypeId, targetDetails, targetDurationMinutes } });
   startedRaceSession = raceSession;
+  startedGoalSessionGoalId = goalId;
 }
 
 function closeSheet() {
@@ -1218,18 +1280,19 @@ function drawTypeFields() {
     }
     if (fieldName === "distance_miles") {
       fieldsContainer.insertAdjacentHTML("beforeend", `
-        <label>Distance (miles) <input id="distance-miles-input" type="number" min="0" step="0.01" inputmode="decimal"></label>`);
+        ${buildStepperHtml("", "miles", 0.5, 1, "distance-miles-input")}`);
     }
     if (fieldName === "yards") {
       // Distance in yards; tap Laps to type laps instead (1 lap = 25 yd).
       fieldsContainer.insertAdjacentHTML("beforeend", `
-        <label>Distance <input id="swim-distance-input" type="number" min="0" step="any" inputmode="numeric" data-unit="yd"></label>
+        ${buildStepperHtml("", "distance", 50, 500, "swim-distance-input")}
         <div class="segmented swim-unit-toggle">
           <button type="button" class="selected" data-swim-unit="yd">Yards</button>
           <button type="button" data-swim-unit="laps">Laps</button>
         </div>`);
       fieldsContainer.querySelectorAll("[data-swim-unit]").forEach((unitButton) =>
         unitButton.addEventListener("click", () => setSwimDistanceUnit(unitButton.dataset.swimUnit)));
+      setSwimDistanceUnit("yd");
     }
     if (fieldName === "stroke") {
       const strokeOptionsHtml = SWIM_STROKES.map((stroke) => `<option>${stroke}</option>`).join("");
@@ -1244,11 +1307,12 @@ function drawTypeFields() {
 }
 
 // − number + with a small label. The first + jumps to a common starting number (3 sets, 10 reps, 45 lb).
-function buildStepperHtml(inputClass, label, stepSize, firstValue) {
+// inputId: for the big one-number steppers (miles, yards, minutes) that other code finds by id.
+function buildStepperHtml(inputClass, label, stepSize, firstValue, inputId = "") {
   return `
-    <div class="stepper">
+    <div class="stepper ${inputId ? "wide-stepper" : ""}">
       <button type="button" data-stepper-step="${-stepSize}" aria-label="Less">−</button>
-      <input class="${inputClass}" type="number" min="0" step="any" inputmode="decimal" placeholder="–" data-first-value="${firstValue}">
+      <input class="${inputClass}" ${inputId ? `id="${inputId}"` : ""} type="number" min="0" step="any" inputmode="decimal" placeholder="–" data-first-value="${firstValue}">
       <button type="button" data-stepper-step="${stepSize}" aria-label="More">+</button>
       <small>${label}</small>
     </div>`;
@@ -1261,7 +1325,7 @@ element("log-form").addEventListener("click", (event) => {
   const stepSize = Number(stepButton.dataset.stepperStep);
   const steppedValue = numberInput.value === "" && stepSize > 0
     ? Number(numberInput.dataset.firstValue)
-    : Math.max(0, Number(numberInput.value || 0) + stepSize);
+    : Math.max(0, Math.round((Number(numberInput.value || 0) + stepSize) * 100) / 100);
   numberInput.value = steppedValue || "";
   navigator.vibrate?.(8);
 });
@@ -1294,7 +1358,7 @@ function addLiftLine(prefilledExerciseSet = {}) {
           <svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></svg>
         </button>
         <button type="button" class="picked-move-button lift-move-button"></button>
-        <button type="button" class="remove-line-button" aria-label="Remove exercise">✕</button>
+        ${sheetMode === "log" ? `<button type="button" class="line-done-circle" aria-label="Did it (tap if skipped)">✓</button>` : `<button type="button" class="remove-line-button" aria-label="Remove exercise">✕</button>`}
       </div>
       <input class="exercise-name-input" type="hidden">
       <div class="numbers">
@@ -1318,9 +1382,14 @@ function addLiftLine(prefilledExerciseSet = {}) {
   newLiftLine.querySelector(".reps-input").value = prefilledExerciseSet.reps ?? "";
   newLiftLine.querySelector(".weight-input").value = prefilledExerciseSet.weight_lbs ?? "";
   newLiftLine.querySelector(".exercise-note-input").value = prefilledExerciseSet.exercise_note ?? "";
-  newLiftLine.querySelector(".remove-line-button").addEventListener("click", () => {
+  newLiftLine.querySelector(".remove-line-button")?.addEventListener("click", () => {
     newLiftLine.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.96)" }], { duration: 150, easing: "ease-in" })
       .finished.then(() => newLiftLine.remove());
+  });
+  // Logging: the ✓ circle starts filled. Tap it if you skipped this one: it greys out and isn't counted.
+  newLiftLine.querySelector(".line-done-circle")?.addEventListener("click", () => {
+    newLiftLine.classList.toggle("is-skipped");
+    navigator.vibrate?.(8);
   });
   // The note stays tucked behind "+ Note" until it's tapped or already has words.
   const noteInput = newLiftLine.querySelector(".exercise-note-input");
@@ -1350,7 +1419,7 @@ function collectTypeDetails() {
   };
 
   if (element("lift-lines")) {
-    details.exercise_sets = [...document.querySelectorAll(".lift-line")]
+    details.exercise_sets = [...document.querySelectorAll(".lift-line:not(.is-skipped)")]
       .map((liftLine) => ({
         exercise_name: liftLine.querySelector(".exercise-name-input").value.trim(),
         sets: Number(liftLine.querySelector(".sets-input").value) || null,
@@ -1372,8 +1441,19 @@ function collectTypeDetails() {
   return details;
 }
 
+// Lifts you tapped as skipped while logging (kept apart so they don't count as done).
+function collectSkippedExerciseNames() {
+  return [...document.querySelectorAll(".lift-line.is-skipped .exercise-name-input")]
+    .map((nameInput) => nameInput.value.trim()).filter(Boolean);
+}
+
 function setSwimDistanceUnit(swimUnit) {
   element("swim-distance-input").dataset.unit = swimUnit;
+  // − + move 50 yards, or 1 lap.
+  const stepSize = swimUnit === "laps" ? 1 : 50;
+  element("swim-distance-input").dataset.firstValue = swimUnit === "laps" ? 20 : 500;
+  element("swim-distance-input").parentElement.querySelectorAll("[data-stepper-step]").forEach((stepButton) =>
+    stepButton.dataset.stepperStep = Math.sign(Number(stepButton.dataset.stepperStep)) * stepSize);
   document.querySelectorAll("[data-swim-unit]").forEach((unitButton) => unitButton.classList.toggle("selected", unitButton.dataset.swimUnit === swimUnit));
 }
 
@@ -1476,13 +1556,16 @@ function saveLoggedWorkout(durationMinutes, details) {
   const raceCheck = readRaceCheck();
   if (raceCheck) loggedWorkout.raceCheck = raceCheck;
   if (startedRaceSession) loggedWorkout.raceSession = startedRaceSession;
+  if (startedGoalSessionGoalId) loggedWorkout.goalSessionGoalId = startedGoalSessionGoalId;
+  const skippedExerciseNames = collectSkippedExerciseNames();
+  if (skippedExerciseNames.length) loggedWorkout.skippedExerciseNames = skippedExerciseNames; // a skipped goal lift counts as a miss
   tagWorkoutWithPlanDay(loggedWorkout); // counts toward the day you're on in a Day 1..N plan
   data.workouts.push(loggedWorkout);
   advanceSequenceIfDayDone();
   adjustPlanGoalsAfterWorkout(loggedWorkout); // plan goals move ahead, hold, or ease back from what you did
   saveData();
   closeSheet();
-  goToTab("history");
+  if (stayOnTodayAfterSave) drawCurrentTab(); else goToTab("history");
   celebrateLoggedWorkout(workoutDaysBefore, countMyWorkoutDaysThisWeek());
   celebrateNewGoalsAndAwards();
   refreshCrewsInBackground();
