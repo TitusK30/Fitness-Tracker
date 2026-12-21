@@ -6,7 +6,7 @@
 //   - The plan is a list of weeks (Monday to Sunday, Central time), from the start date to race week.
 //     Each week holds a few numbers (long ride miles, long run miles, swim yards...) and interval sets.
 //   - Each week is split into training days, D1 ... D5, each placed on a weekday (racePlan.dayWeekdays,
-//     Tue Wed Thu Sat Sun by default). A day is done only when it was logged or you marked it done;
+//     Tue Wed Fri Sat Sun by default). A day is done only when it was logged or you marked it done;
 //     nothing waits on the day before. A missed day just stays empty and is never doubled up.
 //   - Any swim, ride, run or lift you log that week counts toward that week's sessions,
 //     whether you tapped Log on the race card or logged it by hand.
@@ -76,7 +76,10 @@ export const IMPORTED_PLAN = {
 // Version 9 (Dec 21, 2026): your saved workout "Strength" is the D2 strength routine, in place of the generic
 // session. Still a required 1 hr session plus the short easy run. Found by name (any capitals); renamed or
 // deleted, D2 goes back to the generic strength session.
-export const IMPORTED_PLAN_VERSION = 9;
+//
+// Version 10 (Dec 21, 2026): training days are Tue, Wed, Fri, Sat, Sun (D3 long swim moves Thu -> Fri). Saved plans get
+// racePlan.dayWeekdays set to those days. Logs and marked days stay as they are.
+export const IMPORTED_PLAN_VERSION = 10;
 
 // One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
@@ -448,9 +451,9 @@ export function getActivityTypeIdForSport(sport) {
 // ============================================================
 
 // D1 ... DN on weekdays (1 = Monday). The long days land on the weekend.
-const DEFAULT_RACE_WEEKDAYS = { 3: [3, 6, 7], 4: [2, 4, 6, 7], 5: [2, 3, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] };
+const DEFAULT_RACE_WEEKDAYS = { 3: [3, 6, 7], 4: [2, 4, 6, 7], 5: [2, 3, 5, 6, 7], 6: [1, 2, 3, 5, 6, 7] };
 
-const IMPORTED_RACE_WEEKDAYS = [2, 3, 4, 6, 7];
+const IMPORTED_RACE_WEEKDAYS = [2, 3, 5, 6, 7];
 
 export function getRaceDaysPerWeek(racePlan = data.racePlan) {
   return racePlan.source === "imported" ? 5 : racePlan.daysPerWeek;
@@ -464,7 +467,7 @@ export function getDefaultRaceWeekdays(daysPerWeek) {
 export function getRaceWeekdays(racePlan = data.racePlan) {
   const daysPerWeek = getRaceDaysPerWeek(racePlan);
   if (racePlan.dayWeekdays?.length === daysPerWeek) return [...racePlan.dayWeekdays].sort();
-  // Imported plan: Tue swim + bike intervals, Wed strength, Thu long swim, Sat long bike, Sun long run.
+  // Imported plan: Tue swim + bike intervals, Wed strength, Fri long swim, Sat long bike, Sun long run.
   return racePlan.source === "imported" ? IMPORTED_RACE_WEEKDAYS : getDefaultRaceWeekdays(daysPerWeek);
 }
 
@@ -949,6 +952,7 @@ export function updateImportedPlanVersion() {
   const racePlan = data.racePlan;
   if (racePlan?.source !== "imported" || (racePlan.importVersion ?? 1) >= IMPORTED_PLAN_VERSION) return;
   racePlan.importVersion = IMPORTED_PLAN_VERSION;
+  racePlan.dayWeekdays = [...IMPORTED_RACE_WEEKDAYS];
   racePlan.showPlanUpdatedNote = true;
   saveData();
 }
