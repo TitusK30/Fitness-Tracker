@@ -13,11 +13,12 @@ export const MOVE_CATEGORIES = [
   { name: "Back", muscleWords: ["back", "lats"] },
   { name: "Shoulders", muscleWords: ["shoulder"] },
   { name: "Arms", muscleWords: ["biceps", "triceps", "forearm"] },
-  { name: "Legs", muscleWords: ["quads", "hamstring", "calves", "calf"] },
+  { name: "Legs", muscleWords: ["quads", "hamstring", "calves", "calf", "shin", "tibialis", "adductor", "inner thigh", "knee", "feet", "foot"] },
   { name: "Glutes", muscleWords: ["glute"] },
   { name: "Core", muscleWords: ["core", "abs", "oblique"], group: "Core" },
   { name: "Cardio", group: "Cardio" },
   { name: "Warm-up", group: "Warm-up" },
+  { name: "Mobility", group: "Mobility" },
   { name: "Stretch", group: "Stretches" },
   { name: "Mine" }, // exercises you added yourself
 ];
@@ -29,6 +30,30 @@ export function isMoveInCategory(move, categoryName) {
   if (category.group && !category.muscleWords) return false;
   const lowerCaseMuscles = move.muscles.toLowerCase();
   return (category.muscleWords ?? []).some((muscleWord) => lowerCaseMuscles.includes(muscleWord));
+}
+
+// What a move is done with. Moves from move-library.js say it; the first hand-drawn ones are worked out from their gear.
+export function describeMoveEquipment(move) {
+  if (move.equipment) return move.equipment;
+  const lowerCaseName = move.name.toLowerCase();
+  if (lowerCaseName.includes("smith")) return "Smith machine";
+  if (move.cableFrom) return "Cable";
+  if (lowerCaseName.includes("machine")) return "Machine";
+  if (move.gear === "plate") return "Barbell";
+  if (move.gear === "dumbbell" || move.gear === "hammer") return "Dumbbell";
+  return "Bodyweight";
+}
+
+// Short words people type for equipment.
+const SEARCH_SHORTHAND = { db: "dumbbell", bb: "barbell", kb: "kettlebell", bw: "bodyweight", rdl: "romanian", ohp: "overhead", pec: "chest", tib: "tibialis" };
+
+// Every typed word has to show up in the move's name, muscles, group, equipment or match words.
+// "db fly" finds Dumbbell fly; "smith" finds every Smith machine move; "calves" finds every calf move.
+export function doesMoveMatchSearch(move, searchText) {
+  const searchWords = String(searchText ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (searchWords.length === 0) return true;
+  const moveText = [move.name, move.muscles, move.group, describeMoveEquipment(move), ...move.matchWords].join(" ").toLowerCase();
+  return searchWords.every((searchWord) => moveText.includes(searchWord) || moveText.includes(SEARCH_SHORTHAND[searchWord] ?? "\u0000"));
 }
 
 // A sideways-scrolling row of category chips.
@@ -74,7 +99,7 @@ function drawMovePicker() {
     buildPickerRowHtml(exerciseName, findMoveIdForExercise(exerciseName), "Mine")).join("") : "";
 
   const moveRowsHtml = pickerCategoryName === "Mine" ? "" : MOVES
-    .filter((move) => isMoveInCategory(move, pickerCategoryName) && matchesSearch(`${move.name} ${move.muscles}`))
+    .filter((move) => isMoveInCategory(move, pickerCategoryName) && doesMoveMatchSearch(move, searchText))
     .map((move) => buildPickerRowHtml(move.name, move.id, move.muscles)).join("");
 
   element("move-picker-list").innerHTML = `

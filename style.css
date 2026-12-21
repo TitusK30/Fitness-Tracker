@@ -625,6 +625,15 @@ button.week-strip-day { color: #c4d6ea; }
 .category-chip.selected { background: #fff; color: var(--header-band); }
 .category-chip:active { transform: scale(0.94); }
 
+/* Search box inside the blue header band (Moves tab) */
+.band-search {
+  margin: 14px 0 0; padding: 10px 14px; border-radius: 999px; border: none;
+  background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 16px;
+}
+.band-search::placeholder { color: #b8cde3; }
+.figure .kettlebell-handle { stroke: var(--action); stroke-width: 1.6; fill: none; }
+.figure .handle { fill: #c9d4dc; }
+
 /* The move picker sheet */
 #move-picker {
   position: fixed; inset: 0; z-index: 45;

@@ -12,7 +12,7 @@ import {
   drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrateLoggedWorkout, refreshCrewsInBackground,
 } from "./crew-screens.js";
 import { drawGoalsTab, buildGoalStripHtml, celebrateNewGoalsAndAwards } from "./goal-screens.js";
-import { openMovePicker, buildCategoryChipsHtml, isMoveInCategory } from "./move-picker.js";
+import { openMovePicker, buildCategoryChipsHtml, isMoveInCategory, doesMoveMatchSearch } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
 const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -716,12 +716,22 @@ function deletePlan() {
 // Moves tab (every stick figure, tap one to watch it big)
 // ============================================================
 
-const MOVE_GROUPS_IN_ORDER = ["Strength", "Core", "Cardio", "Warm-up", "Stretches"];
+const MOVE_GROUPS_IN_ORDER = ["Strength", "Core", "Cardio", "Warm-up", "Mobility", "Stretches"];
 let movesTabCategoryName = "All";
+let movesTabSearchText = "";
 
 function drawMovesTab() {
+  const categoryChipsHtml = buildCategoryChipsHtml(movesTabCategoryName, `data-action="filter-moves"`, { includeMine: false });
+  const searchBoxHtml = `<input id="moves-tab-search" class="band-search" type="search" placeholder="Search ${MOVES.length} moves" autocomplete="off" value="${escapeHtml(movesTabSearchText)}">`;
+  return `
+    ${buildHeaderBandHtml("Moves", "Tap one to watch it", "", searchBoxHtml + categoryChipsHtml)}
+    <div class="tab-body" id="moves-tab-body">${buildMoveGroupsHtml()}</div>`;
+}
+
+function buildMoveGroupsHtml() {
   const groupsHtml = MOVE_GROUPS_IN_ORDER.map((groupName) => {
-    const movesInGroup = MOVES.filter((move) => move.group === groupName && isMoveInCategory(move, movesTabCategoryName));
+    const movesInGroup = MOVES.filter((move) => move.group === groupName
+      && isMoveInCategory(move, movesTabCategoryName) && doesMoveMatchSearch(move, movesTabSearchText));
     if (movesInGroup.length === 0) return "";
     const moveTilesHtml = movesInGroup.map((move) => `
       <button class="move-tile" data-action="open-move" data-move="${move.id}">
@@ -731,11 +741,15 @@ function drawMovesTab() {
       </button>`).join("");
     return `<h2 class="move-group-title">${groupName}</h2><div class="move-grid">${moveTilesHtml}</div>`;
   }).join("");
-  const categoryChipsHtml = buildCategoryChipsHtml(movesTabCategoryName, `data-action="filter-moves"`, { includeMine: false });
-  return `
-    ${buildHeaderBandHtml("Moves", "Tap one to watch it", "", categoryChipsHtml)}
-    <div class="tab-body">${groupsHtml}</div>`;
+  return groupsHtml || `<p class="muted picker-empty">No match</p>`;
 }
+
+// Typing only redraws the tiles, so the search box keeps its focus and the keyboard stays up.
+document.addEventListener("input", (event) => {
+  if (event.target.id !== "moves-tab-search") return;
+  movesTabSearchText = event.target.value;
+  element("moves-tab-body").innerHTML = buildMoveGroupsHtml();
+});
 
 // From a plan row, the sheet also shows the target and a Mark as done button.
 let moveSheetCheckKey = null;

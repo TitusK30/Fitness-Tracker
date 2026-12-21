@@ -4,11 +4,14 @@
 //   h head, n neck/shoulders, p hips, k1/f1 near knee/foot, k2/f2 far knee/foot,
 //   e1/w1 near elbow/wrist, e2/w2 far elbow/wrist. A far joint left out copies the near one.
 
+import { buildMoreMoves } from "./move-library.js";
+
 const STANDING = {
   h: [50, 14], n: [50, 25], p: [50, 53], k1: [50, 72], f1: [50, 91], e1: [54, 39], w1: [57, 52],
 };
 
-// Gear drawn at the near hand: plate (barbell seen end-on), dumbbell, hammer (dumbbell held upright), ball, or board (kickboard).
+// Gear drawn at the near hand: plate (barbell seen end-on), dumbbell, hammer (dumbbell held upright), ball, board (kickboard),
+// kettlebell, or handle (a machine or cable grip).
 // gearInBothHands also draws it at the far hand.
 // Props are drawn once and never move (bench, pull-up bar, bike, water).
 // cableFrom is a pulley point: a thin cable runs from it to the near hand.
@@ -441,13 +444,19 @@ export const MOVES = [
   },
 ];
 
+// Hundreds more moves (move-library.js), many of them equipment versions of the moves above.
+MOVES.push(...buildMoreMoves(MOVES));
+
 // Which figure stands for each built-in activity type. Custom types get a jumping jack.
 const MOVE_FOR_ACTIVITY_TYPE = {
   lift: "deadlift", run: "run", bike: "bike", swim: "swim", basketball: "basketball", other: "stretch",
 };
 
+const MOVES_BY_ID = new Map(MOVES.map((move) => [move.id, move]));
+const MOVES_BY_LOWER_CASE_NAME = new Map(MOVES.map((move) => [move.name.toLowerCase(), move]));
+
 export function findMove(moveId) {
-  return MOVES.find((move) => move.id === moveId);
+  return MOVES_BY_ID.get(moveId);
 }
 
 // "Romanian deadlift" -> deadlift, "Bulgarian split squat" -> lunge. Unknown lifts show a curl.
@@ -460,9 +469,11 @@ export function findMoveIdByName(exerciseName) {
   return findMoveIdByLongestMatchingWord(exerciseName);
 }
 
-// The longest matching word wins, so "split squat" beats "squat".
+// A move's exact name always finds its own figure. Otherwise the longest matching word wins, so "split squat" beats "squat".
 function findMoveIdByLongestMatchingWord(name) {
   const lowerCaseName = String(name ?? "").toLowerCase();
+  const moveWithThisExactName = MOVES_BY_LOWER_CASE_NAME.get(lowerCaseName.trim());
+  if (moveWithThisExactName) return moveWithThisExactName.id;
   let bestMoveId = null;
   let bestWordLength = 0;
   for (const move of MOVES) {
@@ -490,16 +501,24 @@ const LIMB_SEGMENTS = [
   ["p", "k1", "near"], ["k1", "f1", "near"], ["n", "e1", "near"], ["e1", "w1", "near"],
 ];
 
+// Moves whose poses have toe points (t1, t2) also draw feet, for calf, shin and foot work.
+function getLimbSegments(move) {
+  if (!move.startPose.t1) return LIMB_SEGMENTS;
+  return [["f2", "t2", "far"], ...LIMB_SEGMENTS, ["f1", "t1", "near"]];
+}
+
 // isStill: draw the end pose and never move (small thumbnails in lists).
 export function buildFigureSvg(moveId, { isStill = false } = {}) {
   const move = findMove(moveId) ?? findMove("jumpingjack");
-  const limbLines = LIMB_SEGMENTS.map(([, , depth]) => `<line class="limb ${depth}"/>`).join("");
+  const limbLines = getLimbSegments(move).map(([, , depth]) => `<line class="limb ${depth}"/>`).join("");
   const gearHtml = {
     plate: `<g class="gear"><circle r="6" class="plate"/><circle r="1.6" class="plate-hole"/></g>`,
     dumbbell: `<g class="gear"><rect x="-5" y="-2.5" width="10" height="5" rx="1.5" class="plate"/></g>`,
     hammer: `<g class="gear"><rect x="-2.5" y="-5" width="5" height="10" rx="1.5" class="plate"/></g>`,
     ball: `<g class="gear"><circle r="6" class="ball"/><path d="M-6 0h12M0-6v12" class="ball-seam"/></g>`,
     board: `<g class="gear"><rect x="-3" y="-3" width="15" height="6" rx="2" class="board"/></g>`,
+    kettlebell: `<g class="gear"><path d="M-3 1.5a3 3 0 0 1 6 0" class="kettlebell-handle"/><circle cy="5" r="4.5" class="plate"/></g>`,
+    handle: `<g class="gear"><rect x="-1.5" y="-4.5" width="3" height="9" rx="1.5" class="handle"/></g>`,
   }[move.gear] ?? "";
   const farHandGearHtml = move.gearInBothHands ? gearHtml.replace('class="gear"', 'class="gear far-hand"') : "";
   const cableHtml = move.cableFrom ? `<line class="cable"/>` : "";
@@ -517,7 +536,9 @@ export function buildFigureSvg(moveId, { isStill = false } = {}) {
 }
 
 function fillInFarJoints(pose) {
-  return { ...pose, k2: pose.k2 ?? pose.k1, f2: pose.f2 ?? pose.f1, e2: pose.e2 ?? pose.e1, w2: pose.w2 ?? pose.w1 };
+  const filledPose = { ...pose, k2: pose.k2 ?? pose.k1, f2: pose.f2 ?? pose.f1, e2: pose.e2 ?? pose.e1, w2: pose.w2 ?? pose.w1 };
+  if (pose.t1) filledPose.t2 = pose.t2 ?? pose.t1;
+  return filledPose;
 }
 
 function blendPoses(startPose, endPose, amount) {
@@ -533,7 +554,7 @@ function blendPoses(startPose, endPose, amount) {
 function placeFigure(figureSvg, move, amount) {
   const pose = blendPoses(fillInFarJoints(move.startPose), fillInFarJoints(move.endPose), amount);
   const limbLines = figureSvg.querySelectorAll(".limb");
-  LIMB_SEGMENTS.forEach(([fromJoint, toJoint], index) => {
+  getLimbSegments(move).forEach(([fromJoint, toJoint], index) => {
     limbLines[index].setAttribute("x1", pose[fromJoint][0]);
     limbLines[index].setAttribute("y1", pose[fromJoint][1]);
     limbLines[index].setAttribute("x2", pose[toJoint][0]);
@@ -559,17 +580,29 @@ const SECONDS_PER_REP = 2.4;
 const progressThroughRep = new WeakMap();
 let lastFrameTime = performance.now();
 
+// With hundreds of figures in a list, only the ones you can see are moved each frame.
+const figuresOffScreen = new WeakSet();
+const watchedFigures = new WeakSet();
+const offScreenWatcher = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.isIntersecting) figuresOffScreen.delete(entry.target);
+    else figuresOffScreen.add(entry.target);
+  }
+}, { rootMargin: "200px" });
+
 function moveAllFigures(frameTime) {
   const secondsSinceLastFrame = Math.min((frameTime - lastFrameTime) / 1000, 0.1);
   lastFrameTime = frameTime;
 
   for (const figureSvg of document.querySelectorAll("svg.figure")) {
+    if (!watchedFigures.has(figureSvg)) { watchedFigures.add(figureSvg); offScreenWatcher.observe(figureSvg); }
     const move = findMove(figureSvg.dataset.move);
     if (figureSvg.hasAttribute("data-still")) {
       if (!progressThroughRep.has(figureSvg)) placeFigure(figureSvg, move, 1);
       progressThroughRep.set(figureSvg, 0);
       continue;
     }
+    if (figuresOffScreen.has(figureSvg) && progressThroughRep.has(figureSvg)) continue;
     let repProgress = progressThroughRep.get(figureSvg) ?? 0;
     if (!figureSvg.hasAttribute("data-paused")) {
       const speed = figureSvg.hasAttribute("data-slow") ? 1 / 3 : 1;
