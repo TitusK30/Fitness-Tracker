@@ -27,6 +27,7 @@ import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { getRaceDayOnDate } from "./race-plan.js";
 import { drawChatTab } from "./chat-screens.js";
+import { getMondayOfDate, addUpWorkouts, buildTotalsTilesHtml, buildActivityGridHtml } from "./week-stats.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
@@ -35,6 +36,8 @@ const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "F
 let currentTab = "today";
 let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built on the Plan tab
 let expandedSavedWorkoutIds = new Set(); // Workouts tab cards opened by a tap (all closed again when you switch tabs)
+let expandedHistoryWorkoutIds = new Set(); // History cards opened by a tap (same idea)
+let historyTypeFilter = "all";            // History: "all" or one activity type id
 
 // The sheet does two jobs: logging a workout, or building a saved workout.
 let sheetMode = "log";                  // "log" or "saved-workout"
@@ -110,9 +113,21 @@ export function redrawCurrentTab({ onlyTab = null } = {}) {
 function goToTab(tabName) {
   currentTab = tabName;
   expandedSavedWorkoutIds.clear();
+  expandedHistoryWorkoutIds.clear();
+  if (tabName !== "history") historyTypeFilter = "all";
   drawCurrentTab();
+  playTabEnterAnimation();
   window.scrollTo(0, 0);
   if (tabName === "crew") refreshCrewsInBackground();
+}
+
+// Switching tabs: the cards float up one after another. Redraws (checking a row off) don't replay it.
+function playTabEnterAnimation() {
+  screenElement.classList.remove("is-entering");
+  void screenElement.offsetWidth; // restart the animation
+  screenElement.classList.add("is-entering");
+  clearTimeout(playTabEnterAnimation.timer);
+  playTabEnterAnimation.timer = setTimeout(() => screenElement.classList.remove("is-entering"), 700);
 }
 
 // One click handler for every button on the tabs. Each button says what it does in data-action.
@@ -140,7 +155,16 @@ document.addEventListener("click", (event) => {
   if (action === "add-to-day") { closePlanWorkoutPicker(); addWorkoutToPlanDay(id); }
   if (action === "remove-from-day") removeWorkoutFromPlanDay(Number(actionButton.dataset.index));
   if (action === "move-up-in-day") moveWorkoutUpInPlanDay(Number(actionButton.dataset.index));
-  if (action === "toggle-check") { toggleCheckedItem(actionButton.dataset.checkKey); drawCurrentTab(); }
+  if (action === "toggle-check") {
+    const checkKey = actionButton.dataset.checkKey;
+    toggleCheckedItem(checkKey);
+    drawCurrentTab();
+    screenElement.querySelector(`.check-circle[data-check-key="${checkKey}"]`)?.classList.add("just-tapped"); // a little pop
+  }
+  if (action === "toggle-history-card") toggleHistoryCard(actionButton);
+  if (action === "filter-history") { historyTypeFilter = actionButton.dataset.type; expandedHistoryWorkoutIds.clear(); drawCurrentTab(); }
+  if (action === "log-again") logWorkoutAgain(id);
+  if (action === "copy-saved-workout") copySavedWorkout(id);
   if (action === "open-move") openMoveSheet(actionButton.dataset.move, actionButton.dataset);
   if (action === "close-move") closeMoveSheet();
   if (action === "open-moves-filter") openMovesTabFilter();
@@ -256,7 +280,19 @@ function drawTodayTab() {
       ${buildRaceTodayHtml()}
       ${data.racePlan && !data.plan ? buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true }) : buildTodayCardHtml()}
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
+      ${buildThisWeekTotalsHtml(thisWeekDates)}
       ${buildGoalStripHtml()}
+    </div>`;
+}
+
+// "This week": big numbers for what you've done Mon-Sun so far. Hidden until there's something to show.
+function buildThisWeekTotalsHtml(thisWeekDates) {
+  const thisWeeksWorkouts = thisWeekDates.flatMap(findWorkoutsOnDate);
+  if (thisWeeksWorkouts.length === 0) return "";
+  return `
+    <div class="card this-week-card">
+      <div class="section-label">This week</div>
+      ${buildTotalsTilesHtml(addUpWorkouts(thisWeeksWorkouts))}
     </div>`;
 }
 
@@ -594,23 +630,70 @@ function drawHistoryTab() {
       <div class="tab-body empty-state">${buildFigureStageHtml("run", "medium")}<p>No workouts yet</p></div>`;
   }
 
-  let historyHtml = `${buildHeaderBandHtml("History", `${newestFirst.length} workout${newestFirst.length === 1 ? "" : "s"}`)}<div class="tab-body">`;
+  // Type chips: All, then each type you've logged. Tap one to see only those.
+  const loggedTypeIds = [...new Set(newestFirst.map((workout) => workout.activityTypeId))];
+  if (!loggedTypeIds.includes(historyTypeFilter)) historyTypeFilter = "all";
+  const filterChipsHtml = loggedTypeIds.length < 2 ? "" : `
+    <div class="history-filters">
+      <button class="history-filter ${historyTypeFilter === "all" ? "selected" : ""}" data-action="filter-history" data-type="all">All</button>
+      ${loggedTypeIds.map((typeId) => {
+        const activityType = findActivityType(typeId);
+        return `<button class="history-filter ${historyTypeFilter === typeId ? "selected" : ""}" style="--type-color:${activityType?.color ?? "#5b6b78"}"
+          data-action="filter-history" data-type="${typeId}">${escapeHtml(activityType?.name ?? "Workout")}</button>`;
+      }).join("")}
+    </div>`;
+  const shownWorkouts = historyTypeFilter === "all" ? newestFirst : newestFirst.filter((workout) => workout.activityTypeId === historyTypeFilter);
+
+  // Grouped by week (Mon-Sun) with the week's totals, then by day.
+  const thisMonday = getMondayOfThisCentralWeek();
+  let weeksHtml = "";
+  let previousMonday = "";
   let previousDayLabel = "";
-  for (const workout of newestFirst) {
+  for (const workout of shownWorkouts) {
+    const workoutDate = getCentralDate(workout.performedAt);
+    const mondayDate = getMondayOfDate(workoutDate);
+    if (mondayDate !== previousMonday) {
+      const workoutsThatWeek = shownWorkouts.filter((eachWorkout) => getMondayOfDate(getCentralDate(eachWorkout.performedAt)) === mondayDate);
+      weeksHtml += `
+        <div class="week-heading">
+          <span>${describeWeek(mondayDate, thisMonday)}</span>
+          ${buildTotalsTilesHtml(addUpWorkouts(workoutsThatWeek), { isCompact: true })}
+        </div>`;
+      previousMonday = mondayDate;
+      previousDayLabel = "";
+    }
     const dayLabel = formatCentralDay(workout.performedAt);
     if (dayLabel !== previousDayLabel) {
-      historyHtml += `<div class="day-heading">${dayLabel}</div>`;
+      weeksHtml += `<div class="day-heading">${dayLabel}</div>`;
       previousDayLabel = dayLabel;
     }
-    historyHtml += buildWorkoutCardHtml(workout);
+    weeksHtml += buildWorkoutCardHtml(workout);
   }
-  return historyHtml + `</div>`;
+
+  return `
+    ${buildHeaderBandHtml("History", `${newestFirst.length} workout${newestFirst.length === 1 ? "" : "s"}`, "", buildActivityGridHtml(newestFirst, 20))}
+    <div class="tab-body">
+      ${filterChipsHtml}
+      ${weeksHtml}
+    </div>`;
 }
 
+// "This week", "Last week", or "Dec 7 – 13".
+function describeWeek(mondayDate, thisMonday) {
+  if (mondayDate === thisMonday) return "This week";
+  if (mondayDate === addDaysToDate(thisMonday, -7)) return "Last week";
+  const formatShort = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+  return `${formatShort(mondayDate)} – ${formatShort(addDaysToDate(mondayDate, 6))}`;
+}
+
+// Closed: figure, title, time, stats, and tiny figures for a lift's moves. Tap to open the moves, ↻ Again and ✕.
 function buildWorkoutCardHtml(workout) {
   const activityType = findActivityType(workout.activityTypeId);
   const typeName = activityType?.name ?? "Workout";
+  const typeColor = activityType?.color ?? "#5b6b78";
   const details = workout.details ?? {};
+  const exerciseSets = details.exercise_sets ?? [];
+  const isExpanded = expandedHistoryWorkoutIds.has(workout.id);
 
   const workoutTitle = details.activity_name || findSavedWorkout(workout.savedWorkoutId)?.name || typeName;
   const paceOrSpeed = describePaceOrSpeed(typeName, details.distance_miles, workout.durationMinutes);
@@ -620,25 +703,63 @@ function buildWorkoutCardHtml(workout) {
     details.stroke,
     workout.durationMinutes && `◷ ${workout.durationMinutes} min`,
     paceOrSpeed,
-    workout.howItFelt && `${"●".repeat(workout.howItFelt)}${"○".repeat(5 - workout.howItFelt)}`,
+    exerciseSets.length && `${exerciseSets.length} ${exerciseSets.length === 1 ? "move" : "moves"}`,
   ]);
+  const feltDotsHtml = workout.howItFelt
+    ? `<span class="felt-dots" aria-label="Felt ${workout.howItFelt} of 5">${[1, 2, 3, 4, 5].map((dotNumber) => `<i class="${dotNumber <= workout.howItFelt ? "on" : ""}"></i>`).join("")}</span>`
+    : "";
 
   return `
-    <div class="card workout-card">
-      <div class="workout-card-top">
+    <div class="card workout-card ${isExpanded ? "is-expanded" : ""}" style="--type-color:${typeColor}">
+      <div class="workout-card-top" data-action="toggle-history-card" data-id="${workout.id}" role="button" tabindex="0" aria-expanded="${isExpanded}">
         ${buildFigureStageHtml(getMoveIdForType(activityType))}
         <div class="workout-card-body">
           <div class="card-row">
             <span class="workout-title">${escapeHtml(workoutTitle)}</span>
-            <button class="icon-button" data-action="delete-workout" data-id="${workout.id}" aria-label="Delete workout">✕</button>
+            <span class="chevron history-chevron">›</span>
           </div>
-          <div class="card-heading-tags">${workoutTitle === typeName ? "" : buildTypePillHtml(activityType)}<span class="muted">${formatCentralTime(workout.performedAt)}</span></div>
+          <div class="card-heading-tags">${workoutTitle === typeName ? "" : buildTypePillHtml(activityType)}<span class="muted">${formatCentralTime(workout.performedAt)}</span>${feltDotsHtml}</div>
         </div>
       </div>
       ${statsHtml}
-      ${buildExerciseSetsHtml(details.exercise_sets)}
       ${workout.note ? `<div class="workout-note">${escapeHtml(workout.note)}</div>` : ""}
+      <div class="saved-workout-details">
+        <div class="saved-workout-details-inner">
+          ${buildExerciseSetsHtml(exerciseSets)}
+          ${workout.skippedExerciseNames?.length ? `<div class="workout-note">Skipped: ${escapeHtml(workout.skippedExerciseNames.join(", "))}</div>` : ""}
+          <div class="card-actions">
+            <button class="pill-button" data-action="log-again" data-id="${workout.id}">↻ Again</button>
+            <button class="icon-button" data-action="delete-workout" data-id="${workout.id}" aria-label="Delete workout">✕</button>
+          </div>
+        </div>
+      </div>
     </div>`;
+}
+
+function toggleHistoryCard(summaryElement) {
+  const workoutId = summaryElement.dataset.id;
+  const isNowExpanded = !expandedHistoryWorkoutIds.has(workoutId);
+  if (isNowExpanded) expandedHistoryWorkoutIds.add(workoutId);
+  else expandedHistoryWorkoutIds.delete(workoutId);
+  summaryElement.closest(".workout-card").classList.toggle("is-expanded", isNowExpanded);
+  summaryElement.setAttribute("aria-expanded", isNowExpanded);
+}
+
+// ↻ Again: the log sheet, filled in with exactly what you did that time, ready to save for now.
+function logWorkoutAgain(workoutId) {
+  const pastWorkout = data.workouts.find((workout) => workout.id === workoutId);
+  if (!pastWorkout) return;
+  const savedWorkout = findSavedWorkout(pastWorkout.savedWorkoutId);
+  openSheet({
+    mode: "log",
+    startingSavedWorkout: {
+      id: savedWorkout?.id ?? null,
+      name: savedWorkout?.name ?? pastWorkout.details?.activity_name ?? findActivityType(pastWorkout.activityTypeId)?.name ?? "Workout",
+      activityTypeId: pastWorkout.activityTypeId,
+      targetDurationMinutes: pastWorkout.durationMinutes,
+      targetDetails: structuredClone(pastWorkout.details ?? {}),
+    },
+  });
 }
 
 function buildExerciseSetsHtml(exerciseSets = []) {
@@ -679,7 +800,7 @@ function drawWorkoutsTab() {
     .join("");
 
   return `
-    ${buildHeaderBandHtml("Workouts", "Build it once, start it any time")}
+    ${buildHeaderBandHtml("Workouts", data.savedWorkouts.length ? `${data.savedWorkouts.length} saved` : "Build it once, start it any time")}
     <div class="tab-body">
       <button class="primary-button" data-action="new-saved-workout">+ New workout</button>
       ${savedWorkoutCardsHtml || `<div class="empty-state">${buildFigureStageHtml("bench", "medium")}<p>No saved workouts yet</p></div>`}
@@ -697,8 +818,9 @@ function buildCollapsibleSavedWorkoutCardHtml(savedWorkout) {
   const previewFigureCount = 5;
   const hiddenFigureCount = previewMoveIds.length - previewFigureCount;
   const whereInPlan = describeWhereInPlan(savedWorkout.id);
+  const lastDoneText = describeLastDone(savedWorkout.id);
   return `
-    <div class="card plan-card saved-workout-card ${isExpanded ? "is-expanded" : ""}">
+    <div class="card plan-card saved-workout-card ${isExpanded ? "is-expanded" : ""}" style="--type-color:${activityType?.color ?? "#5b6b78"}">
       <div class="saved-workout-summary" data-action="toggle-saved-workout" data-id="${savedWorkout.id}" role="button" tabindex="0" aria-expanded="${isExpanded}">
         <div class="saved-workout-summary-text">
           <h2 class="display-title">${escapeHtml(savedWorkout.name)}</h2>
@@ -708,19 +830,26 @@ function buildCollapsibleSavedWorkoutCardHtml(savedWorkout) {
             ${savedWorkout.targetDurationMinutes ? `<span class="time-tag">◷ ${savedWorkout.targetDurationMinutes} min</span>` : ""}
           </div>
         </div>
-        <button class="small-button" data-action="start-saved-workout" data-id="${savedWorkout.id}">Start</button>
+        <button class="start-button" data-action="start-saved-workout" data-id="${savedWorkout.id}" aria-label="Start">
+          <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        </button>
         <span class="chevron saved-workout-chevron">›</span>
       </div>
       <div class="saved-workout-preview">
         ${previewMoveIds.slice(0, previewFigureCount).map((moveId) => buildFigureStageHtml(moveId)).join("")}
         ${hiddenFigureCount > 0 ? `<span class="muted">+${hiddenFigureCount}</span>` : ""}
       </div>
-      ${whereInPlan ? `<div class="plan-where">📅 ${whereInPlan}</div>` : ""}
+      ${whereInPlan || lastDoneText ? `
+        <div class="plan-where">
+          ${whereInPlan ? `<span>📅 ${whereInPlan}</span>` : ""}
+          ${lastDoneText ? `<span class="last-done">✓ ${lastDoneText}</span>` : ""}
+        </div>` : ""}
       <div class="saved-workout-details">
         <div class="saved-workout-details-inner">
           ${buildSavedWorkoutRowsHtml(savedWorkout)}
           <div class="card-actions">
             <button class="pill-button" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
+            <button class="pill-button" data-action="copy-saved-workout" data-id="${savedWorkout.id}">⧉ Copy</button>
             <button class="icon-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}" aria-label="Delete workout">✕</button>
           </div>
         </div>
@@ -736,6 +865,33 @@ function toggleSavedWorkoutCard(summaryElement) {
   else expandedSavedWorkoutIds.delete(savedWorkoutId);
   summaryElement.closest(".saved-workout-card").classList.toggle("is-expanded", isNowExpanded);
   summaryElement.setAttribute("aria-expanded", isNowExpanded);
+}
+
+// "today", "yesterday", "5d ago", "3w ago": when this saved workout was last logged.
+function describeLastDone(savedWorkoutId) {
+  const lastPerformedAt = data.workouts
+    .filter((workout) => workout.savedWorkoutId === savedWorkoutId)
+    .reduce((latest, workout) => (workout.performedAt > latest ? workout.performedAt : latest), "");
+  if (!lastPerformedAt) return "";
+  const daysAgo = countDaysBetween(getCentralDate(lastPerformedAt), getTodayCentralDate());
+  if (daysAgo <= 0) return "today";
+  if (daysAgo === 1) return "yesterday";
+  return daysAgo < 14 ? `${daysAgo}d ago` : `${Math.floor(daysAgo / 7)}w ago`;
+}
+
+// ⧉ Copy: a new saved workout with the same moves, named "Push Day 2". Opens it so you can tweak it.
+function copySavedWorkout(savedWorkoutId) {
+  const originalWorkout = findSavedWorkout(savedWorkoutId);
+  if (!originalWorkout) return;
+  const takenNames = new Set(data.savedWorkouts.map((savedWorkout) => savedWorkout.name));
+  let copyNumber = 2;
+  while (takenNames.has(`${originalWorkout.name} ${copyNumber}`)) copyNumber += 1;
+  const copiedWorkout = { ...structuredClone(originalWorkout), id: newId(), name: `${originalWorkout.name} ${copyNumber}` };
+  data.savedWorkouts.push(copiedWorkout);
+  saveData();
+  expandedSavedWorkoutIds.add(copiedWorkout.id);
+  drawCurrentTab();
+  openSheet({ mode: "saved-workout", savedWorkoutToEdit: copiedWorkout });
 }
 
 function deleteSavedWorkout(savedWorkoutId) {

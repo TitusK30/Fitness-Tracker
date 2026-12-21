@@ -1372,3 +1372,124 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .agent-footnote a { color: var(--blue); }
 .menu-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .agent-row.is-new, .agent-orb, .agent-suggestion, .agent-chat-item, .agent-result { animation: none; } }
+
+/* ============================================================
+   Polish (Today, History, Workouts): soft type-color glows, springy taps,
+   cards that float in when you switch tabs, a pop when you check a row off.
+   ============================================================ */
+:root { --spring: cubic-bezier(0.34, 1.56, 0.64, 1); --ease-out: cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Every tappable thing gives a little squeeze under your finger and springs back */
+.primary-button, .small-button, .pill-button, .start-button, .done-button, .edit-done-button, .icon-button,
+.exercise-row, .check-circle, .week-strip-day, .history-filter, .saved-workout-summary, .workout-card-top, .order-chip {
+  transition: transform 0.35s var(--spring), background-color 0.2s, opacity 0.2s, box-shadow 0.2s;
+}
+.primary-button:active, .small-button:active, .pill-button:active, .done-button:active, .history-filter:active { transform: scale(0.96); transition-duration: 0.08s; }
+.start-button:active, .icon-button:active, .edit-done-button:active, .check-circle:active, .week-strip-day:active { transform: scale(0.88); transition-duration: 0.08s; }
+.exercise-row:active { background: rgba(255, 255, 255, 0.04); }
+.saved-workout-summary:active, .workout-card-top:active { transform: scale(0.985); transition-duration: 0.08s; }
+.primary-button { background: linear-gradient(180deg, #f65b43, var(--action)); }
+.done-button { background: linear-gradient(180deg, #f65b43, var(--action)); }
+
+/* Cards float up one after another when a tab opens */
+#screen.is-entering .tab-body > * { animation: float-in 0.45s var(--ease-out) both; }
+#screen.is-entering .tab-body > :nth-child(2) { animation-delay: 0.04s; }
+#screen.is-entering .tab-body > :nth-child(3) { animation-delay: 0.08s; }
+#screen.is-entering .tab-body > :nth-child(4) { animation-delay: 0.12s; }
+#screen.is-entering .tab-body > :nth-child(5) { animation-delay: 0.16s; }
+#screen.is-entering .tab-body > :nth-child(n+6) { animation-delay: 0.2s; }
+@keyframes float-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* Section label: small caps above a group */
+.section-label { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 8px; }
+
+/* ---------- Today ---------- */
+.week-strip-dot { transition: transform 0.35s var(--spring), background-color 0.25s, border-color 0.25s; }
+.week-strip-day.is-today .week-strip-dot { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.16); }
+.plan-block {
+  overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--type-color) 24%, var(--card)), var(--card) 120px);
+  border-color: color-mix(in srgb, var(--type-color) 30%, var(--card-edge));
+}
+.plan-block-top .block-number { box-shadow: 0 0 0 4px color-mix(in srgb, var(--type-color) 30%, transparent); }
+.check-circle { display: grid; place-items: center; }
+.plan-row.is-checked .check-circle { box-shadow: 0 0 12px color-mix(in srgb, var(--type-color) 55%, transparent); }
+.plan-row .exercise-row-text { transition: opacity 0.25s; }
+.plan-row.is-checked .exercise-row-text strong { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--type-color) 70%, transparent); text-decoration-thickness: 2px; }
+.check-circle.just-tapped { animation: check-pop 0.45s var(--spring); }
+@keyframes check-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.done-banner { animation: float-in 0.4s var(--ease-out); }
+.order-progress-bar { height: 8px; border-radius: 4px; }
+.order-progress-bar span { background: linear-gradient(90deg, var(--blue), #43d07f); transition: width 0.5s var(--ease-out); }
+
+/* Big numbers (Today "This week", History week headings) */
+.this-week-card { padding: 14px 14px 12px; }
+.totals-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.totals-tile {
+  display: flex; flex-direction: column; align-items: center; padding: 10px 4px 8px; border-radius: 14px;
+  background: color-mix(in srgb, var(--tile-color) 13%, var(--card-inner));
+  border: 1px solid color-mix(in srgb, var(--tile-color) 26%, transparent);
+}
+.totals-tile b { font: 700 26px/1 "Barlow Semi Condensed", sans-serif; }
+.totals-tile small { margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.totals-tiles.is-compact { display: flex; gap: 6px; }
+.totals-tiles.is-compact .totals-tile { flex-direction: row; align-items: baseline; gap: 4px; padding: 3px 8px; border-radius: 999px; }
+.totals-tiles.is-compact .totals-tile b { font-size: 15px; }
+.totals-tiles.is-compact .totals-tile small { margin: 0; font-size: 10px; letter-spacing: 0.04em; }
+
+/* ---------- History ---------- */
+.activity-grid-wrap { display: flex; gap: 6px; margin-top: 14px; }
+.activity-grid-days { display: grid; grid-template-rows: repeat(7, 12px); gap: 3px; font-size: 9px; font-weight: 700; color: #c4d6ea; line-height: 1; }
+.activity-grid-days span { display: flex; align-items: center; }
+.activity-grid { flex: 1; display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+.activity-cell { border-radius: 3px; background: rgba(255, 255, 255, 0.1); }
+.activity-cell.is-future { background: transparent; border: 1px dashed rgba(255, 255, 255, 0.12); }
+.activity-cell.is-today { outline: 1.5px solid #fff; outline-offset: 1px; }
+
+.history-filters { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 4px; padding: 2px 14px 6px; }
+.history-filters::-webkit-scrollbar { display: none; }
+.history-filter {
+  flex: none; padding: 7px 14px; border-radius: 999px; font-size: 15px; font-weight: 700;
+  background: var(--card); border: 1px solid var(--card-edge); color: #c4d6ea;
+}
+.history-filter.selected { background: var(--type-color, var(--blue)); border-color: var(--type-color, var(--blue)); color: #fff; }
+
+.week-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 22px 2px 4px; font: 700 22px/1.1 "Barlow Semi Condensed", sans-serif;
+}
+.history-filters + .week-heading, .tab-body > .week-heading:first-child { margin-top: 8px; }
+.day-heading { font-size: 15px; color: var(--muted); letter-spacing: 0.02em; margin: 12px 2px 8px; }
+
+.workout-card { position: relative; overflow: hidden; padding-left: 18px; }
+.workout-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--type-color); }
+.workout-card-top { cursor: pointer; }
+.history-chevron { transition: transform 0.25s ease; }
+.workout-card.is-expanded .history-chevron { transform: rotate(90deg); }
+.workout-card .saved-workout-details { margin: 0 -14px 0 -18px; }
+.workout-card .saved-workout-details-inner { padding: 0 14px 0 18px; }
+.workout-card.is-expanded .saved-workout-details { grid-template-rows: 1fr; }
+.workout-card .saved-workout-details .exercise-list { margin: 12px -14px 0 -18px; }
+.workout-card .stat-chip { background: color-mix(in srgb, var(--type-color) 10%, var(--card-inner)); }
+.felt-dots { display: inline-flex; gap: 3px; margin-left: auto; }
+.felt-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
+.felt-dots i.on { background: var(--type-color); }
+
+/* ---------- Workouts ---------- */
+.saved-workout-card { position: relative; overflow: hidden; padding-left: 18px; }
+.saved-workout-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--type-color); }
+.saved-workout-card .saved-workout-details { margin: 0 -14px 0 -18px; }
+.saved-workout-card .saved-workout-details-inner { padding: 0 14px 0 18px; }
+.saved-workout-card .exercise-list { margin: 0 -14px 0 -18px; }
+.start-button {
+  flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%;
+  background: linear-gradient(180deg, #f65b43, var(--action)); color: #fff;
+  box-shadow: 0 6px 16px rgba(242, 72, 47, 0.3);
+}
+.start-button svg { width: 22px; height: 22px; fill: currentColor; margin-left: 3px; }
+.saved-workout-card .plan-where { display: flex; gap: 14px; flex-wrap: wrap; }
+.last-done { color: #43d07f; }
+
+@media (prefers-reduced-motion: reduce) {
+  #screen.is-entering .tab-body > *, .check-circle.just-tapped, .done-banner { animation: none; }
+}
