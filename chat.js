@@ -72,10 +72,12 @@ function describeRacePlanForModel() {
     race: RACE_TYPES[racePlan.raceType].label, raceDate: racePlan.raceDate, goalTotalMinutes: racePlan.goalMinutes ?? null,
     weekNumber, totalWeeks: getEffectiveWeeks(racePlan).length, overallPace: getOverallPace(racePlan),
     thisWeek: weekProgress && {
-      pace: getWeekPace(weekProgress, todayDate), doneDays: weekProgress.doneDayCount, requiredDays: weekProgress.requiredDayCount,
-      days: weekProgress.dayStates.map((day) => ({
-        D: day.dayNumber, date: day.date, done: day.isDone,
-        sessions: day.sessions.map((session) => `${session.sport} ${session.style ?? ""} ${describeSessionAmount(session)}`.replace(/\s+/g, " ").trim()),
+      pace: getWeekPace(weekProgress, todayDate), sessionsDone: weekProgress.doneSessionCount, sessionsInWeek: weekProgress.requiredSessionCount,
+      note: "A checklist: sessions can be done in any order on any day. usualDay is only a hint, never late or missed.",
+      sessions: weekProgress.sessions.map((session) => ({
+        session: `${session.sport} ${session.style ?? ""} ${describeSessionAmount(session)}`.replace(/\s+/g, " ").trim(),
+        usualDay: session.hintDate, done: session.isDone, doneOn: session.workout ? getCentralDate(session.workout.performedAt) : undefined,
+        optional: session.isOptional || undefined,
       })),
     },
     projectedFinishMinutes: roundTo(projection.totalMinutes),

@@ -51,17 +51,14 @@ function findGoalById(goalId) {
   return goal;
 }
 
-// The next not-logged session of a sport in this week's race plan (D#), or null.
+// An open session of a sport on this week's race checklist, or null.
 export function findNextOpenRaceSession(sport, getWeekProgress, getCurrentWeekNumber) {
   const racePlan = data.racePlan;
   if (!racePlan) return null;
   const weekNumber = getCurrentWeekNumber(racePlan);
   const weekProgress = weekNumber >= 1 ? getWeekProgress(weekNumber, racePlan) : null;
-  for (const day of weekProgress?.dayStates ?? []) {
-    const sessionIndex = day.sessions.findIndex((session, index) => session.sport === sport && !day.workouts[index]);
-    if (sessionIndex >= 0 && !day.isDone) return { weekNumber, dayNumber: day.dayNumber, sessionIndex };
-  }
-  return null;
+  const session = weekProgress?.sessions.find((eachSession) => eachSession.category === sport && !eachSession.isDone);
+  return session ? { weekNumber, sessionKey: session.key } : null;
 }
 
 // A goal that has a plan keeps its training weekdays; the ramp starts one step up and the plan stretches to the deadline.
@@ -75,7 +72,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
   return {
     log_workout: {
       help: `{"do":"log_workout","type":"run|bike|swim|lift|basketball|other|<custom type id>","minutes":54.53,"miles":10.2,"yards":1000,"stroke":"Freestyle","activity_name":"for other","note":"","exercises":[{"exercise_name":"","sets":3,"reps":8,"weight_lbs":135}],"race_next":false}
-  Log something the person already did, as of now. Leave out what they did not say. race_next true ONLY if they want it logged as their next race plan day (D#), for run, bike, swim or lift.`,
+  Log something the person already did, as of now. Leave out what they did not say. race_next true ONLY if they want it checked off on this week's race plan list, for run, bike, swim or lift (any swim/ride/run/lift logged this week counts anyway).`,
       run(action) {
         const activityType = findActivityType(action.type);
         if (!activityType) throw new Error(`I don't know the activity "${action.type}".`);
@@ -88,8 +85,8 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         let raceNote = "";
         if (action.race_next) {
           const nextSession = findNextOpenSession(activityType.id === "lift" ? "strength" : activityType.id);
-          if (nextSession) { workout.raceSession = nextSession; raceNote = ` as D${nextSession.dayNumber}`; }
-          else raceNote = " (no open race day for it, so just logged)";
+          if (nextSession) { workout.raceSession = nextSession; raceNote = " on this week's race list"; }
+          else raceNote = " (nothing of that kind left on this week's race list, so just logged)";
         }
         rememberExerciseNames((details.exercise_sets ?? []).map((set) => set.exercise_name));
         logWorkout(workout);
