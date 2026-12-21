@@ -13,6 +13,7 @@ const POPUPS = [
   // Full-screen popups: the whole popup slides down, and the drag bar sits in the header.
   { overlayId: "log-sheet",    movingPartSelector: null, closeButtonSelector: "#cancel-log-button",           dragBarParentSelector: ".sheet-header" },
   { overlayId: "goal-sheet",   movingPartSelector: null, closeButtonSelector: "[data-goal-action='cancel-goal']", dragBarParentSelector: ".sheet-header" },
+  { overlayId: "race-sheet",   movingPartSelector: null, closeButtonSelector: "[data-race-action='cancel-setup']", dragBarParentSelector: ".sheet-header" },
 ];
 
 const DRAG_DISTANCE_THAT_CLOSES = 110;   // pixels pulled down
