@@ -1225,3 +1225,21 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 @keyframes today-hero-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 @keyframes today-hero-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .today-hero-glow, .today-hero-star { animation: none; } }
+
+/* ---------- Workouts tab: cards start closed, tap the top to slide open ---------- */
+.saved-workout-summary { display: flex; align-items: center; gap: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.saved-workout-summary-text { flex: 1; min-width: 0; }
+.saved-workout-summary-text .display-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-workout-summary .small-button { flex: none; padding: 8px 16px; }
+.saved-workout-chevron { transition: transform 0.25s ease; }
+.saved-workout-card.is-expanded .saved-workout-chevron { transform: rotate(90deg); }
+.saved-workout-preview { display: flex; align-items: center; gap: 6px; margin-top: 10px; transition: opacity 0.2s ease; }
+.saved-workout-preview .figure-stage.small { width: 36px; height: 36px; border-radius: 8px; }
+.saved-workout-preview .figure-stage.small .figure { padding: 2px; }
+.saved-workout-card.is-expanded .saved-workout-preview { display: none; }
+.saved-workout-card .plan-where { margin: 8px 0 0; }
+.saved-workout-details { margin: 0 -14px; display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.3s ease; }
+.saved-workout-details-inner { overflow: hidden; min-height: 0; padding: 0 14px; }
+.saved-workout-card.is-expanded .saved-workout-details { grid-template-rows: 1fr; }
+.saved-workout-details-inner > :first-child { margin-top: 12px; }
+.saved-workout-details .exercise-list { margin-bottom: 0; }
