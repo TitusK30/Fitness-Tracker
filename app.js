@@ -52,8 +52,8 @@ const TABS = [
 
 function buildTabButtonsHtml() {
   return TABS.map((tab) => `
-    <button data-action="go-tab" data-tab="${tab.name}">
-      <span class="tab-icon"><svg viewBox="0 0 24 24">${tab.iconSvg}</svg></span>${tab.label}
+    <button data-action="go-tab" data-tab="${tab.name}" aria-label="${tab.label}">
+      <span class="tab-icon"><svg viewBox="0 0 24 24">${tab.iconSvg}</svg></span><span class="tab-label">${tab.label}</span>
     </button>`).join("");
 }
 element("tab-bar").innerHTML = buildTabButtonsHtml();
@@ -71,18 +71,6 @@ function closeSideMenu() {
 element("side-menu").addEventListener("click", (event) => {
   if (event.target === element("side-menu")) closeSideMenu();
 });
-
-// iOS Home Screen apps can report a screen shorter than the real one, which leaves a strip
-// under the bottom bar. Measure that strip and push the bar down over it.
-function fitTabBarToScreenBottom() {
-  const isHomeScreenApp = navigator.standalone === true;
-  const isPortrait = window.innerHeight > window.innerWidth;
-  const missingStripHeight = isHomeScreenApp && isPortrait ? screen.height - window.innerHeight : 0;
-  const stripToCover = missingStripHeight > 0 && missingStripHeight < 120 ? missingStripHeight : 0;
-  document.documentElement.style.setProperty("--missing-bottom-strip", `${stripToCover}px`);
-}
-fitTabBarToScreenBottom();
-window.addEventListener("resize", fitTabBarToScreenBottom);
 
 function drawCurrentTab() {
   for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-panel button")) {
