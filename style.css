@@ -19,12 +19,19 @@
   --action: #f2482f;     /* the red-orange "do it" color, also the weight plates */
   --done: #1fa35b;
   --danger: #f2482f;
-  --tab-bar-height: 66px;
+  --tab-bar-height: 58px;
   color-scheme: dark;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
+
+html { background: var(--background); }
+/* iOS Home Screen apps can open one status bar short, leaving a strip under the bottom bar.
+   Making the page at least screen-tall makes iOS grow to the full screen. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+}
 
 body {
   margin: 0;
@@ -65,7 +72,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .header-title { flex: 1; min-width: 0; }
 .menu-button {
   flex: none; align-self: flex-start; display: grid; place-items: center;
-  width: 40px; height: 40px; margin: -2px 0 0 -8px; border-radius: 50%; color: #fff;
+  width: 44px; height: 44px; margin: -4px 0 0 -10px; border-radius: 50%; color: #fff;
 }
 .menu-button:active { background: rgba(255, 255, 255, 0.14); }
 .menu-button svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
@@ -95,24 +102,24 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* ---------- Tab bar ---------- */
 #tab-bar {
-  position: fixed; inset: auto 0 calc(-1 * var(--missing-bottom-strip, 0px)) 0;
-  display: flex; justify-content: space-around;
-  height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
-  padding: 6px 4px env(safe-area-inset-bottom);
-  background: color-mix(in srgb, var(--card) 92%, transparent);
-  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: flex;
+  padding: 0 6px env(safe-area-inset-bottom);
+  background: var(--card);
   border-top: 1px solid var(--card-edge);
   z-index: 10;
 }
-/* Same color carried past the bottom edge, so no strip of page ever shows under the bar */
-#tab-bar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--card); }
+/* Each tab is one full-width, full-height tap area: no dead space between icons */
 #tab-bar button {
-  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
-  font-size: 12px; font-weight: 600; color: var(--muted);
+  flex: 1; min-width: 0; height: var(--tab-bar-height);
+  display: grid; place-items: center;
+  color: var(--muted);
 }
-.tab-icon { display: grid; place-items: center; width: 52px; height: 32px; border-radius: 16px; transition: background 0.2s; }
-.tab-icon svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+#tab-bar .tab-label { display: none; } /* icons only in the bar; names are in the side menu */
+.tab-icon { display: grid; place-items: center; width: 48px; height: 36px; border-radius: 18px; transition: background 0.2s, transform 0.1s; }
+.tab-icon svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .tab-icon circle { fill: currentColor; stroke: none; }
+#tab-bar button:active .tab-icon { transform: scale(0.92); }
 #tab-bar button.selected { color: var(--blue); }
 #tab-bar button.selected .tab-icon { background: rgba(61, 155, 233, 0.18); }
 
@@ -126,13 +133,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #side-menu-panel {
   position: absolute; top: 0; bottom: 0; left: 0; width: min(78vw, 300px);
   display: flex; flex-direction: column; gap: 4px;
-  padding: calc(env(safe-area-inset-top) + 24px) 12px 24px;
+  padding: calc(env(safe-area-inset-top) + 24px) 12px calc(env(safe-area-inset-bottom) + 24px);
+  overflow-y: auto;
   background: var(--card); border-right: 1px solid var(--card-edge);
   transition: transform 0.25s ease-out;
 }
 #side-menu.side-menu-closed #side-menu-panel { transform: translateX(-100%); }
 #side-menu-panel button {
-  display: flex; align-items: center; gap: 14px; padding: 8px 10px; border-radius: 14px;
+  display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 10px; border-radius: 14px;
   font-size: 19px; font-weight: 600; color: var(--muted); text-align: left;
 }
 #side-menu-panel button.selected { color: var(--blue); background: rgba(61, 155, 233, 0.12); }
@@ -447,8 +455,6 @@ button.week-strip-day { color: #c4d6ea; }
    Streaks and crews (modeled on the Holy Bible app's flame and Together page)
    ============================================================ */
 :root { --flame: #ff9a1f; --flame-core: #ffd25a; --ice-a: #dff3ff; --ice-b: #8fcdf2; }
-#tab-bar button { font-size: 11px; }
-.tab-icon { width: 46px; }
 
 .header-right { display: flex; align-items: center; gap: 10px; }
 .flame-button { display: grid; place-items: center; }
