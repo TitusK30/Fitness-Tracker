@@ -1609,3 +1609,11 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
   .goal-ring .goal-ring-fill { animation: none; }
   .goal-details, .goal-details-inner { transition: none; }
 }
+
+/* ---------- Backup box (bottom of the side menu) ---------- */
+#side-menu-tabs { display: flex; flex-direction: column; gap: 4px; }
+#backup-box { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--card-edge); display: flex; flex-direction: column; gap: 6px; }
+#backup-box h3 { margin: 0 10px; font-size: 14px; color: var(--muted); text-transform: uppercase; }
+#side-menu-panel #backup-box button { min-height: 44px; font-size: 17px; }
+#backup-message, #backup-box small { margin: 0 10px; font-size: 14px; color: var(--muted); }
+#backup-confirm-buttons { display: flex; flex-direction: column; gap: 4px; }

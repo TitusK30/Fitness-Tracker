@@ -24,7 +24,18 @@
 
   <!-- Side menu: slides in from the left when the three-bar button is tapped -->
   <div id="side-menu" class="side-menu-closed" aria-hidden="true">
-    <nav id="side-menu-panel"></nav>
+    <div id="side-menu-panel">
+      <nav id="side-menu-tabs"></nav>
+      <div id="backup-box">
+        <h3>Backup</h3>
+        <button data-backup-action="save">Save my data</button>
+        <button data-backup-action="restore">Restore from file</button>
+        <input id="backup-file-input" type="file" accept=".json,application/json" hidden>
+        <p id="backup-message"></p>
+        <div id="backup-confirm-buttons"></div>
+        <small>The file includes your crew secret and chat key. Keep it private.</small>
+      </div>
+    </div>
   </div>
 
   <!-- Move sheet: a big animated stick figure for one exercise -->
@@ -171,6 +182,7 @@
 
   <datalist id="exercise-options"></datalist>
 
+  <script type="module" src="backup.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
