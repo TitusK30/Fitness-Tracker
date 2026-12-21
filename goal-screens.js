@@ -6,7 +6,7 @@ import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from
 import {
   GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalUnit, getGoalSubjectName, measureGoal, measureGoalStart,
   getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
-  computeAwardLadders, getEarnedAwardKeys, findPersonalRecords,
+  computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal,
 } from "./goals.js";
 import { openMovePicker } from "./move-picker.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
@@ -53,8 +53,23 @@ function describeGoalTarget(goal) {
     const raceLabel = RACE_DISTANCES.find((raceDistance) => raceDistance.miles === goal.distanceMiles)?.label ?? `${goal.distanceMiles} mi`;
     return `${raceLabel} in ${formatMinutesAsClock(goal.target)}`;
   }
-  if (goal.kind === "showup" && goal.scope === "week") return `${goal.perWeek}×/wk`;
-  return `${formatGoalValue(goal, goal.target)} ${getGoalUnit(goal)}`;
+  const conditionsText = describeGoalConditions(goal).map((conditionText) => ` ${conditionText}`).join("");
+  if (goal.kind === "showup" && goal.scope === "week") return `${goal.perWeek}×/wk${conditionsText}`;
+  return `${formatGoalValue(goal, goal.target)} ${getGoalUnit(goal)}${conditionsText}`;
+}
+
+// The goal's extra conditions, short: "× 5 reps", "@ 135 lb", "× 3 sets", "in 24:00", "30+ min".
+function describeGoalConditions(goal) {
+  const allowedIds = getConditionsForGoal(goal).map((condition) => condition.id);
+  return (goal.conditions ?? []).filter((condition) => allowedIds.includes(condition.id)).map((condition) => {
+    const value = formatNumber(condition.value);
+    if (condition.id === "reps") return `× ${value} reps`;
+    if (condition.id === "weight") return `@ ${value} lb`;
+    if (condition.id === "sets") return `× ${value} sets`;
+    if (condition.id === "underMinutes") return `in ${formatMinutesAsClock(condition.value)}`;
+    if (condition.id === "minMiles") return `${value}+ mi`;
+    return `${value}+ min`;
+  });
 }
 
 function getScopeTag(goal) {
@@ -120,6 +135,7 @@ function buildGoalCardHtml(goal, { isPreview = false } = {}) {
     : goal.kind === "showup" && goal.scope === "week"
       ? `<b>${progress.current ?? 0}</b><span>/ ${progress.target} wk at ${goal.perWeek}×</span>`
       : `<b>${formatGoalValue(goal, progress.current ?? 0)}</b><span>/ ${formatGoalValue(goal, progress.target)} ${progress.unit}</span>`;
+  const conditionTagsHtml = describeGoalConditions(goal).map((conditionText) => `<span class="goal-condition-tag">${conditionText}</span>`).join("");
 
   const checkpointChipsHtml = progress.checkpoints.map((checkpoint) => `
     <span class="checkpoint-chip ${checkpoint.isHit ? "hit" : ""}">
@@ -141,7 +157,7 @@ function buildGoalCardHtml(goal, { isPreview = false } = {}) {
         ${statusHtml}
         ${buttonsHtml}
       </div>
-      <div class="goal-numbers">${numbersHtml}</div>
+      <div class="goal-numbers">${numbersHtml}${conditionTagsHtml}</div>
       ${buildGoalTrackHtml(progress, isCompleted)}
       ${checkpointChipsHtml ? `<div class="checkpoint-chips">${checkpointChipsHtml}</div>` : ""}
       ${goal.deadlineDate ? `<div class="goal-dates"><span>${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
@@ -292,10 +308,10 @@ const DEADLINE_CHOICES = [
 
 function openGoalSheet(goalToEdit = null) {
   goalBeingEditedId = goalToEdit?.id ?? null;
-  goalDraft = goalToEdit ? { ...goalToEdit } : {
+  goalDraft = goalToEdit ? { ...goalToEdit, conditions: (goalToEdit.conditions ?? []).map((condition) => ({ ...condition })) } : {
     kind: "heavier", scope: "one", exerciseName: null, activityTypeId: "any",
     target: null, distanceMiles: 3.1, perWeek: 3,
-    deadlineDate: addDaysToDate(getTodayCentralDate(), 56), checkpointCount: 3,
+    deadlineDate: addDaysToDate(getTodayCentralDate(), 56), checkpointCount: 3, conditions: [],
   };
   element("goal-sheet-title").textContent = goalToEdit ? "Edit goal" : "New goal";
   drawGoalBuilder();
@@ -318,7 +334,8 @@ function getDraftAsGoal() {
 }
 
 function hasGoalSubjectChanged(oldGoal, newGoal) {
-  return ["kind", "scope", "exerciseName", "activityTypeId", "distanceMiles", "perWeek"].some((fieldName) => oldGoal[fieldName] !== newGoal[fieldName]);
+  const conditionsChanged = JSON.stringify(oldGoal.conditions ?? []) !== JSON.stringify(newGoal.conditions ?? []);
+  return conditionsChanged || ["kind", "scope", "exerciseName", "activityTypeId", "distanceMiles", "perWeek"].some((fieldName) => oldGoal[fieldName] !== newGoal[fieldName]);
 }
 
 // A starting target a little past your best, so most goals need one or two taps.
@@ -407,6 +424,7 @@ function drawGoalBuilder() {
     ${scopeHtml}
     <p class="sheet-label">🎯 Target</p>
     ${buildTargetPickerHtml(draftGoal)}
+    ${buildConditionsHtml()}
     <p class="sheet-label">🏁 By</p>
     <div class="deadline-chips">${deadlineChipsHtml}
       <label class="date-chip ${goalDraft.deadlineDate && !DEADLINE_CHOICES.some((choice) => addDaysToDate(draftGoal.startDate, choice.days) === goalDraft.deadlineDate) ? "selected" : ""}">📅
@@ -452,11 +470,45 @@ function buildTargetPickerHtml(draftGoal) {
     ${bestSoFar != null ? `<p class="target-hint ${isAlreadyThere ? "already" : ""}">Best ${formatGoalValue(draftGoal, bestSoFar)}${isAlreadyThere ? " ✓" : ""}</p>` : ""}`;
 }
 
+// Each added condition is a small stepper with an ✕; the "+" chips add the ones not used yet.
+function buildConditionsHtml() {
+  const allowedConditions = getConditionsForGoal(goalDraft);
+  if (allowedConditions.length === 0) return "";
+  const usedIds = goalDraft.conditions.map((condition) => condition.id);
+
+  const rowsHtml = goalDraft.conditions.map((condition) => {
+    const conditionType = findGoalCondition(condition.id);
+    const stepLabel = (step) => (conditionType.isClock ? (step < 1 ? `${step * 60}s` : `${step}m`) : formatNumber(step));
+    const stepButtons = (sign) => (sign < 0 ? [...conditionType.steps].reverse() : conditionType.steps).map((step) => `
+      <button type="button" data-goal-action="step-condition" data-condition-id="${condition.id}" data-step="${sign * step}">${sign < 0 ? "−" : "+"}${stepLabel(step)}</button>`).join("");
+    // A single − / + sits next to the number, with an empty slot outside it, so every row lines up.
+    const emptySlot = conditionType.steps.length === 1 ? "<span></span>" : "";
+    const valueText = conditionType.isClock ? formatMinutesAsClock(condition.value) : formatNumber(condition.value);
+    return `
+      <div class="condition-row">
+        <span class="condition-name">${conditionType.label}</span>
+        ${emptySlot}${stepButtons(-1)}
+        <span class="condition-value"><b>${valueText}</b><small>${conditionType.isClock || conditionType.unit === conditionType.label.toLowerCase() ? "" : conditionType.unit}</small></span>
+        ${stepButtons(1)}${emptySlot}
+        <button type="button" class="condition-remove" data-goal-action="remove-condition" data-condition-id="${condition.id}" aria-label="Remove">✕</button>
+      </div>`;
+  }).join("");
+
+  const addChipsHtml = allowedConditions.filter((condition) => !usedIds.includes(condition.id)).map((condition) => `
+    <button type="button" class="pill-button" data-goal-action="add-condition" data-condition-id="${condition.id}">+ ${condition.label}</button>`).join("");
+
+  return `
+    ${rowsHtml ? `<p class="sheet-label">➕ And</p>${rowsHtml}` : ""}
+    ${addChipsHtml ? `<div class="deadline-chips condition-add-chips">${addChipsHtml}</div>` : ""}`;
+}
+
 function saveGoalDraft() {
   const goalKind = findGoalKind(goalDraft.kind);
   if (goalKind.needs === "exercise" && !goalDraft.exerciseName) { element("goal-message").textContent = "Pick an exercise first."; return; }
   if (!(goalDraft.target > 0)) { element("goal-message").textContent = "Set a target."; return; }
 
+  const allowedIds = getConditionsForGoal(goalDraft).map((condition) => condition.id);
+  goalDraft.conditions = goalDraft.conditions.filter((condition) => allowedIds.includes(condition.id));
   const savedGoal = { ...getDraftAsGoal() };
   const existingGoal = findGoal(goalBeingEditedId);
   if (!existingGoal || hasGoalSubjectChanged(existingGoal, savedGoal)) {
@@ -525,6 +577,20 @@ document.addEventListener("click", (event) => {
     goalDraft.deadlineDate = days ? addDaysToDate(getDraftAsGoal().startDate, Number(days)) : null;
   }
   if (goalAction === "pick-checkpoints") goalDraft.checkpointCount = Number(actionButton.dataset.count);
+  if (goalAction === "add-condition") {
+    goalDraft.conditions.push({ id: actionButton.dataset.conditionId, value: findGoalCondition(actionButton.dataset.conditionId).startValue });
+  }
+  if (goalAction === "remove-condition") {
+    goalDraft.conditions = goalDraft.conditions.filter((condition) => condition.id !== actionButton.dataset.conditionId);
+  }
+  if (goalAction === "step-condition") {
+    const condition = goalDraft.conditions.find((eachCondition) => eachCondition.id === actionButton.dataset.conditionId);
+    const smallestStep = findGoalCondition(condition.id).steps[0];
+    condition.value = Math.max(Math.round((condition.value + Number(actionButton.dataset.step)) * 100) / 100, smallestStep);
+  }
+  // Drop conditions that don't fit a newly picked kind or scope.
+  const allowedConditionIds = getConditionsForGoal(goalDraft).map((condition) => condition.id);
+  goalDraft.conditions = goalDraft.conditions.filter((condition) => allowedConditionIds.includes(condition.id));
   navigator.vibrate?.(8);
   drawGoalBuilder();
 });
