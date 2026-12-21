@@ -26,6 +26,7 @@ import "./exercise-reorder.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { getRaceDayOnDate } from "./race-plan.js";
+import { drawChatTab } from "./chat-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
@@ -63,6 +64,7 @@ const TABS = [
   { name: "week", label: "Plan", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
   { name: "goals", label: "Goals", iconSvg: `<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5c0 3 1.5 4.5 3.5 4.8M16 6h3c0 3-1.5 4.5-3.5 4.8M12 13v4M8.5 20h7M10 17h4"/>` },
   { name: "moves", label: "Exercises", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
+  { name: "chat", label: "Chat", iconSvg: `<path d="M4 5.5h16v10H10l-4.5 4v-4H4z"/>` },
   { name: "crew", label: "Crew", iconSvg: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/>` },
 ];
 
@@ -92,7 +94,7 @@ function drawCurrentTab() {
   for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-panel button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
-  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, goals: drawGoalsTab, moves: drawMovesTab, crew: drawCrewTab };
+  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, goals: drawGoalsTab, moves: drawMovesTab, chat: drawChatTab, crew: drawCrewTab };
   screenElement.innerHTML = tabDrawers[currentTab]();
 }
 
@@ -1437,6 +1439,17 @@ function saveLoggedWorkout(durationMinutes, details) {
   saveData();
   closeSheet();
   if (stayOnTodayAfterSave) drawCurrentTab(); else goToTab("history");
+  celebrateLoggedWorkout(workoutDaysBefore, countMyWorkoutDaysThisWeek());
+  celebrateNewGoalsAndAwards();
+  refreshCrewsInBackground();
+}
+
+// The Chat tab logs through the same steps, but stays on the Chat tab.
+export function logWorkoutFromChat(loggedWorkout) {
+  const workoutDaysBefore = countMyWorkoutDaysThisWeek();
+  data.workouts.push(loggedWorkout);
+  adjustPlanGoalsAfterWorkout(loggedWorkout);
+  saveData();
   celebrateLoggedWorkout(workoutDaysBefore, countMyWorkoutDaysThisWeek());
   celebrateNewGoalsAndAwards();
   refreshCrewsInBackground();
