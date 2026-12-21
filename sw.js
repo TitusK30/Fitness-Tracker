@@ -1,8 +1,8 @@
 // Keeps the app working offline (gyms often have bad signal).
 // Network first, so updates arrive as soon as there is a connection; the saved copy is the fallback.
-const CACHE_NAME = "fitness-tracker-files-v7";
+const CACHE_NAME = "fitness-tracker-files-v8";
 const FILES_TO_KEEP = [
-  "./", "index.html", "style.css", "app.js", "store.js", "dates.js", "figures.js", "move-library.js", "streaks.js", "crew.js", "crew-config.js", "crew-screens.js", "goals.js", "goal-screens.js", "plan-progression.js", "plan-goal-screens.js", "move-picker.js", "clear-buttons.js", "sheets.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png",
+  "./", "index.html", "style.css", "app.js", "store.js", "dates.js", "figures.js", "move-library.js", "streaks.js", "crew.js", "crew-config.js", "crew-screens.js", "goals.js", "goal-screens.js", "plan-progression.js", "plan-goal-screens.js", "plan-schedule.js", "move-picker.js", "clear-buttons.js", "sheets.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png",
   "fonts/barlow-400.woff2", "fonts/barlow-600.woff2", "fonts/barlow-700.woff2", "fonts/barlow-semi-condensed-700.woff2",
 ];
 
