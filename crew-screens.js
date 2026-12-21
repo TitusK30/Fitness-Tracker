@@ -1,6 +1,6 @@
 // The streak flame, the streak sheet, the Crew tab and the confetti, modeled on the Holy Bible app's
 // streaks and "Together" page. Mostly pictures: flames, rings, avatars and dots, with very few words.
-import { data, saveData } from "./store.js";
+import { data, saveData, findActivityType } from "./store.js";
 import { getMondayOfThisCentralWeek, getTodayCentralDate, addDaysToDate } from "./dates.js";
 import {
   computePersonalStreak, computeCrewStreak, getGoalForWeek, countWorkoutDaysInWeek,
@@ -11,6 +11,7 @@ import {
   getMyCrews, findMyCrew, createCrew, joinCrew, leaveCrew, renameCrew, useGracePass, sendCheer, refreshAllCrews,
   cleanCrewCode, isValidCrewCode, formatCrewCode,
 } from "./crew.js";
+import { getSharedWorkoutsFrom, loadCrewSharedWorkouts, copySharedWorkoutToMine } from "./shared-workouts.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -207,14 +208,21 @@ function drawCrewList(profile) {
     if (seenMemberIds.has(member.id)) return false;
     seenMemberIds.add(member.id);
     return true;
-  }).map((member) => `
-    <button class="glance-person ${(member.days ?? []).includes(todayDate) ? "worked-out" : ""}" data-action="open-member" data-code="${crew.code}" data-member="${member.id}">
-      ${buildAvatarHtml(member, { size: 46 })}<span>${escapeHtml(member.name)}</span>
-    </button>`)).join("");
+  }).map((member) => {
+    const workedOutToday = (member.days ?? []).includes(todayDate);
+    const isCheered = (crew.cheers ?? []).some((cheer) => cheer.from === profile.id && cheer.to === member.id && cheer.day === todayDate && cheer.emoji === "💪");
+    return `
+    <span class="glance-wrap">
+      <button class="glance-person ${workedOutToday ? "worked-out" : ""}" data-action="open-member" data-code="${crew.code}" data-member="${member.id}">
+        ${buildAvatarHtml(member, { size: 46 })}<span>${escapeHtml(member.name)}</span>
+      </button>
+      ${workedOutToday ? `<button class="glance-cheer ${isCheered ? "sent" : ""}" data-action="quick-cheer" data-code="${crew.code}" data-member="${member.id}" aria-label="Cheer ${escapeHtml(member.name)}">💪</button>` : ""}
+    </span>`;
+  }).join("")).join("");
 
-  const nudgesForMe = crews.flatMap((crew) => (crew.cheers ?? [])
-    .filter((cheer) => cheer.to === profile.id && cheer.emoji === "👊" && cheer.day === todayDate)
-    .map((cheer) => (crew.members ?? []).find((member) => member.id === cheer.from)).filter(Boolean));
+  const cheersForMe = crews.flatMap((crew) => (crew.cheers ?? [])
+    .filter((cheer) => cheer.to === profile.id && cheer.day === todayDate)
+    .map((cheer) => ({ member: (crew.members ?? []).find((member) => member.id === cheer.from), emoji: cheer.emoji })).filter((cheer) => cheer.member));
 
   const crewCardsHtml = crews.map((crew) => {
     const { streak, members } = getCrewView(crew);
@@ -237,7 +245,7 @@ function drawCrewList(profile) {
     ${buildHeaderBandHtml("Crew", "", `<button data-action="edit-profile" aria-label="Edit name and color">${buildAvatarHtml(profile, { size: 46 })}</button>`,
       glanceHtml ? `<div class="glance-row">${glanceHtml}</div>` : "")}
     <div class="tab-body">
-      ${nudgesForMe.map((member) => `<div class="nudge-banner">${buildAvatarHtml(member, { size: 30 })}<span>👊</span></div>`).join("")}
+      ${cheersForMe.map((cheer) => `<div class="nudge-banner">${buildAvatarHtml(cheer.member, { size: 30 })}<span>${cheer.emoji}</span></div>`).join("")}
       ${buildMyWeekCardHtml(profile)}
       ${crews.length ? `<div class="section-label">Crews</div>` : ""}
       ${crewCardsHtml}
@@ -356,6 +364,12 @@ function drawMemberSheet() {
     <div class="recent-workout"><span class="type-pill" style="background:${escapeHtml(workout.color)}">${escapeHtml(workout.typeName)}</span>
       <span class="recent-title">${escapeHtml(workout.title)}</span><span class="muted">${escapeHtml(workout.day.slice(5).replace("-", "/"))}</span></div>`).join("");
 
+  const sharedWorkoutsHtml = isMe ? "" : getSharedWorkoutsFrom(crew.code, member.id).map((shared, sharedIndex) => `
+    <div class="recent-workout shared-workout"><span class="type-pill" style="background:${escapeHtml(findActivityType(shared.workout.activityTypeId)?.color ?? "#5b6b78")}">${escapeHtml(findActivityType(shared.workout.activityTypeId)?.name ?? shared.workout.activityTypeName ?? "Workout")}</span>
+      <span class="recent-title">${escapeHtml(shared.workout.name)}</span>
+      <button class="copy-shared" data-action="copy-shared" data-index="${sharedIndex}" aria-label="Copy to my workouts">＋</button></div>`).join("");
+  if (!isMe) loadCrewSharedWorkouts(crew.code).then((hasChanged) => { if (hasChanged && openMemberSheetFor?.memberId === member.id) drawMemberSheet(); });
+
   openInfoSheet(`
     <div class="member-hero">
       ${buildAvatarHtml(member, { size: 84, doneDays, goal, isOut })}
@@ -366,6 +380,7 @@ function drawMemberSheet() {
     <div class="member-week">${buildWeekDotsHtml(member.days ?? [], member.color)}</div>
     ${cheersForThemHtml}
     ${cheerButtonsHtml}
+    ${sharedWorkoutsHtml ? `<div class="recent-list">${sharedWorkoutsHtml}</div>` : ""}
     ${recentHtml ? `<div class="recent-list">${recentHtml}</div>` : ""}`);
 }
 
@@ -441,6 +456,17 @@ document.addEventListener("click", async (event) => {
   }
 
   if (action === "open-member") { openMemberSheetFor = { crewCode: code, memberId: member }; drawMemberSheet(); }
+  if (action === "quick-cheer") {
+    const isAlreadySent = actionButton.classList.contains("sent");
+    actionButton.classList.toggle("sent", !isAlreadySent);
+    try { await sendCheer(code, member, "💪", !isAlreadySent); } catch { actionButton.classList.toggle("sent", isAlreadySent); }
+  }
+  if (action === "copy-shared") {
+    const sharedList = getSharedWorkoutsFrom(openMemberSheetFor.crewCode, openMemberSheetFor.memberId);
+    copySharedWorkoutToMine(sharedList[Number(actionButton.dataset.index)].workout);
+    actionButton.textContent = "✓";
+    actionButton.disabled = true;
+  }
   if (action === "cheer") {
     const crewCode = openMemberSheetFor.crewCode;
     const toMemberId = openMemberSheetFor.memberId;

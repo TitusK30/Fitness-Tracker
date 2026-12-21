@@ -29,6 +29,7 @@ import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCh
 import { getRaceDayOnDate } from "./race-plan.js";
 import { drawChatTab } from "./chat-screens.js";
 import { buildRecapCardHtml } from "./insights-screens.js";
+import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
 import { getMondayOfDate, addUpWorkouts, buildTotalsTilesHtml, buildActivityGridHtml } from "./week-stats.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
@@ -47,6 +48,7 @@ let savedWorkoutBeingEditedId = null;   // set when editing an existing saved wo
 let startedFromSavedWorkoutId = null;   // set when logging a saved workout via Start
 let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, dayNumber, sessionIndex })
 let startedGoalSessionGoalId = null;    // set when logging a plan goal's session for today
+let isTodayLaterOpen = false;           // the "Later" fold on Today
 let stayOnTodayAfterSave = false;       // a one-tap ✓ Done stays on Today instead of jumping to History
 let selectedActivityTypeId = null;
 let selectedHowItFelt = null;
@@ -165,10 +167,19 @@ document.addEventListener("click", (event) => {
     drawCurrentTab();
     screenElement.querySelector(`.check-circle[data-check-key="${checkKey}"]`)?.classList.add("just-tapped"); // a little pop
   }
+  if (action === "toggle-today-later") {
+    isTodayLaterOpen = !isTodayLaterOpen;
+    actionButton.closest(".today-later").classList.toggle("is-expanded", isTodayLaterOpen);
+    actionButton.setAttribute("aria-expanded", isTodayLaterOpen);
+  }
   if (action === "toggle-history-card") toggleHistoryCard(actionButton);
   if (action === "filter-history") { historyTypeFilter = actionButton.dataset.type; expandedHistoryWorkoutIds.clear(); drawCurrentTab(); }
   if (action === "log-again") logWorkoutAgain(id);
   if (action === "copy-saved-workout") copySavedWorkout(id);
+  if (action === "share-saved-workout") {
+    const savedWorkout = findSavedWorkout(id);
+    setWorkoutShared(savedWorkout, !isWorkoutShared(id)).catch(() => {}).finally(drawCurrentTab);
+  }
   if (action === "open-move") openMoveSheet(actionButton.dataset.move, actionButton.dataset);
   if (action === "close-move") closeMoveSheet();
   if (action === "open-moves-filter") openMovesTabFilter();
@@ -278,17 +289,48 @@ function drawTodayTab() {
       }).join("")}
     </div>`;
 
+  const todaysBlocksHtml = buildRaceTodayHtml()
+    + (data.racePlan && !data.plan ? buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true }) : buildTodayCardHtml());
+  const { nextHtml, laterBlocksHtml, laterBlockCount } = splitNextFromLaterBlocks(todaysBlocksHtml);
+  const laterHtml = laterBlocksHtml + buildThisWeekTotalsHtml(thisWeekDates) + buildGoalStripHtml();
+
   return `
     ${buildHeaderBandHtml("Today", formatCentralDay(new Date()),
       `<div class="header-right">${buildTodayStreakButtonHtml()}${buildProgressRingHtml(activeDaysThisWeek, getMyWeeklyGoal())}</div>`, weekStripHtml)}
     <div class="tab-body">
       ${buildRecapCardHtml(findNextPlannedDayText())}
-      ${buildRaceTodayHtml()}
-      ${data.racePlan && !data.plan ? buildGoalSessionBlocksHtml(getTodayCentralDate(), [], { canLog: true }) : buildTodayCardHtml()}
+      ${nextHtml}
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
-      ${buildThisWeekTotalsHtml(thisWeekDates)}
-      ${buildGoalStripHtml()}
+      ${laterHtml.trim() ? `
+        <div class="today-later ${isTodayLaterOpen ? "is-expanded" : ""}">
+          <button class="today-later-toggle" data-action="toggle-today-later" aria-expanded="${isTodayLaterOpen}">
+            <span>Later${laterBlockCount ? ` · ${laterBlockCount}` : ""}</span><span class="today-later-chevron">›</span>
+          </button>
+          <div class="goal-details"><div class="goal-details-inner">${laterHtml}</div></div>
+        </div>` : ""}
     </div>`;
+}
+
+// Today shows only the next thing to do. Finished blocks, later blocks and the progress chips fold away under "Later".
+function splitNextFromLaterBlocks(todaysBlocksHtml) {
+  const holder = document.createElement("template");
+  holder.innerHTML = todaysBlocksHtml;
+  const isFinished = (block) => block.matches(".is-done, .is-checked") || Boolean(block.querySelector(".done-banner, .race-done-mark"));
+  const planBlocks = [...holder.content.children].filter((child) => child.matches(".plan-block"));
+  const nextBlock = planBlocks.find((block) => !isFinished(block));
+  nextBlock?.classList.add("today-next");
+
+  let nextHtml = "";
+  let laterBlocksHtml = "";
+  let laterBlockCount = 0;
+  for (const child of holder.content.children) {
+    if (child === nextBlock) nextHtml += child.outerHTML;
+    else if (child.matches(".plan-block")) { laterBlocksHtml += child.outerHTML; laterBlockCount += 1; }
+    else if (child.matches(".order-card")) laterBlocksHtml = child.outerHTML + laterBlocksHtml;
+    else nextHtml += child.outerHTML;
+  }
+  if (planBlocks.length && !nextBlock) nextHtml = `<div class="done-banner">✓</div>${nextHtml}`;
+  return { nextHtml, laterBlocksHtml, laterBlockCount };
 }
 
 // "This week": big numbers for what you've done Mon-Sun so far. Hidden until there's something to show.
@@ -869,6 +911,7 @@ function buildCollapsibleSavedWorkoutCardHtml(savedWorkout) {
           <div class="card-actions">
             <button class="pill-button" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
             <button class="pill-button" data-action="copy-saved-workout" data-id="${savedWorkout.id}">⧉ Copy</button>
+            ${canShareWorkouts() ? `<button class="pill-button ${isWorkoutShared(savedWorkout.id) ? "is-shared" : ""}" data-action="share-saved-workout" data-id="${savedWorkout.id}">${isWorkoutShared(savedWorkout.id) ? "✓ Shared" : "↗ Share"}</button>` : ""}
             <button class="icon-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}" aria-label="Delete workout">✕</button>
           </div>
         </div>
