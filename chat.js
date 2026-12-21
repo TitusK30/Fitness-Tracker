@@ -100,6 +100,7 @@ Allowed actions (each is one object in "actions"; use only these, and only what 
 ${Object.values(tools).map((tool) => "- " + tool.help).join("\n")}
 Prefer these exercise names when they fit: ${KNOWN_LIFT_NAMES().join(", ")}.
 For questions about race progress or how much to improve, use racePlan: compare projected speeds to goal leg minutes, say the gap in plain units (minutes per mile, mph, minutes per 100 yd) and whether the pace is on track. Mon to Sun weeks only. If there is no racePlan say so.
+You may also answer general fitness questions (what is a good mile time, how to train) from general knowledge, briefly, with no actions. When asked what pace to hit in N weeks, give a realistic target: today's speed improved by about 1% per week (never more than 15% in total), next to the speed the goal needs, and say plainly if the goal speed is out of reach by then. When the person says not to do operations, use "actions": [].
 If a request is unclear, ask one short question and use no actions. Do not give medical advice.
 APP DATA: ${JSON.stringify(buildAppSnapshot())}`;
 }
@@ -114,23 +115,33 @@ export async function askModel(messages, { fetchFunction = fetch } = {}) {
   const key = getChatKey();
   if (!key) throw new Error("Add your Gemini key first.");
   const recentMessages = messages.slice(-MESSAGES_SENT_TO_MODEL);
-  const response = await fetchFunction(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getChatModel())}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
+  const requestBody = JSON.stringify({
       systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
       contents: recentMessages.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.text }] })),
       generationConfig: { maxOutputTokens: 1500, responseMimeType: "application/json" },
-    }),
-  });
+    });
+  const response = await fetchWithRetry(fetchFunction,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getChatModel())}:generateContent`,
+    { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: requestBody });
   if (!response.ok) {
     if (response.status === 400 || response.status === 403) throw new Error("Gemini did not accept the key.");
     if (response.status === 429) throw new Error("Out of free uses for now. Try again in a bit.");
+    if (response.status === 503) throw new Error("Google is busy right now. Send it again in a moment.");
     throw new Error(`Gemini failed (${response.status}).`);
   }
   const body = await response.json();
   const text = (body.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? "").join("");
   return parseModelReply(text);
+}
+
+// Google answers 503 (busy) or 429 now and then. Waiting a moment and asking again usually works.
+const BUSY_STATUSES = [429, 500, 502, 503, 504];
+async function fetchWithRetry(fetchFunction, url, options, tries = 3, waitMilliseconds = 1200) {
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await fetchFunction(url, options);
+    if (!BUSY_STATUSES.includes(response.status) || attempt >= tries) return response;
+    await new Promise((resolve) => setTimeout(resolve, waitMilliseconds * attempt));
+  }
 }
 
 export function parseModelReply(text) {
