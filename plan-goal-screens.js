@@ -17,6 +17,7 @@ const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) 
 const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const PACE_LABELS = { on: "On pace", ahead: "Ahead", behind: "Behind", missed: "Past due" };
 
+const openPlanGoalIds = new Set(); // plan goal cards opened to show the ramp and changes
 let goalBeingEditedInlineId = null; // the goal whose next target is open in the inline stepper
 let inlineEditValue = null;
 
@@ -49,7 +50,7 @@ export function buildPlanGoalSectionHtml() {
 
   return `
     ${planGoals.map(buildPlanGoalCardHtml).join("")}
-    <button class="${planGoals.length ? "quiet-button accent" : "primary-button"}" data-plan-goal-action="new-plan-goal">🎯 ${planGoals.length ? "+ Another goal" : "Plan toward a goal"}</button>
+    <button class="add-workout-button plan-goal-add" data-plan-goal-action="new-plan-goal">🎯 ${planGoals.length ? "Another goal" : "Plan toward a goal"}</button>
     ${attachChipsHtml ? `<div class="deadline-chips attach-goal-chips">${attachChipsHtml}</div>` : ""}
     ${planAutoSwitchHtml}`;
 }
@@ -85,25 +86,38 @@ function buildPlanGoalCardHtml(goal) {
   const weekdayChipsHtml = WEEKDAY_LETTERS.map((letter, dayIndex) => `
       <button class="weekday-chip ${goal.planning.weekdays.includes(dayIndex + 1) ? "on" : ""}" data-plan-goal-action="toggle-weekday" data-goal-id="${goal.id}" data-day="${dayIndex + 1}">${letter}</button>`).join("");
 
+  // Folded: name, pace, the big number, the track and the next session. Open: days, the ramp, changes, edit.
+  const isOpen = openPlanGoalIds.has(goal.id);
+  const nextSession = sessions[0];
+  const nextChipHtml = nextSession ? `
+    <span class="next-session-chip"><small>Next · ${getSessionLabel(nextSession, 0)}</small><b>${nextSession.value == null ? "✓" : formatGoalValue(goal, nextSession.value)}</b></span>` : "";
+  const isChangeWaiting = Boolean(goal.planning.pendingChange) || goalBeingEditedInlineId === goal.id;
+
   return `
-    <div class="card goal-card plan-goal-card" style="--goal-color:${goalKind.color}">
-      <div class="goal-card-top">
+    <div class="card goal-card plan-goal-card ${isOpen ? "is-expanded" : ""}" style="--goal-color:${goalKind.color}">
+      <button class="goal-card-top goal-card-summary" data-plan-goal-action="toggle-open" data-goal-id="${goal.id}" aria-expanded="${isOpen}">
         ${buildFigureStageHtml(getGoalMoveId(goal))}
         <div class="goal-card-title">
           <strong>${escapeHtml(getGoalSubjectName(goal))}</strong>
-          <span class="goal-tags"><span class="goal-kind-tag">${goalKind.label}</span>${paceHtml}</span>
+          <span class="goal-tags">${paceHtml || `<span class="goal-kind-tag">${goalKind.label}</span>`}</span>
         </div>
         ${statusHtml}
-        <button class="icon-button" data-plan-goal-action="edit-plan-goal" data-goal-id="${goal.id}" aria-label="Edit goal">✎</button>
-        <button class="icon-button" data-plan-goal-action="detach-goal" data-goal-id="${goal.id}" aria-label="Take off plan">✕</button>
-      </div>
-      <div class="goal-numbers">${numbersHtml}</div>
+        <span class="chevron goal-chevron">›</span>
+      </button>
+      <div class="goal-numbers">${numbersHtml}${nextChipHtml}</div>
       ${buildGoalTrackHtml(progress, progress.isDone)}
-      ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
-      <div class="weekday-chips">${weekdayChipsHtml}</div>
-      ${rampHtml}
       ${buildRealismWarningHtml(goal)}
-      ${isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
+      ${isChangeWaiting && isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
+      <div class="goal-details"><div class="goal-details-inner">
+        ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
+        <div class="weekday-chips">${weekdayChipsHtml}</div>
+        ${rampHtml}
+        ${!isChangeWaiting && isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
+        <div class="goal-card-actions">
+          <button class="pill-button" data-plan-goal-action="edit-plan-goal" data-goal-id="${goal.id}">✎ Edit</button>
+          <button class="pill-button" data-plan-goal-action="detach-goal" data-goal-id="${goal.id}">Take off plan</button>
+        </div>
+      </div></div>
     </div>`;
 }
 
@@ -242,6 +256,13 @@ document.addEventListener("click", (event) => {
   const { planGoalAction, goalId } = actionButton.dataset;
   const goal = goalId ? (findPlanGoal(goalId) ?? (data.goals ?? []).find((eachGoal) => eachGoal.id === goalId)) : null;
 
+  if (planGoalAction === "toggle-open") {
+    const isNowOpen = !openPlanGoalIds.has(goalId);
+    if (isNowOpen) openPlanGoalIds.add(goalId); else openPlanGoalIds.delete(goalId);
+    actionButton.closest(".goal-card").classList.toggle("is-expanded", isNowOpen);
+    actionButton.setAttribute("aria-expanded", isNowOpen);
+    return;
+  }
   if (planGoalAction === "new-plan-goal") { openGoalSheet(null, { forPlan: true }); return; }
   if (planGoalAction === "edit-plan-goal" || planGoalAction === "attach-goal") { openGoalSheet(goal, { forPlan: true }); return; }
   if (planGoalAction === "log-session") {

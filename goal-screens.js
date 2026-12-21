@@ -20,6 +20,9 @@ const element = (id) => document.getElementById(id);
 const GRAY = "#5b6b78";
 
 let goalsTabView = "goals"; // "goals" or "awards"
+const openGoalIds = new Set();     // goal cards opened to show checkpoints and dates
+const openAwardNames = new Set();  // award cards opened to show every medal
+let isShowingDoneGoals = false;
 let goalDraft = null;       // the goal being built in the sheet
 let goalBeingEditedId = null;
 let isGoalSheetForPlan = false; // opened from the Plan tab: also picks training days
@@ -119,17 +122,23 @@ function buildGoalListHtml() {
       </div>`;
   }
   return `
-    <button class="primary-button" data-goal-action="new-goal">+ New goal</button>
     ${activeGoals.map((goal) => buildGoalCardHtml(goal)).join("")}
-    ${doneGoals.length ? `<div class="day-heading">🏆 Done</div>${doneGoals.map((goal) => buildGoalCardHtml(goal)).join("")}` : ""}`;
+    <button class="add-workout-button" data-goal-action="new-goal">+ New goal</button>
+    ${doneGoals.length ? `
+      <button class="done-goals-toggle ${isShowingDoneGoals ? "is-open" : ""}" data-goal-action="toggle-done-goals">
+        <span>🏆 Done</span><b>${doneGoals.length}</b><span class="chevron">›</span>
+      </button>
+      ${isShowingDoneGoals ? doneGoals.map((goal) => buildGoalCardHtml(goal)).join("") : ""}` : ""}`;
 }
 
-// One goal: figure, name, big number, a track with checkpoint diamonds, and the days left.
+// One goal, folded: progress ring around its figure, the name, "now / target", and days left.
+// Tap to open: the track with checkpoints, dates, conditions, Edit and Delete.
 function buildGoalCardHtml(goal, { isPreview = false } = {}) {
   const goalKind = findGoalKind(goal.kind);
   const progress = getGoalProgress(goal);
   const isCompleted = Boolean(goal.completedDate) || progress.isDone;
   const scopeTag = getScopeTag(goal);
+  const isOpen = isPreview || openGoalIds.has(goal.id);
 
   const statusHtml = isCompleted
     ? `<span class="goal-status done">✓</span>`
@@ -148,24 +157,38 @@ function buildGoalCardHtml(goal, { isPreview = false } = {}) {
     </span>`).join("");
 
   const buttonsHtml = isPreview ? "" : `
-    <button class="icon-button" data-goal-action="edit-goal" data-goal-id="${goal.id}" aria-label="Edit goal">✎</button>
-    <button class="icon-button" data-goal-action="delete-goal" data-goal-id="${goal.id}" aria-label="Delete goal">✕</button>`;
+    <div class="goal-card-actions">
+      <button class="pill-button" data-goal-action="edit-goal" data-goal-id="${goal.id}">✎ Edit</button>
+      <button class="pill-button danger-text" data-goal-action="delete-goal" data-goal-id="${goal.id}">Delete</button>
+    </div>`;
+
+  const ringCircumference = 2 * Math.PI * 27;
+  const filledLength = ringCircumference * (isCompleted ? 1 : progress.fraction);
+  const ringHtml = `
+    <span class="goal-ring">
+      <svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" class="ring-track"/>
+        ${filledLength ? `<circle cx="30" cy="30" r="27" class="goal-ring-fill" stroke-dasharray="${filledLength} ${ringCircumference}"/>` : ""}</svg>
+      ${buildFigureSvg(getGoalMoveId(goal), { isStill: true })}
+    </span>`;
 
   return `
-    <div class="card goal-card ${isCompleted ? "is-done" : ""}" style="--goal-color:${goalKind.color}">
-      <div class="goal-card-top">
-        ${buildFigureStageHtml(getGoalMoveId(goal))}
+    <div class="card goal-card ${isCompleted ? "is-done" : ""} ${isOpen ? "is-expanded" : ""}" style="--goal-color:${goalKind.color}">
+      <button class="goal-card-top goal-card-summary" ${isPreview ? "" : `data-goal-action="toggle-goal" data-goal-id="${goal.id}"`} aria-expanded="${isOpen}">
+        ${ringHtml}
         <div class="goal-card-title">
           <strong>${escapeHtml(getGoalSubjectName(goal))}</strong>
-          <span class="goal-tags"><span class="goal-kind-tag">${goalKind.label}</span>${scopeTag ? `<span class="goal-scope-tag">${scopeTag}</span>` : ""}</span>
+          <span class="goal-numbers small">${numbersHtml}</span>
         </div>
         ${statusHtml}
+        ${isPreview ? "" : `<span class="chevron goal-chevron">›</span>`}
+      </button>
+      <div class="goal-details"><div class="goal-details-inner">
+        <span class="goal-tags"><span class="goal-kind-tag">${goalKind.label}</span>${scopeTag ? `<span class="goal-scope-tag">${scopeTag}</span>` : ""}${conditionTagsHtml}</span>
+        ${buildGoalTrackHtml(progress, isCompleted)}
+        ${checkpointChipsHtml ? `<div class="checkpoint-chips">${checkpointChipsHtml}</div>` : ""}
+        ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
         ${buttonsHtml}
-      </div>
-      <div class="goal-numbers">${numbersHtml}${conditionTagsHtml}</div>
-      ${buildGoalTrackHtml(progress, isCompleted)}
-      ${checkpointChipsHtml ? `<div class="checkpoint-chips">${checkpointChipsHtml}</div>` : ""}
-      ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
+      </div></div>
     </div>`;
 }
 
@@ -246,14 +269,21 @@ function buildAwardsHtml() {
       return `<span class="medal">${label}</span>`;
     }).join("");
     const valueText = `${formatNumber(ladder.value)}${ladder.unit ? ` ${ladder.unit}` : ""}`;
+    // Folded: figure, name, your number, and a ring filling toward the next medal. Open: the whole ladder.
+    const nextStep = ladder.steps[ladder.earnedStepCount];
+    const previousStep = ladder.steps[ladder.earnedStepCount - 1] ?? 0;
+    const shareToNext = nextStep == null ? 1 : Math.min(Math.max((ladder.value - previousStep) / (nextStep - previousStep), 0), 1);
+    const nextLabel = nextStep == null ? "★" : ladder.stepLabels?.[ladder.earnedStepCount] ?? formatNumber(nextStep);
+    const isOpen = openAwardNames.has(ladder.name);
     return `
-      <div class="card award-card" style="--medal-color:${ladder.color}">
-        <div class="award-card-top">
+      <div class="card award-card ${isOpen ? "is-expanded" : ""}" style="--medal-color:${ladder.color}">
+        <button class="award-card-top" data-goal-action="toggle-award" data-award="${escapeHtml(ladder.name)}" aria-expanded="${isOpen}">
           ${buildFigureStageHtml(ladder.moveId)}
-          <strong>${ladder.name}</strong>
-          <span class="award-value">${valueText}</span>
-        </div>
-        <div class="medal-row">${medalsHtml}</div>
+          <span class="award-card-title"><strong>${ladder.name}</strong><small>${valueText}</small></span>
+          <span class="award-earned-count">${buildMedalIconSvg()}<b>${ladder.earnedStepCount}</b></span>
+          <span class="medal next mini ${nextStep == null ? "earned" : ""}" style="--share:${shareToNext * 360}deg"><span>${nextLabel}</span></span>
+        </button>
+        <div class="goal-details"><div class="goal-details-inner"><div class="medal-row">${medalsHtml}</div></div></div>
       </div>`;
   }).join("");
 
@@ -711,6 +741,16 @@ document.addEventListener("click", (event) => {
   const { goalAction, goalId } = actionButton.dataset;
 
   if (goalAction === "switch-view") { goalsTabView = actionButton.dataset.view; redrawCurrentTab(); return; }
+  if (goalAction === "toggle-goal" || goalAction === "toggle-award") {
+    const openSet = goalAction === "toggle-goal" ? openGoalIds : openAwardNames;
+    const key = goalId ?? actionButton.dataset.award;
+    const isNowOpen = !openSet.has(key);
+    if (isNowOpen) openSet.add(key); else openSet.delete(key);
+    actionButton.closest(".card").classList.toggle("is-expanded", isNowOpen);
+    actionButton.setAttribute("aria-expanded", isNowOpen);
+    return;
+  }
+  if (goalAction === "toggle-done-goals") { isShowingDoneGoals = !isShowingDoneGoals; redrawCurrentTab(); return; }
   if (goalAction === "new-goal") { openGoalSheet(); return; }
   if (goalAction === "edit-goal") { openGoalSheet(findGoal(goalId)); return; }
   if (goalAction === "delete-goal") { deleteGoal(goalId); return; }

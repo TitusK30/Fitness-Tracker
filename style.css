@@ -1483,6 +1483,129 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .saved-workout-card .plan-where { display: flex; gap: 14px; flex-wrap: wrap; }
 .last-done { color: #43d07f; }
 
+
+/* ============================================================
+   Plan, Goals + Awards, Crew polish: fold the detail away, keep one big thing per card
+   ============================================================ */
+.goal-card-summary, .award-card-top, .my-week-card, .crew-card, .crew-action-tile, .done-goals-toggle, .race-more-toggle,
+.crew-member, .weekday-chip, .add-workout-button, .copy-day-button, .glance-person {
+  transition: transform 0.35s var(--spring), background-color 0.2s, border-color 0.2s, opacity 0.2s;
+}
+.goal-card-summary:active, .award-card-top:active, .my-week-card:active, .crew-card:active, .done-goals-toggle:active,
+.race-more-toggle:active, .add-workout-button:active { transform: scale(0.985); transition-duration: 0.08s; }
+.crew-action-tile:active, .crew-member:active, .weekday-chip:active, .glance-person:active { transform: scale(0.92); transition-duration: 0.08s; }
+.card { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.18); }
+
+/* Folding details (goal cards, plan goal cards, award cards) slide open */
+.goal-details { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.35s var(--ease-out); }
+.goal-details-inner { overflow: hidden; min-height: 0; opacity: 0; transition: opacity 0.25s; }
+.is-expanded > .goal-details { grid-template-rows: 1fr; }
+.is-expanded > .goal-details > .goal-details-inner { opacity: 1; }
+.goal-details-inner > :first-child { margin-top: 12px; }
+.goal-chevron { transition: transform 0.3s var(--ease-out); margin-left: 2px; }
+.is-expanded .goal-chevron { transform: rotate(90deg); }
+.goal-card-summary { width: 100%; text-align: left; }
+.goal-card-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.pill-button.danger-text { color: var(--danger); }
+
+/* ---------- Goals tab ---------- */
+.goal-ring { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; background: var(--figure-stage); }
+.goal-ring svg:first-child { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.goal-ring circle { fill: none; stroke-width: 4.5; }
+.goal-ring .ring-track { stroke: var(--card-edge); }
+.goal-ring .goal-ring-fill { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--goal-color) 60%, transparent)); animation: ring-draw 0.9s var(--ease-out) both; }
+@keyframes ring-draw { from { stroke-dasharray: 0 999; } }
+.goal-ring .figure { position: absolute; inset: 8px; width: 42px; height: 42px; }
+.goal-numbers.small { display: flex; align-items: baseline; gap: 5px; margin: 3px 0 0; }
+.goal-numbers.small b { font-size: 24px; }
+.goal-numbers.small span { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-card .goal-tags { flex-wrap: wrap; }
+.goal-card .goal-details .goal-track { margin-top: 14px; }
+.goal-card.is-done .goal-ring { background: color-mix(in srgb, var(--done) 14%, var(--figure-stage)); }
+.done-goals-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin: 14px 0 10px; padding: 10px 4px;
+  color: var(--muted); font-weight: 700; font-size: 15px;
+}
+.done-goals-toggle b { padding: 1px 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--card-edge); color: var(--text); }
+.done-goals-toggle .chevron { margin-left: auto; transition: transform 0.3s var(--ease-out); }
+.done-goals-toggle.is-open .chevron { transform: rotate(90deg); }
+
+/* Awards: one calm row per ladder; the ring fills toward the next medal */
+.award-card { padding: 12px 14px; }
+.award-card-top { width: 100%; text-align: left; }
+.award-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.award-card-title strong { font: 700 20px/1.1 "Barlow Semi Condensed", sans-serif; }
+.award-card-title small { color: var(--muted); font-weight: 600; font-size: 14px; }
+.award-earned-count { display: flex; align-items: center; gap: 3px; color: var(--muted); }
+.award-earned-count .medal-icon { width: 20px; height: 20px; }
+.award-earned-count b { font: 700 18px "Barlow Semi Condensed", sans-serif; color: var(--text); }
+.medal.mini { width: 42px; height: 42px; font-size: 13px; }
+.medal.next.mini.earned { padding: 0; }
+.award-card .medal-row { margin-top: 0; padding-bottom: 2px; }
+
+/* ---------- Plan tab ---------- */
+.week-strip-day.is-today > span:first-child { color: #fff; position: relative; }
+.week-strip-day.is-today > span:first-child::after {
+  content: ""; position: absolute; left: 50%; bottom: -3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #fff;
+}
+.plan-day-heading { display: flex; align-items: center; gap: 10px; margin: 14px 2px 10px; }
+.plan-day-heading h2 { margin: 0; font: 700 26px/1 "Barlow Semi Condensed", sans-serif; }
+.today-tag { padding: 3px 10px; border-radius: 999px; background: rgba(61, 155, 233, 0.16); color: var(--blue); font-size: 13px; font-weight: 700; }
+.copy-day-button { margin-left: auto; padding: 6px 12px; font-size: 14px; }
+.copy-day-row {
+  display: flex; align-items: center; gap: 6px; margin: -2px 0 12px; padding: 10px 12px; border-radius: 14px;
+  background: var(--card); border: 1px solid var(--card-edge); animation: float-in 0.3s var(--ease-out);
+}
+.copy-day-row .muted { font-size: 14px; font-weight: 600; margin-right: auto; }
+.copy-day-row .weekday-chip { width: 36px; height: 36px; padding: 0; }
+.plan-goals-label { margin: 22px 2px 10px; }
+.plan-goal-add { color: var(--goal-color, #ffb54d); }
+.plan-goal-card .goal-numbers { flex-wrap: wrap; margin: 12px 0 6px; }
+.next-session-chip {
+  margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; padding: 4px 10px; border-radius: 12px;
+  background: color-mix(in srgb, var(--goal-color) 16%, var(--card-inner));
+}
+.next-session-chip small { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
+.next-session-chip b { font: 700 20px/1.1 "Barlow Semi Condensed", sans-serif; color: var(--text); }
+.plan-goal-card .goal-numbers span.next-session-chip { color: var(--text); }
+.race-more-toggle {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 12px; padding: 10px;
+  border-radius: 12px; background: var(--card-inner); color: var(--muted); font-weight: 700; font-size: 15px;
+}
+.race-more-chevron { font-size: 20px; line-height: 1; transition: transform 0.3s var(--ease-out); }
+.race-more-toggle[aria-expanded="true"] .race-more-chevron { transform: rotate(-90deg); }
+.race-more-toggle[aria-expanded="false"] .race-more-chevron { transform: rotate(90deg); }
+.race-more { display: none; }
+.race-more.is-open { display: block; animation: float-in 0.35s var(--ease-out); }
+.race-more-inner > :first-child { margin-top: 12px; }
+
+/* ---------- Crew tab ---------- */
+.my-week-card { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; }
+.my-week-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.my-week-title { font: 700 20px/1 "Barlow Semi Condensed", sans-serif; }
+.my-week-card .week-dots { justify-content: flex-start; gap: 6px; }
+.my-week-card .week-dots i { width: 16px; height: 16px; }
+.my-week-count { display: flex; align-items: baseline; }
+.my-week-count b { font: 700 34px/1 "Barlow Semi Condensed", sans-serif; }
+.my-week-count small { color: var(--muted); font-weight: 700; font-size: 16px; }
+.crew-card-name small { letter-spacing: 0; font-size: 13px; }
+.crew-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
+.crew-action-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--card-edge); font-weight: 700; font-size: 15px; color: var(--text);
+}
+.crew-action-tile b {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(61, 155, 233, 0.16); color: var(--blue); font: 700 22px/1 "Barlow Semi Condensed", sans-serif;
+}
+.crew-action-tile:first-child b { background: rgba(242, 72, 47, 0.16); color: var(--action); }
+.crew-action-tile.selected { border-color: var(--blue); }
+.member-to-go { font-size: 12px; font-weight: 700; color: #ffb54d; }
+.member-to-go.is-in { color: #43d07f; }
+.week-dots.letters i.today { color: #fff; background: rgba(61, 155, 233, 0.22); border-radius: 50%; box-shadow: none; }
+
 @media (prefers-reduced-motion: reduce) {
-  #screen.is-entering .tab-body > *, .check-circle.just-tapped, .done-banner { animation: none; }
+  #screen.is-entering .tab-body > *, .check-circle.just-tapped, .done-banner, .copy-day-row, .race-more.is-open,
+  .goal-ring .goal-ring-fill { animation: none; }
+  .goal-details, .goal-details-inner { transition: none; }
 }

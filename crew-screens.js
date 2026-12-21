@@ -222,7 +222,7 @@ function drawCrewList(profile) {
     return `
       <button class="card crew-card" data-action="open-crew" data-code="${crew.code}">
         <span class="crew-card-avatars">${members.slice(0, 5).map((member) => buildAvatarHtml(member, { size: 36, doneDays: member.doneDays, goal: member.goal, isOut: member.isOut })).join("")}</span>
-        <span class="crew-card-name">${escapeHtml(title)}${streak.isWaitingForFriends ? `<small>${formatCrewCode(crew.code)}</small>` : ""}</span>
+        <span class="crew-card-name">${escapeHtml(title)}<small>${streak.isWaitingForFriends ? formatCrewCode(crew.code) : describeCrewWeek(members)}</small></span>
         ${buildFlameSvg(streak.count, streak.state, "medium")}
       </button>`;
   }).join("");
@@ -238,16 +238,44 @@ function drawCrewList(profile) {
       glanceHtml ? `<div class="glance-row">${glanceHtml}</div>` : "")}
     <div class="tab-body">
       ${nudgesForMe.map((member) => `<div class="nudge-banner">${buildAvatarHtml(member, { size: 30 })}<span>👊</span></div>`).join("")}
+      ${buildMyWeekCardHtml(profile)}
+      ${crews.length ? `<div class="section-label">Crews</div>` : ""}
       ${crewCardsHtml}
       ${joinFormHtml}
       ${crewMessage ? `<p class="error">${escapeHtml(crewMessage)}</p>` : ""}
-      <button class="primary-button" data-action="start-crew">+ Start a crew</button>
-      ${isJoiningWithCode ? "" : `<button class="pill-button wide" data-action="show-join">Join with a code</button>`}
+      <div class="crew-actions">
+        <button class="crew-action-tile" data-action="start-crew"><b>+</b><span>Start a crew</span></button>
+        <button class="crew-action-tile ${isJoiningWithCode ? "selected" : ""}" data-action="show-join"><b>#</b><span>Join with code</span></button>
+      </div>
       <button class="switch-row" data-action="toggle-sharing">
         <span class="switch-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><path d="M15 6.5h5.5M18 4l2.5 2.5L18 9"/></svg></span><span class="switch-text">Share workout details</span>
         <span class="switch ${isSharingDetails() ? "on" : ""}"></span>
       </button>
     </div>`;
+}
+
+// "2 of 3 done this week": how many have hit their weekly goal (out this week counts as fine).
+function describeCrewWeek(members) {
+  const doneCount = members.filter((member) => member.isOut || member.daysStillNeeded === 0).length;
+  return doneCount === members.length ? "Everyone's in ✓" : `${doneCount} of ${members.length} in this week`;
+}
+
+// Crew tab top card: my flame, this week's dots, and days done out of my goal. Tap to change the goal or go out.
+function buildMyWeekCardHtml(profile) {
+  const streak = getMyPersonalStreak();
+  const weeklyGoal = getMyWeeklyGoal();
+  const isOut = isMeOutThisWeek();
+  const myDates = getMyWorkoutDates();
+  const doneDays = countWorkoutDaysInWeek(myDates, getMondayOfThisCentralWeek());
+  return `
+    <button class="card my-week-card" data-action="open-streak">
+      ${buildFlameSvg(streak.count, isOut ? "out" : streak.state, "medium")}
+      <span class="my-week-middle">
+        <span class="my-week-title">${isOut ? "Out this week ✈" : doneDays >= weeklyGoal ? "Week done ✓" : `${weeklyGoal - doneDays} to go`}</span>
+        ${buildWeekDotsHtml(myDates, profile.color)}
+      </span>
+      <span class="my-week-count"><b>${doneDays}</b><small>/${weeklyGoal}</small></span>
+    </button>`;
 }
 
 function drawOneCrew(crew) {
@@ -270,11 +298,12 @@ function drawOneCrew(crew) {
     <button class="crew-member" data-action="open-member" data-code="${crew.code}" data-member="${member.id}">
       ${buildAvatarHtml(member, { size: 62, doneDays: member.doneDays, goal: member.goal, isOut: member.isOut })}
       <span>${escapeHtml(member.id === profile.id ? "You" : member.name)}</span>
+      <small class="member-to-go ${member.isOut || member.daysStillNeeded === 0 ? "is-in" : ""}">${member.isOut ? "Out" : member.daysStillNeeded === 0 ? "In ✓" : `${member.daysStillNeeded} to go`}</small>
     </button>`).join("");
 
   const weekBoardHtml = `
     <div class="card week-board">
-      <div class="week-board-row header"><span></span><span class="week-dots letters">${DAY_LETTERS.map((dayLetter) => `<i>${dayLetter}</i>`).join("")}</span></div>
+      <div class="week-board-row header"><span></span><span class="week-dots letters">${DAY_LETTERS.map((dayLetter, dayIndex) => `<i class="${addDaysToDate(thisMonday, dayIndex) === getTodayCentralDate() ? "today" : ""}">${dayLetter}</i>`).join("")}</span></div>
       ${members.map((member) => `
         <div class="week-board-row">${buildAvatarHtml(member, { size: 26 })}${buildWeekDotsHtml(member.days ?? [], member.color)}</div>`).join("")}
     </div>`;
@@ -383,7 +412,7 @@ document.addEventListener("click", async (event) => {
 
   if (action === "toggle-sharing") { setSharingDetails(!isSharingDetails()); runCrewTask(refreshAllCrews); }
   if (action === "start-crew") runCrewTask(async () => { openCrewCode = (await createCrew()).code; });
-  if (action === "show-join") { isJoiningWithCode = true; redrawCurrentTab(); document.getElementById("crew-code-input")?.focus(); }
+  if (action === "show-join") { isJoiningWithCode = !isJoiningWithCode; redrawCurrentTab(); document.getElementById("crew-code-input")?.focus(); }
   if (action === "join-crew") {
     const typedCode = cleanCrewCode(document.getElementById("crew-code-input").value);
     if (!isValidCrewCode(typedCode)) { crewMessage = "That code doesn't look right"; redrawCurrentTab(); return; }
