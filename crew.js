@@ -22,7 +22,7 @@ export function isCrewServerReady() {
 }
 
 // ---------- Talking to Supabase (plain fetch to the crew functions) ----------
-async function callCrewFunction(functionName, functionArguments) {
+export async function callCrewFunction(functionName, functionArguments) {
   const headers = { "Content-Type": "application/json", apikey: CREW_SERVER.publishableKey };
   if (CREW_SERVER.publishableKey.startsWith("eyJ")) headers.Authorization = `Bearer ${CREW_SERVER.publishableKey}`;
   let response;
@@ -106,7 +106,7 @@ function buildMySyncArguments(crewCode) {
   };
 }
 
-const myAuthArguments = (crewCode) => ({ p_code: crewCode, p_member: getMyProfile().id, p_secret: getMyProfile().secret });
+export const myAuthArguments = (crewCode) => ({ p_code: crewCode, p_member: getMyProfile().id, p_secret: getMyProfile().secret });
 
 // ---------- Crews this phone is in ----------
 export function getMyCrews() {
