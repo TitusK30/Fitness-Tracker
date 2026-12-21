@@ -24,6 +24,7 @@ import {
 } from "./plan-schedule.js";
 import "./clear-buttons.js";
 import "./sheets.js";
+import "./exercise-reorder.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
@@ -1156,6 +1157,7 @@ function drawTypeFields() {
         <button type="button" id="add-lift-line-button" class="quiet-button accent">+ Add exercise</button>`);
       element("add-lift-line-button").addEventListener("click", () => {
         const newLiftLine = addLiftLine();
+        newLiftLine.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
         pickMoveForLiftLine(newLiftLine); // a new line goes straight to the move list
       });
       addLiftLine();
@@ -1226,6 +1228,10 @@ function addLiftLine(prefilledExerciseSet = {}) {
   element("lift-lines").insertAdjacentHTML("beforeend", `
     <div class="lift-line">
       <div class="lift-line-top">
+        <button type="button" class="line-grip" aria-label="Drag to reorder">
+          <span class="line-number"></span>
+          <svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></svg>
+        </button>
         <button type="button" class="picked-move-button lift-move-button"></button>
         <button type="button" class="remove-line-button" aria-label="Remove exercise">✕</button>
       </div>
@@ -1235,7 +1241,14 @@ function addLiftLine(prefilledExerciseSet = {}) {
         ${buildStepperHtml("reps-input", "reps", 1, 10)}
         ${buildStepperHtml("weight-input", "lb", 5, 45)}
       </div>
-      <input class="exercise-note-input" maxlength="100" placeholder="Note (optional)">
+      <div class="lift-line-bottom">
+        <button type="button" class="add-note-button">+ Note</button>
+        <input class="exercise-note-input" maxlength="100" placeholder="Note" hidden>
+        <span class="line-order-buttons">
+          <button type="button" data-move-line="up" aria-label="Move up">▲</button>
+          <button type="button" data-move-line="down" aria-label="Move down">▼</button>
+        </span>
+      </div>
     </div>`);
 
   const newLiftLine = element("lift-lines").lastElementChild;
@@ -1244,9 +1257,26 @@ function addLiftLine(prefilledExerciseSet = {}) {
   newLiftLine.querySelector(".reps-input").value = prefilledExerciseSet.reps ?? "";
   newLiftLine.querySelector(".weight-input").value = prefilledExerciseSet.weight_lbs ?? "";
   newLiftLine.querySelector(".exercise-note-input").value = prefilledExerciseSet.exercise_note ?? "";
-  newLiftLine.querySelector(".remove-line-button").addEventListener("click", () => newLiftLine.remove());
+  newLiftLine.querySelector(".remove-line-button").addEventListener("click", () => {
+    newLiftLine.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.96)" }], { duration: 150, easing: "ease-in" })
+      .finished.then(() => newLiftLine.remove());
+  });
+  // The note stays tucked behind "+ Note" until it's tapped or already has words.
+  const noteInput = newLiftLine.querySelector(".exercise-note-input");
+  const addNoteButton = newLiftLine.querySelector(".add-note-button");
+  const showNoteIfFilled = () => {
+    noteInput.hidden = !noteInput.value;
+    addNoteButton.hidden = !!noteInput.value;
+  };
+  addNoteButton.addEventListener("click", () => {
+    noteInput.hidden = false;
+    addNoteButton.hidden = true;
+    noteInput.focus();
+  });
+  noteInput.addEventListener("blur", showNoteIfFilled);
   newLiftLine.querySelector(".lift-move-button").addEventListener("click", () => pickMoveForLiftLine(newLiftLine));
   showPickedMoveOnLiftLine(newLiftLine);
+  showNoteIfFilled();
   return newLiftLine;
 }
 
