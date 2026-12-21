@@ -1,6 +1,7 @@
 // Race plan on screen: the race card on the Plan tab (weeks, Day 1 ... Day N, projected finish,
 // the latest change with Undo), the "up next" block on Today, the setup sheet, and the
 // knee / heart / recovery taps in the log sheet. All the math is in race-plan.js.
+import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
@@ -407,11 +408,13 @@ function closeRaceSetup() {
 }
 
 // − value + with a small label. step can be a number of minutes, miles or yards.
-function buildSmallStepperHtml(field, valueText, label, step) {
+// Tap the value to type it; a pace (isClock) types minutes and seconds in their own boxes.
+function buildSmallStepperHtml(field, value, label, step, isClock = false) {
+  const valueHtml = isClock ? buildTypedClockHtml(`race:${field}`, value) : buildTypedNumberHtml(`race:${field}`, value);
   return `
     <div class="race-stepper">
       <button type="button" data-race-action="step" data-field="${field}" data-step="${-step}" aria-label="Less">−</button>
-      <span><b>${valueText}</b><small>${label}</small></span>
+      <span><b>${valueHtml}</b><small>${label}</small></span>
       <button type="button" data-race-action="step" data-field="${field}" data-step="${step}" aria-label="More">+</button>
     </div>`;
 }
@@ -457,7 +460,7 @@ function drawRaceSetup() {
       <div class="big-stepper race-goal-stepper">
         <button type="button" data-race-action="step" data-field="goalMinutes" data-step="-15">−15m</button>
         <button type="button" data-race-action="step" data-field="goalMinutes" data-step="-1">−1m</button>
-        <div class="big-stepper-middle"><span class="big-stepper-value">${formatRaceClock(raceDraft.goalMinutes)}</span></div>
+        <div class="big-stepper-middle"><span class="big-stepper-value">${buildTypedClockHtml("race:goalMinutes", raceDraft.goalMinutes)}</span></div>
         <button type="button" data-race-action="step" data-field="goalMinutes" data-step="1">+1m</button>
         <button type="button" data-race-action="step" data-field="goalMinutes" data-step="15">+15m</button>
       </div>
@@ -469,7 +472,7 @@ function drawRaceSetup() {
   const startingPointHtml = `
     <div class="race-start-row" style="--sport-color:${SPORT_LOOKS.swim.color}">
       <span class="race-leg-figure">${buildFigureSvg("swim", { isStill: true })}</span>
-      ${buildSmallStepperHtml("baseline.swimYards", baseline.swimYards.toLocaleString("en-US"), "yd", 100)}
+      ${buildSmallStepperHtml("baseline.swimYards", baseline.swimYards, "yd", 100)}
       ${buildSmallStepperHtml("baseline.swimMinutes", baseline.swimMinutes, "min", 1)}
     </div>
     <div class="race-start-row" style="--sport-color:${SPORT_LOOKS.bike.color}">
@@ -480,7 +483,7 @@ function drawRaceSetup() {
     <div class="race-start-row" style="--sport-color:${SPORT_LOOKS.run.color}">
       <span class="race-leg-figure">${buildFigureSvg("run", { isStill: true })}</span>
       ${buildSmallStepperHtml("baseline.runMiles", baseline.runMiles, "mi", 0.5)}
-      ${buildSmallStepperHtml("baseline.runMinutesPerMile", baseline.runMinutesPerMile ? formatRaceClock(baseline.runMinutesPerMile) : "?", "/mi", 0.25)}
+      ${buildSmallStepperHtml("baseline.runMinutesPerMile", baseline.runMinutesPerMile, "/mi", 0.25, true)}
     </div>`;
 
   const flagsHtml = `
@@ -520,14 +523,29 @@ element("race-sheet-body").addEventListener("change", (event) => {
 });
 
 // Steps a field like "baseline.bikeMiles" or "goalMinutes", never below a sensible floor.
+const DRAFT_FIELD_FLOORS = { goalMinutes: 30, "baseline.swimYards": 100, "baseline.swimMinutes": 1, "baseline.bikeMiles": 1, "baseline.bikeMinutes": 5, "baseline.runMiles": 0.5, "baseline.runMinutesPerMile": 5 };
+
+function setDraftField(field, value) {
+  const [first, second] = field.split(".");
+  const holder = second ? raceDraft[first] : raceDraft;
+  holder[second ?? first] = Math.max(Math.round(value * 100) / 100, DRAFT_FIELD_FLOORS[field] ?? 0);
+}
+
 function stepDraftField(field, step) {
-  const floors = { goalMinutes: 30, "baseline.swimYards": 100, "baseline.swimMinutes": 1, "baseline.bikeMiles": 1, "baseline.bikeMinutes": 5, "baseline.runMiles": 0.5, "baseline.runMinutesPerMile": 5 };
   const [first, second] = field.split(".");
   const holder = second ? raceDraft[first] : raceDraft;
   const key = second ?? first;
   const startValue = holder[key] ?? (key === "runMinutesPerMile" ? 12 - step : 0);
-  holder[key] = Math.max(Math.round((startValue + step) * 100) / 100, floors[field] ?? 0);
+  setDraftField(field, startValue + step);
 }
+
+// A typed number or time on the setup sheet.
+element("race-sheet-body").addEventListener("number-typed", (event) => {
+  const { key, value, isDone } = event.detail;
+  if (!raceDraft || !key.startsWith("race:")) return;
+  setDraftField(key.slice("race:".length), value);
+  if (isDone) drawRaceSetup();
+});
 
 
 // ============================================================

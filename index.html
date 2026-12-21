@@ -78,9 +78,10 @@
 
         <div class="stepper wide-stepper">
           <button type="button" data-stepper-step="-5" aria-label="Less">−</button>
-          <input id="duration-input" type="number" min="0" step="any" inputmode="numeric" placeholder="–" data-first-value="30">
+          <input id="duration-input" type="hidden" data-first-value="30">
+          <span id="duration-clock"></span>
           <button type="button" data-stepper-step="5" aria-label="More">+</button>
-          <small>minutes</small>
+          <small>time</small>
         </div>
 
         <div id="log-only-fields">

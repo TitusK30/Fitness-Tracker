@@ -1,6 +1,7 @@
 // Plan goals on screen: the goal card at the top of the Plan tab (pace, countdown, the session ramp,
 // the latest change with Undo / Edit, auto-adjust switch) and the goal session blocks on Today and Plan.
 // All the math is in plan-progression.js.
+import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, addDaysToDate } from "./dates.js";
 import { findGoalKind, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnit } from "./goals.js";
@@ -137,7 +138,7 @@ function buildChangeLineHtml(goal) {
     return `
       <div class="change-line editing">
         <button class="round-step" data-plan-goal-action="step-inline" data-step="${-step}">−</button>
-        <span class="inline-value"><b>${formatGoalValue(goal, inlineEditValue)}</b><small>${getGoalUnit(goal)} next</small></span>
+        <span class="inline-value"><b>${goal.kind === "faster" ? buildTypedClockHtml("plan-goal-next", inlineEditValue) : buildTypedNumberHtml("plan-goal-next", inlineEditValue)}</b><small>${getGoalUnit(goal)} next</small></span>
         <button class="round-step" data-plan-goal-action="step-inline" data-step="${step}">+</button>
         <button class="small-button" data-plan-goal-action="save-inline" data-goal-id="${goal.id}">✓</button>
       </div>`;
@@ -302,4 +303,11 @@ document.addEventListener("click", (event) => {
   }
   saveData();
   redrawCurrentTab();
+});
+
+// Typing the next target in the inline editor; ✓ still saves it.
+document.addEventListener("number-typed", (event) => {
+  if (event.detail.key !== "plan-goal-next" || !goalBeingEditedInlineId) return;
+  inlineEditValue = Math.max(event.detail.value, 0);
+  if (event.detail.isDone) redrawCurrentTab();
 });

@@ -11,12 +11,14 @@
 //     unit: "lb",
 //     steps: [5, 25],         // small and big step
 //     fromLogsValue: 185,     // your logged number, or null with nothing logged
-//     isClock: false,         // minutes shown as 24:10, stepper only (no typing)
+//     isClock: false,         // minutes shown as 24:10, minutes and seconds typed in their own boxes
 //   })
 //
 //   const startTap = readStartingPointTap(event);      // in a "click" listener: { key, value } or null
 //   const startTyped = readStartingPointTyped(event);  // in a "change" listener: { key, value } or null
+//   A clock start sends a "number-typed" event instead (see typed-number.js), with the same key.
 import { formatMinutesAsClock } from "./goals.js";
+import { buildTypedClockHtml } from "./typed-number.js";
 
 function formatStartNumber(value, isClock) {
   if (isClock) return formatMinutesAsClock(value);
@@ -38,7 +40,7 @@ export function buildStartingPointHtml({ key, value, unit = "", steps = [1, 5], 
   const stepButton = (step) => `
     <button type="button" data-start-key="${key}" data-start-value="${addStep(value, step)}">${step < 0 ? "−" : "+"}${formatStepLabel(Math.abs(step), isClock)}</button>`;
   const valueHtml = isClock
-    ? `<span class="big-stepper-value">${formatStartNumber(value, true)}</span>`
+    ? `<span class="big-stepper-value">${buildTypedClockHtml(key, value)}</span>`
     : `<input class="big-stepper-value" data-start-input="${key}" inputmode="decimal" value="${formatStartNumber(value, false)}">`;
 
   // Your logs: a chip to accept them, a quiet check when they already match, or a nudge to set it.
