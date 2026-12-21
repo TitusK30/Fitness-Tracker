@@ -72,7 +72,11 @@ export const IMPORTED_PLAN = {
 //
 // Version 8 (Dec 21, 2026): your saved workouts "KOT Hard" (D1 and D3) and "KOT Easy" (D4 and D5) ride along on those days.
 // They are looked up by name each time, so a deleted or renamed one just disappears from the plan.
-export const IMPORTED_PLAN_VERSION = 8;
+//
+// Version 9 (Dec 21, 2026): your saved workout "Strength" is the D2 strength routine, in place of the generic
+// session. Still a required 1 hr session plus the short easy run. Found by name (any capitals); renamed or
+// deleted, D2 goes back to the generic strength session.
+export const IMPORTED_PLAN_VERSION = 9;
 
 // One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
@@ -335,7 +339,7 @@ export function findSavedWorkoutByKotName(kotName) {
   const wantedWord = wantedName.replace("kot", "").trim();
   const savedWorkouts = data.savedWorkouts ?? [];
   return savedWorkouts.find((savedWorkout) => savedWorkout.name.trim().toLowerCase() === wantedName)
-    ?? savedWorkouts.find((savedWorkout) => { const name = savedWorkout.name.toLowerCase(); return name.includes("kot") && name.includes(wantedWord); })
+    ?? (wantedName.includes("kot") ? savedWorkouts.find((savedWorkout) => { const name = savedWorkout.name.toLowerCase(); return name.includes("kot") && name.includes(wantedWord); }) : null)
     ?? null;
 }
 
@@ -343,6 +347,12 @@ function buildSavedWorkoutSession(kotName) {
   const savedWorkout = findSavedWorkoutByKotName(kotName);
   if (!savedWorkout) return null;
   return { sport: "saved", style: "saved", savedWorkoutId: savedWorkout.id, savedWorkoutName: savedWorkout.name, minutes: savedWorkout.targetDurationMinutes ?? null };
+}
+
+// Your saved "Strength" workout as the D2 session. It always counts as a 1 hr session. Null if you do not have one.
+function buildSavedStrengthSession() {
+  const savedStrength = buildSavedWorkoutSession("Strength");
+  return savedStrength && { ...savedStrength, minutes: 60 };
 }
 
 function buildStrengthSession(racePlan) {
@@ -387,7 +397,7 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
     // The KOT sessions go last on their day, so the earlier sessions keep their numbers.
     return [
       [swimIntervals, bikeIntervals, buildSavedWorkoutSession("KOT Hard")],
-      [strength, shortRun],
+      [buildSavedStrengthSession() ?? strength, shortRun],
       [continuousSwim, buildSavedWorkoutSession("KOT Hard")],
       [longBike, buildSavedWorkoutSession("KOT Easy")],
       [longRun, buildSavedWorkoutSession("KOT Easy")],
@@ -488,7 +498,7 @@ export function getCurrentWeekNumber(racePlan = data.racePlan, todayDate = getTo
 
 function getSportOfWorkout(workout) {
   // Your KOT workouts are their own sessions, not strength sessions (so they never swap days or fill a strength slot).
-  if (workout.savedWorkoutId && ["KOT Hard", "KOT Easy"].some((kotName) => findSavedWorkoutByKotName(kotName)?.id === workout.savedWorkoutId)) return null;
+  if (workout.savedWorkoutId && ["KOT Hard", "KOT Easy", "Strength"].some((kotName) => findSavedWorkoutByKotName(kotName)?.id === workout.savedWorkoutId)) return null;
   if (workout.activityTypeId === "lift") return "strength";
   return ["swim", "bike", "run"].includes(workout.activityTypeId) ? workout.activityTypeId : null;
 }
