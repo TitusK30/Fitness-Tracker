@@ -121,7 +121,6 @@ export function buildRaceCardHtml() {
         ${buildRaceLegsHtml(racePlan)}
         ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
         ${buildProjectionHtml(racePlan)}
-        <button class="race-safety-link" data-race-action="open-safety">ⓘ Safety · training aid, not medical advice</button>
       </div></div>
     </div>`;
 }
