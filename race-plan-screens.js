@@ -12,7 +12,8 @@ import {
   saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
   getRaceDayOnDate, getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays,
 } from "./race-plan.js";
-import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned } from "./app.js";
+import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned, buildExerciseRowHtml, buildTypePillHtml } from "./app.js";
+import { findActivityType } from "./store.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
@@ -210,6 +211,7 @@ function buildDaySessionsHtml(day, weekNumber, { canLog }) {
     const rightHtml = loggedWorkout ? `<span class="race-done-mark">✓</span>`
       : canLog ? buildDoneAndEditButtonsHtml(`data-race-action="log-session" data-week="${weekNumber}" data-day="${day.dayNumber}" data-session="${sessionIndex}"`,
         `D${day.dayNumber} · ${describeSessionAmount(session)}`, look.color, { isSmall: true }) : "";
+    if (session.sport === "saved") return buildSavedSessionHtml(session, sessionIndex, { weekNumber, day, loggedWorkout, rightHtml });
     return `
       <div class="plan-row race-session ${loggedWorkout ? "is-checked" : ""}" style="--type-color:${look.color}">
         <button class="exercise-row" data-action="open-move" data-move="${getMoveIdForSport(session.sport)}" data-target="${escapeHtml(describeSessionAmount(session))}">
@@ -223,6 +225,39 @@ function buildDaySessionsHtml(day, weekNumber, { canLog }) {
       </div>
       ${buildSessionGoalHtml(session, weekNumber, loggedWorkout)}`;
   }).join("")}</div>`;
+}
+
+// A saved workout on a D#: name, type pill, move count, figures; tap to fold open its moves and a link to the workout.
+const openSavedSessionKeys = new Set();
+function buildSavedSessionHtml(session, sessionIndex, { weekNumber, day, loggedWorkout, rightHtml }) {
+  const savedWorkout = data.savedWorkouts.find((eachWorkout) => eachWorkout.id === session.savedWorkoutId);
+  const activityType = findActivityType(savedWorkout?.activityTypeId);
+  const exerciseSets = savedWorkout?.targetDetails?.exercise_sets ?? [];
+  const sessionKey = `${weekNumber}:${day.dayNumber}:${sessionIndex}`;
+  const previewMoveIds = exerciseSets.slice(0, 3).map((exerciseSet) => findMoveIdForExercise(exerciseSet.exercise_name));
+  const hiddenMoveCount = exerciseSets.length - previewMoveIds.length;
+  return `
+    <div class="saved-session ${loggedWorkout ? "is-checked" : ""} ${openSavedSessionKeys.has(sessionKey) ? "is-expanded" : ""}" style="--type-color:${activityType?.color ?? SPORT_LOOKS.saved.color}">
+      <div class="plan-row race-session">
+        <button class="saved-session-summary" data-race-action="toggle-saved-session" data-session-key="${sessionKey}" aria-expanded="${openSavedSessionKeys.has(sessionKey)}">
+          <span class="saved-session-text">
+            <strong>${escapeHtml(session.savedWorkoutName)}</strong>
+            <span class="race-tags">
+              ${buildTypePillHtml(activityType)}
+              ${exerciseSets.length ? `<span class="time-tag">${exerciseSets.length} ${exerciseSets.length === 1 ? "move" : "moves"}</span>` : ""}
+              ${session.minutes ? `<span class="time-tag">◷ ${session.minutes} min</span>` : ""}
+            </span>
+          </span>
+          <span class="chevron saved-session-chevron">›</span>
+        </button>
+        ${rightHtml}
+      </div>
+      ${previewMoveIds.length ? `<div class="saved-session-figures">${previewMoveIds.map((moveId) => buildFigureStageHtml(moveId)).join("")}${hiddenMoveCount > 0 ? `<span class="muted">+${hiddenMoveCount}</span>` : ""}</div>` : ""}
+      <div class="goal-details"><div class="goal-details-inner">
+        <div class="exercise-list">${exerciseSets.map(buildExerciseRowHtml).join("")}</div>
+        <div class="card-actions"><button class="pill-button" data-action="edit-saved-workout" data-id="${session.savedWorkoutId}">Open saved workout ›</button></div>
+      </div></div>
+    </div>`;
 }
 
 // Swim 0.93 mi · T1 · Bike 24.9 mi · T2 · Run 6.2 mi, each with its goal time (or today's time).
@@ -630,6 +665,14 @@ document.addEventListener("click", (event) => {
   // Card taps redraw the tab.
   if (raceAction === "show-week") { viewedWeekNumber = Number(actionButton.dataset.week); selectedDayNumber = null; }
   if (raceAction === "open-day") selectedDayNumber = Number(actionButton.dataset.day);
+  if (raceAction === "toggle-saved-session") {
+    const { sessionKey } = actionButton.dataset;
+    openSavedSessionKeys.has(sessionKey) ? openSavedSessionKeys.delete(sessionKey) : openSavedSessionKeys.add(sessionKey);
+    const sessionBlock = actionButton.closest(".saved-session");
+    sessionBlock.classList.toggle("is-expanded", openSavedSessionKeys.has(sessionKey));
+    actionButton.setAttribute("aria-expanded", openSavedSessionKeys.has(sessionKey));
+    return;
+  }
   if (raceAction === "toggle-race-more") isRaceMoreOpen = !isRaceMoreOpen;
   if (raceAction === "undo-swap") undoDaySwap(actionButton.dataset.swapKey);
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);

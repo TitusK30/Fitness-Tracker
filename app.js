@@ -197,7 +197,7 @@ export function buildHeaderBandHtml(title, subtitle = "", rightSideHtml = "", bo
     </header>`;
 }
 
-function buildTypePillHtml(activityType) {
+export function buildTypePillHtml(activityType) {
   return `<span class="type-pill" style="background:${activityType?.color ?? "#5b6b78"}">${escapeHtml(activityType?.name ?? "Workout")}</span>`;
 }
 
@@ -220,7 +220,7 @@ function describeExerciseTarget(exerciseSet) {
 }
 
 // One exercise line: figure, name, sets x reps. Tap to watch the move.
-function buildExerciseRowHtml(exerciseSet) {
+export function buildExerciseRowHtml(exerciseSet) {
   const moveId = findMoveIdForExercise(exerciseSet.exercise_name);
   const target = describeExerciseTarget(exerciseSet);
   return `
