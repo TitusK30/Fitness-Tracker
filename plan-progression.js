@@ -1,0 +1,318 @@
+// All plan-goal progression math lives here: the session-by-session ramp toward a goal,
+// the auto-adjust after each logged workout, and the "is this realistic?" check.
+// Nothing in this file draws anything; plan-goal-screens.js does the drawing.
+//
+// How it works, like cruise control with a destination:
+//   - A plan goal trains on some weekdays (goal.planning.weekdays, 1 = Monday ... 7 = Sunday).
+//   - goal.planning.nextValue is the target for the very next session.
+//   - The sessions after it climb evenly from nextValue to the goal target on the deadline,
+//     rounded to 5 lb for lifts (whole reps, a tenth of a mile, 15 seconds...).
+//   - Every logged workout of the goal's exercise or type (from a plan template or typed in
+//     by hand) moves nextValue: up if you beat the plan, the same if you missed it,
+//     a step down after two misses in a row. Skipped days simply leave fewer sessions,
+//     so the rest of the ramp gets rebalanced on its own.
+import { data, saveData } from "./store.js";
+import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
+import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue } from "./goals.js";
+
+// Goals whose numbers climb session by session. Totals and "show up" goals are split evenly instead.
+export function isRampGoal(goal) {
+  return ["heavier", "reps", "faster"].includes(goal.kind) || (["farther", "time"].includes(goal.kind) && goal.scope === "one");
+}
+
+export function getPlanGoals() {
+  return (data.goals ?? []).filter((goal) => goal.planning && !goal.completedDate);
+}
+
+// A goal can start a plan: the plan begins this Monday and runs at least to the goal's deadline.
+export function stretchPlanToDate(deadlineDate) {
+  if (!data.plan) data.plan = { name: "My plan", startDate: getMondayOfThisCentralWeek(), numberOfWeeks: null, days: {} };
+  if (!deadlineDate) return;
+  const weeksNeeded = Math.ceil((countDaysBetween(data.plan.startDate, deadlineDate) + 1) / 7);
+  if (data.plan.numberOfWeeks == null || data.plan.numberOfWeeks < weeksNeeded) data.plan.numberOfWeeks = weeksNeeded;
+}
+
+// Auto-adjust is on unless turned off for the whole plan; a goal's own switch wins over the plan's.
+export function isAutoAdjustOn(goal) {
+  if (goal.planning?.autoAdjust != null) return goal.planning.autoAdjust;
+  return data.plan?.autoAdjust ?? true;
+}
+
+function isLowerBetter(goal) {
+  return goal.kind === "faster";
+}
+
+function isBetterThan(goal, firstValue, secondValue) {
+  return isLowerBetter(goal) ? firstValue < secondValue : firstValue > secondValue;
+}
+
+// The smallest change the plan makes: 5 lb, 1 rep, 0.1 mi, 15 seconds, 1 lap, 1 minute.
+export function getStepSize(goal) {
+  const unit = getGoalUnit(goal);
+  if (unit === "lb") return 5;
+  if (unit === "mi") return 0.1;
+  if (goal.kind === "faster") return 0.25;
+  return 1;
+}
+
+// Spread "3 days a week" over the week with rest between: Mon Wed Fri, and so on.
+const SPREAD_WEEKDAYS = { 1: [3], 2: [2, 5], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6], 7: [1, 2, 3, 4, 5, 6, 7] };
+export function spreadDaysOverWeek(daysPerWeek) {
+  return SPREAD_WEEKDAYS[daysPerWeek] ?? [];
+}
+
+function getDayOfWeek(centralDate) {
+  const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
+  return sundayIsZero === 0 ? 7 : sundayIsZero;
+}
+
+// Does this workout train the goal? (Bench press in the sets for a bench goal, a run for a run goal.)
+export function doesWorkoutTrainGoal(goal, workout) {
+  if (goal.exerciseName) {
+    return (workout.details?.exercise_sets ?? []).some((exerciseSet) => isSameExercise(exerciseSet.exercise_name, goal.exerciseName));
+  }
+  return goal.activityTypeId === "any" || workout.activityTypeId === goal.activityTypeId;
+}
+
+function wasTrainedToday(goal) {
+  const todayDate = getTodayCentralDate();
+  return data.workouts.some((workout) => getCentralDate(workout.performedAt) === todayDate && doesWorkoutTrainGoal(goal, workout));
+}
+
+// Every session left: training weekdays from today (or tomorrow, once today is done) to the deadline.
+export function getUpcomingSessionDates(goal) {
+  if (!goal.deadlineDate || !goal.planning) return [];
+  const todayDate = getTodayCentralDate();
+  let firstDate = goal.startDate > todayDate ? goal.startDate : todayDate;
+  if (firstDate === todayDate && wasTrainedToday(goal)) firstDate = addDaysToDate(todayDate, 1);
+  const sessionDates = [];
+  for (let date = firstDate; date <= goal.deadlineDate; date = addDaysToDate(date, 1)) {
+    if (goal.planning.weekdays.includes(getDayOfWeek(date))) sessionDates.push(date);
+  }
+  return sessionDates;
+}
+
+// Where you are now. With nothing logged yet, a lift starts at about 70% of the goal, as a test day.
+function getCurrentLevel(goal) {
+  const bestSoFar = measureGoal(goal);
+  if (bestSoFar != null) return bestSoFar;
+  if (goal.startValue) return goal.startValue;
+  return roundGoalValue(goal, isLowerBetter(goal) ? goal.target * 1.25 : goal.target * 0.7);
+}
+
+// Never past the goal itself.
+function clampToTarget(goal, value) {
+  return isLowerBetter(goal) ? Math.max(value, goal.target) : Math.min(value, goal.target);
+}
+
+// One even step from a level toward the target, spread over the sessions left.
+function stepTowardTarget(goal, level, sessionsLeft) {
+  const shareOfGap = (goal.target - level) / Math.max(sessionsLeft, 1);
+  return clampToTarget(goal, roundGoalValue(goal, level + shareOfGap));
+}
+
+// The first next-session target for a brand new plan goal.
+export function makeStartingNextValue(goal) {
+  return stepTowardTarget(goal, getCurrentLevel(goal), getUpcomingSessionDates(goal).length);
+}
+
+// The ramp: [{ date, value }] for every session left, rising evenly from nextValue to the target.
+// Totals ("100 mi in all") split what is left evenly; "show up" goals have no number per session.
+export function buildSessionTargets(goal) {
+  const sessionDates = getUpcomingSessionDates(goal);
+  const sessionCount = sessionDates.length;
+  if (sessionCount === 0) return [];
+
+  if (!isRampGoal(goal)) {
+    if (goal.kind === "showup") return sessionDates.map((date) => ({ date, value: null }));
+    const amountLeft = Math.max(goal.target - (measureGoal(goal) ?? 0), 0);
+    const perSession = roundGoalValue(goal, amountLeft / sessionCount) || getStepSize(goal);
+    return sessionDates.map((date) => ({ date, value: perSession }));
+  }
+
+  const firstValue = clampToTarget(goal, goal.planning.nextValue ?? makeStartingNextValue(goal));
+  return sessionDates.map((date, sessionIndex) => {
+    if (sessionCount === 1) return { date, value: goal.target };
+    const shareOfTheWay = sessionIndex / (sessionCount - 1);
+    return { date, value: roundGoalValue(goal, firstValue + (goal.target - firstValue) * shareOfTheWay) };
+  });
+}
+
+// The session target for one date, or null if the goal does not train that day.
+export function findSessionTargetOnDate(goal, centralDate) {
+  return buildSessionTargets(goal).find((session) => session.date === centralDate) ?? null;
+}
+
+// The next session on a weekday (for the Plan tab, which shows a weekday, not a date).
+export function findNextSessionOnWeekday(goal, dayOfWeek) {
+  return buildSessionTargets(goal).find((session) => getDayOfWeek(session.date) === dayOfWeek) ?? null;
+}
+
+
+// ============================================================
+// Is it realistic?
+// ============================================================
+
+// About the most a steady plan can add per week, from where you are now.
+function getRealisticGainPerWeek(goal, level) {
+  if (goal.kind === "heavier") return Math.max(5, level * 0.025);
+  if (goal.kind === "reps") return Math.max(1, level * 0.1);
+  if (goal.kind === "faster") return level * 0.01;
+  if (goal.kind === "farther") return Math.max(getGoalUnit(goal) === "laps" ? 2 : 0.25, level * 0.1);
+  return Math.max(2, level * 0.1); // time, in minutes
+}
+
+// { isTooFast, suggestedDate } — a later deadline that fits a steady pace, when the current one doesn't.
+export function checkGoalRealism(goal) {
+  if (!isRampGoal(goal) || !goal.deadlineDate) return { isTooFast: false, suggestedDate: null };
+  const level = getCurrentLevel(goal);
+  const gapLeft = Math.abs(goal.target - level);
+  if (!isBetterThan(goal, goal.target, level)) return { isTooFast: false, suggestedDate: null };
+  const todayDate = getTodayCentralDate();
+  const weeksLeft = Math.max(countDaysBetween(todayDate, goal.deadlineDate), 0) / 7;
+  const weeksNeeded = Math.ceil(gapLeft / getRealisticGainPerWeek(goal, level));
+  if (weeksNeeded <= weeksLeft) return { isTooFast: false, suggestedDate: null };
+  return { isTooFast: true, suggestedDate: addDaysToDate(todayDate, weeksNeeded * 7) };
+}
+
+// "on", "ahead", "behind", "missed" or null — the same pace the Goals tab shows.
+export function getPaceState(goal) {
+  return getGoalProgress(goal).paceState;
+}
+
+
+// ============================================================
+// Auto-adjust after a logged workout
+// ============================================================
+
+// Call this right after a workout is saved. Each plan goal it trained gets a new next-session
+// target and a one-line reason. With auto-adjust off, the change waits for Accept, Edit or Skip.
+export function adjustPlanGoalsAfterWorkout(workout) {
+  for (const goal of getPlanGoals()) {
+    if (!isRampGoal(goal) || !doesWorkoutTrainGoal(goal, workout)) continue;
+    const plannedValue = clampToTarget(goal, goal.planning.nextValue ?? makeStartingNextValue(goal));
+    const achievedValue = measureGoal(goal, [workout]);
+    const sessionsLeft = getUpcomingSessionDates(goal).length; // today no longer counts, it's done
+    const step = getStepSize(goal);
+    const missStreakBefore = goal.planning.missStreak ?? 0;
+
+    let newNextValue;
+    let reason;
+    let missStreak = 0;
+    if (achievedValue != null && isBetterThan(goal, achievedValue, plannedValue)) {
+      newNextValue = stepTowardTarget(goal, achievedValue, sessionsLeft);
+      reason = `Beat the plan: ${formatGoalValue(goal, achievedValue)} vs ${formatGoalValue(goal, plannedValue)}. Raised.`;
+    } else if (achievedValue != null && achievedValue === plannedValue) {
+      newNextValue = stepTowardTarget(goal, achievedValue, sessionsLeft);
+      reason = `Hit ${formatGoalValue(goal, achievedValue)}. Next step up.`;
+    } else {
+      missStreak = missStreakBefore + 1;
+      if (missStreak >= 2) {
+        newNextValue = roundGoalValue(goal, isLowerBetter(goal) ? plannedValue + step : plannedValue - step);
+        reason = `Missed ${formatGoalValue(goal, plannedValue)} twice. Eased back.`;
+      } else {
+        newNextValue = plannedValue;
+        reason = `Missed ${formatGoalValue(goal, plannedValue)}. Holding.`;
+      }
+    }
+
+    const change = {
+      date: getTodayCentralDate(), fromValue: plannedValue, toValue: newNextValue, reason,
+      missStreakBefore, missStreakAfter: missStreak,
+    };
+    if (isAutoAdjustOn(goal)) {
+      applyChange(goal, change);
+    } else {
+      goal.planning.pendingChange = change;
+    }
+  }
+  saveData();
+}
+
+function applyChange(goal, change) {
+  goal.planning.nextValue = change.toValue;
+  goal.planning.missStreak = change.missStreakAfter;
+  goal.planning.pendingChange = null;
+  goal.planning.changes = [...(goal.planning.changes ?? []), { ...change, isUndone: false }].slice(-10);
+}
+
+// The newest change that is still in effect, for the reason line and the Undo button.
+export function getLatestChange(goal) {
+  const changes = goal.planning?.changes ?? [];
+  const latestChange = changes[changes.length - 1];
+  return latestChange && !latestChange.isUndone ? latestChange : null;
+}
+
+export function undoLatestChange(goal) {
+  const latestChange = getLatestChange(goal);
+  if (!latestChange) return;
+  goal.planning.nextValue = latestChange.fromValue;
+  goal.planning.missStreak = latestChange.missStreakBefore;
+  latestChange.isUndone = true;
+  saveData();
+}
+
+export function acceptPendingChange(goal) {
+  if (goal.planning.pendingChange) applyChange(goal, goal.planning.pendingChange);
+  saveData();
+}
+
+export function skipPendingChange(goal) {
+  goal.planning.pendingChange = null;
+  saveData();
+}
+
+// Edit: you set the next session's number yourself; the rest of the ramp follows from it.
+export function setNextValueByHand(goal, value) {
+  const change = {
+    date: getTodayCentralDate(), fromValue: goal.planning.nextValue, toValue: clampToTarget(goal, value), reason: "Set by you.",
+    missStreakBefore: goal.planning.missStreak ?? 0, missStreakAfter: 0,
+  };
+  applyChange(goal, change);
+  saveData();
+}
+
+
+// ============================================================
+// What a session asks for, as log-form details
+// ============================================================
+
+function getConditionValue(goal, conditionId) {
+  return (goal.conditions ?? []).find((condition) => condition.id === conditionId)?.value ?? null;
+}
+
+// The lift line, distance or time to pre-fill when you log a session.
+export function buildSessionLogDetails(goal, sessionValue) {
+  if (goal.kind === "heavier") {
+    return { exercise_sets: [{ exercise_name: goal.exerciseName, sets: getConditionValue(goal, "sets") ?? 3, reps: getConditionValue(goal, "reps") ?? 5, weight_lbs: sessionValue }] };
+  }
+  if (goal.kind === "reps") {
+    return { exercise_sets: [{ exercise_name: goal.exerciseName, sets: getConditionValue(goal, "sets") ?? 3, reps: sessionValue, weight_lbs: getConditionValue(goal, "weight") }] };
+  }
+  if (goal.kind === "faster") return { distance_miles: goal.distanceMiles };
+  if (goal.kind === "farther") return getGoalUnit(goal) === "laps" ? { laps: sessionValue } : { distance_miles: sessionValue };
+  if (goal.kind === "showup") return { distance_miles: getConditionValue(goal, "minMiles") ?? undefined };
+  return {};
+}
+
+export function buildSessionLogMinutes(goal, sessionValue) {
+  if (goal.kind === "faster" || goal.kind === "time") return sessionValue;
+  if (goal.kind === "showup") return getConditionValue(goal, "minMinutes");
+  return null;
+}
+
+// "3 × 5 @ 205 lb", "3.4 mi", "5K in 26:30", "45 min", "Show up"
+export function describeSessionTarget(goal, sessionValue) {
+  const setsText = `${getConditionValue(goal, "sets") ?? 3} × `; // 3 sets unless the goal says otherwise, like the log form
+  if (goal.kind === "heavier") {
+    const reps = getConditionValue(goal, "reps");
+    return `${setsText}${reps ?? 5} @ ${formatGoalValue(goal, sessionValue)} lb`;
+  }
+  if (goal.kind === "reps") {
+    const weight = getConditionValue(goal, "weight");
+    return `${setsText}${formatGoalValue(goal, sessionValue)} reps${weight ? ` @ ${weight} lb` : ""}`;
+  }
+  if (goal.kind === "faster") return `${goal.distanceMiles} mi in ${formatGoalValue(goal, sessionValue)}`;
+  if (goal.kind === "showup") return "Show up";
+  return `${formatGoalValue(goal, sessionValue)} ${getGoalUnit(goal)}`;
+}

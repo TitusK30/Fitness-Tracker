@@ -9,6 +9,7 @@ import {
   computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal,
 } from "./goals.js";
 import { openMovePicker } from "./move-picker.js";
+import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal } from "./plan-progression.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { popConfetti, showCheerWord } from "./crew-screens.js";
 
@@ -19,6 +20,7 @@ const GRAY = "#5b6b78";
 let goalsTabView = "goals"; // "goals" or "awards"
 let goalDraft = null;       // the goal being built in the sheet
 let goalBeingEditedId = null;
+let isGoalSheetForPlan = false; // opened from the Plan tab: also picks training days
 
 function getGoals() {
   if (!data.goals) data.goals = [];
@@ -30,7 +32,7 @@ function findGoal(goalId) {
 }
 
 // The figure for a goal: the lift itself, the activity type, or the kind's own figure.
-function getGoalMoveId(goal) {
+export function getGoalMoveId(goal) {
   if (goal.exerciseName) return findMoveIdForExercise(goal.exerciseName);
   if (goal.activityTypeId && goal.activityTypeId !== "any") {
     return findMoveIdForActivityType(goal.activityTypeId, findActivityType(goal.activityTypeId)?.name);
@@ -38,7 +40,7 @@ function getGoalMoveId(goal) {
   return findGoalKind(goal.kind).moveId;
 }
 
-function formatShortDate(centralDate) {
+export function formatShortDate(centralDate) {
   return new Date(`${centralDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 }
 
@@ -48,7 +50,7 @@ function formatNumber(number) {
 }
 
 // "225 lb", "13.1 mi", "3×/wk", "5K in 24:00"
-function describeGoalTarget(goal) {
+export function describeGoalTarget(goal) {
   if (goal.kind === "faster") {
     const raceLabel = RACE_DISTANCES.find((raceDistance) => raceDistance.miles === goal.distanceMiles)?.label ?? `${goal.distanceMiles} mi`;
     return `${raceLabel} in ${formatMinutesAsClock(goal.target)}`;
@@ -73,6 +75,7 @@ function describeGoalConditions(goal) {
 }
 
 function getScopeTag(goal) {
+  if (goal.planning) return "📅 Plan";
   if (goal.kind === "farther" || goal.kind === "time") return goal.scope === "total" ? "Total" : "One go";
   if (goal.kind === "showup") return goal.scope === "total" ? "Total" : `${goal.perWeek}×/wk`;
   return "";
@@ -164,7 +167,7 @@ function buildGoalCardHtml(goal, { isPreview = false } = {}) {
     </div>`;
 }
 
-function buildGoalTrackHtml(progress, isCompleted) {
+export function buildGoalTrackHtml(progress, isCompleted) {
   const markersHtml = progress.checkpoints.map((checkpoint) =>
     `<i class="track-diamond ${checkpoint.isHit ? "hit" : ""}" style="left:${checkpoint.shareOfTheWay * 100}%"></i>`).join("");
   return `
@@ -306,17 +309,44 @@ const DEADLINE_CHOICES = [
   { label: "6 mo", days: 182 }, { label: "1 yr", days: 365 },
 ];
 
-function openGoalSheet(goalToEdit = null) {
+// forPlan: opened from the Plan tab, so it also picks the days you train and needs a deadline.
+export function openGoalSheet(goalToEdit = null, { forPlan = false } = {}) {
   goalBeingEditedId = goalToEdit?.id ?? null;
+  isGoalSheetForPlan = forPlan;
   goalDraft = goalToEdit ? { ...goalToEdit, conditions: (goalToEdit.conditions ?? []).map((condition) => ({ ...condition })) } : {
     kind: "heavier", scope: "one", exerciseName: null, activityTypeId: "any",
     target: null, distanceMiles: 3.1, perWeek: 3,
     deadlineDate: addDaysToDate(getTodayCentralDate(), 56), checkpointCount: 3, conditions: [],
   };
-  element("goal-sheet-title").textContent = goalToEdit ? "Edit goal" : "New goal";
+  if (forPlan) {
+    goalDraft.deadlineDate ??= addDaysToDate(getTodayCentralDate(), 56);
+    goalDraft.planningWeekdays = goalToEdit?.planning?.weekdays ?? guessTrainingWeekdays();
+  }
+  element("goal-sheet-title").textContent = forPlan ? "Plan goal" : goalToEdit ? "Edit goal" : "New goal";
   drawGoalBuilder();
   element("goal-sheet").hidden = false;
   element("goal-sheet").scrollTop = 0;
+}
+
+// The plan's own training days, or Mon Wed Fri for a new plan.
+function guessTrainingWeekdays() {
+  const plannedDays = Object.keys(data.plan?.days ?? {}).map(Number).filter((dayOfWeek) => [].concat(data.plan.days[dayOfWeek]).length);
+  return plannedDays.length ? plannedDays.sort() : spreadDaysOverWeek(3);
+}
+
+const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+
+// How often you train for this goal: a count (spread over the week) or the exact days.
+function buildTrainingDaysHtml() {
+  const weekdays = goalDraft.planningWeekdays;
+  const countCirclesHtml = [1, 2, 3, 4, 5, 6, 7].map((count) => `
+    <button type="button" class="${count === weekdays.length ? "on" : ""}" data-goal-action="pick-day-count" data-count="${count}">${count}×</button>`).join("");
+  const weekdayChipsHtml = WEEKDAY_LETTERS.map((letter, dayIndex) => `
+    <button type="button" class="weekday-chip ${weekdays.includes(dayIndex + 1) ? "on" : ""}" data-goal-action="toggle-weekday" data-day="${dayIndex + 1}">${letter}</button>`).join("");
+  return `
+    <p class="sheet-label">📅 Days</p>
+    <div class="goal-picker">${countCirclesHtml}</div>
+    <div class="weekday-chips">${weekdayChipsHtml}</div>`;
 }
 
 function closeGoalSheet() {
@@ -405,7 +435,7 @@ function drawGoalBuilder() {
     </div>` : "";
 
   const deadlineChipsHtml = [
-    ...(goalDraft.scope === "week" ? [] : [{ label: "None", days: null }]),
+    ...(goalDraft.scope === "week" || isGoalSheetForPlan ? [] : [{ label: "None", days: null }]),
     ...DEADLINE_CHOICES,
   ].map((choice) => {
     const choiceDate = choice.days == null ? null : addDaysToDate(draftGoal.startDate, choice.days);
@@ -430,6 +460,7 @@ function drawGoalBuilder() {
     </div>
     ${goalDraft.deadlineDate ? `<p class="deadline-readout">${new Date(`${goalDraft.deadlineDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" })}
       <span>${countDaysBetween(getTodayCentralDate(), goalDraft.deadlineDate)} days</span></p>` : ""}
+    ${isGoalSheetForPlan ? buildTrainingDaysHtml() : ""}
     <p class="sheet-label">◆ Checkpoints</p>
     <div class="goal-picker">${checkpointCirclesHtml}</div>
     <p class="sheet-label">Preview</p>
@@ -514,6 +545,8 @@ function saveGoalDraft() {
     savedGoal.celebratedCheckpointCount = getGoalProgress(savedGoal).checkpoints.filter((checkpoint) => checkpoint.isHit).length;
   }
   savedGoal.completedDate = null;
+  if (isGoalSheetForPlan) attachPlanningToGoal(savedGoal, existingGoal);
+  delete savedGoal.planningWeekdays;
 
   if (existingGoal) Object.assign(existingGoal, savedGoal);
   else getGoals().push({ ...savedGoal, id: crypto.randomUUID() });
@@ -522,6 +555,26 @@ function saveGoalDraft() {
   goalsTabView = "goals";
   redrawCurrentTab();
   celebrateNewGoalsAndAwards({ delayMilliseconds: 200 });
+}
+
+
+// A plan goal keeps its training days, its auto switch and its change history. The next-session
+// target starts fresh when the goal itself, its deadline or its days change.
+function attachPlanningToGoal(savedGoal, existingGoal) {
+  const oldPlanning = existingGoal?.planning;
+  savedGoal.planning = {
+    autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null,
+    ...oldPlanning,
+    weekdays: savedGoal.planningWeekdays,
+  };
+  const needsFreshRamp = !oldPlanning || hasGoalSubjectChanged(existingGoal, savedGoal)
+    || existingGoal.target !== savedGoal.target || existingGoal.deadlineDate !== savedGoal.deadlineDate
+    || JSON.stringify(oldPlanning.weekdays) !== JSON.stringify(savedGoal.planningWeekdays);
+  if (needsFreshRamp && isRampGoal(savedGoal)) {
+    savedGoal.planning.nextValue = makeStartingNextValue(savedGoal);
+    savedGoal.planning.pendingChange = null;
+  }
+  stretchPlanToDate(savedGoal.deadlineDate);
 }
 
 
@@ -564,7 +617,18 @@ document.addEventListener("click", (event) => {
     if (goalDraft.scope === "week" && !goalDraft.deadlineDate) goalDraft.deadlineDate = addDaysToDate(getTodayCentralDate(), 56);
   }
   if (goalAction === "pick-race") { goalDraft.distanceMiles = Number(actionButton.dataset.miles); goalDraft.target = null; }
-  if (goalAction === "pick-per-week") goalDraft.perWeek = Number(actionButton.dataset.days);
+  if (goalAction === "pick-per-week") {
+    goalDraft.perWeek = Number(actionButton.dataset.days);
+    if (isGoalSheetForPlan) goalDraft.planningWeekdays = spreadDaysOverWeek(goalDraft.perWeek);
+  }
+  if (goalAction === "pick-day-count") goalDraft.planningWeekdays = spreadDaysOverWeek(Number(actionButton.dataset.count));
+  if (goalAction === "toggle-weekday") {
+    const dayOfWeek = Number(actionButton.dataset.day);
+    const weekdays = goalDraft.planningWeekdays;
+    if (!(weekdays.includes(dayOfWeek) && weekdays.length === 1)) {
+      goalDraft.planningWeekdays = weekdays.includes(dayOfWeek) ? weekdays.filter((day) => day !== dayOfWeek) : [...weekdays, dayOfWeek].sort();
+    }
+  }
   if (goalAction === "step-target") {
     const stepSize = Number(actionButton.dataset.step);
     const steppedValue = Math.round((goalDraft.target + stepSize) * 100) / 100;
