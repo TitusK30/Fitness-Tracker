@@ -989,3 +989,28 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .plan-auto-row { margin: 0 0 12px; }
 .goal-session-block .exercise-row { width: 100%; }
 .session-target { color: var(--type-color); font-weight: 700; }
+
+/* Day 1..N plans: mode switch, sideways day strip, next-up card, the day's date */
+.plan-mode-toggle { margin: 0 0 12px; }
+.sequence-strip { justify-content: flex-start; gap: 14px; overflow-x: auto; scrollbar-width: none; padding: 4px 4px 2px; margin-left: -4px; margin-right: -4px; }
+.sequence-strip::-webkit-scrollbar { display: none; }
+.sequence-strip .week-strip-day { flex: 0 0 auto; }
+.week-strip-day.is-done .week-strip-dot { opacity: 0.55; }
+.week-strip-day.is-current .week-strip-dot { border-color: #fff; }
+.add-day-dot { border-style: dashed; font-size: 20px; font-weight: 500; }
+.next-up-card { border-left: 4px solid var(--type-color); display: flex; flex-direction: column; gap: 8px; }
+.next-up-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
+.next-up-row .figure-stage { width: 64px; flex: 0 0 auto; }
+.next-up-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.next-up-text small { color: var(--type-color); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
+.next-up-text .display-title { font-size: 24px; }
+.day-done-card { gap: 12px; }
+.day-done-check { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #1fa35b; color: #fff; font-weight: 800; }
+.sequence-day-row { display: flex; align-items: center; gap: 8px; margin: 14px 2px 8px; flex-wrap: wrap; }
+.sequence-day-row .day-heading { margin: 0; }
+.sequence-day-buttons { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.date-pill { position: relative; overflow: hidden; }
+.date-pill input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.plan-where { color: var(--muted); font-size: 13px; font-weight: 600; margin: -2px 0 6px; }
+.sequence-day-heading small { font-size: 14px; font-weight: 600; }
+.goal-days-mode { margin: 0 0 10px; }

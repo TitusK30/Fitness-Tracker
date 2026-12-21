@@ -3,7 +3,9 @@
 // Nothing in this file draws anything; plan-goal-screens.js does the drawing.
 //
 // How it works, like cruise control with a destination:
-//   - A plan goal trains on some weekdays (goal.planning.weekdays, 1 = Monday ... 7 = Sunday).
+//   - A plan goal trains on some weekdays (goal.planning.weekdays, 1 = Monday ... 7 = Sunday),
+//     or, with goal.planning.mode "sequence", as Day 1 ... Day N: the next session is simply the next
+//     day you train, and later ones are spread at weekdays.length sessions a week. Miss one and it waits.
 //   - goal.planning.nextValue is the target for the very next session.
 //   - The sessions after it climb evenly from nextValue to the goal target on the deadline,
 //     rounded to 5 lb for lifts (whole reps, a tenth of a mile, 15 seconds...).
@@ -12,7 +14,8 @@
 //     a step down after two misses in a row. Skipped days simply leave fewer sessions,
 //     so the rest of the ramp gets rebalanced on its own.
 import { data, saveData } from "./store.js";
-import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
+import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
+import { ensurePlan } from "./plan-schedule.js";
 import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue } from "./goals.js";
 
 // Goals whose numbers climb session by session. Totals and "show up" goals are split evenly instead.
@@ -26,7 +29,7 @@ export function getPlanGoals() {
 
 // A goal can start a plan: the plan begins this Monday and runs at least to the goal's deadline.
 export function stretchPlanToDate(deadlineDate) {
-  if (!data.plan) data.plan = { name: "My plan", startDate: getMondayOfThisCentralWeek(), numberOfWeeks: null, days: {} };
+  ensurePlan();
   if (!deadlineDate) return;
   const weeksNeeded = Math.ceil((countDaysBetween(data.plan.startDate, deadlineDate) + 1) / 7);
   if (data.plan.numberOfWeeks == null || data.plan.numberOfWeeks < weeksNeeded) data.plan.numberOfWeeks = weeksNeeded;
@@ -79,6 +82,19 @@ function wasTrainedToday(goal) {
   return data.workouts.some((workout) => getCentralDate(workout.performedAt) === todayDate && doesWorkoutTrainGoal(goal, workout));
 }
 
+// Day 1 ... Day N instead of set weekdays.
+export function isSequenceGoal(goal) {
+  return goal.planning?.mode === "sequence";
+}
+
+// How many days this goal has been trained since it started (Day 3 is next after 2 done).
+export function countGoalSessionsDone(goal) {
+  const trainedDates = data.workouts
+    .filter((workout) => getCentralDate(workout.performedAt) >= goal.startDate && doesWorkoutTrainGoal(goal, workout))
+    .map((workout) => getCentralDate(workout.performedAt));
+  return new Set(trainedDates).size;
+}
+
 // Every session left: training weekdays from today (or tomorrow, once today is done) to the deadline.
 export function getUpcomingSessionDates(goal) {
   if (!goal.deadlineDate || !goal.planning) return [];
@@ -86,6 +102,15 @@ export function getUpcomingSessionDates(goal) {
   let firstDate = goal.startDate > todayDate ? goal.startDate : todayDate;
   if (firstDate === todayDate && wasTrainedToday(goal)) firstDate = addDaysToDate(todayDate, 1);
   const sessionDates = [];
+  if (isSequenceGoal(goal)) {
+    const daysBetweenSessions = 7 / goal.planning.weekdays.length;
+    for (let sessionIndex = 0; ; sessionIndex++) {
+      const date = addDaysToDate(firstDate, Math.round(sessionIndex * daysBetweenSessions));
+      if (date > goal.deadlineDate) break;
+      sessionDates.push(date);
+    }
+    return sessionDates;
+  }
   for (let date = firstDate; date <= goal.deadlineDate; date = addDaysToDate(date, 1)) {
     if (goal.planning.weekdays.includes(getDayOfWeek(date))) sessionDates.push(date);
   }

@@ -8,6 +8,7 @@ import {
   getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
+  isSequenceGoal, countGoalSessionsDone, spreadDaysOverWeek,
 } from "./plan-progression.js";
 import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate } from "./goal-screens.js";
 import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled } from "./app.js";
@@ -68,19 +69,29 @@ function buildPlanGoalCardHtml(goal) {
     : `<b>${formatGoalValue(goal, progress.current ?? progress.start)}</b><span>→ ${escapeHtml(describeGoalTarget(goal))}</span>`;
 
   // The ramp: the next sessions as chips, the first one highlighted. Biggest step is the deadline.
+  // Day 1..N goals label sessions by number (Day 3, Day 4...) instead of by date.
   const shownSessions = sessions.slice(0, 8);
+  const sessionsDoneCount = isSequenceGoal(goal) ? countGoalSessionsDone(goal) : 0;
+  const getSessionLabel = (session, sessionIndex) => {
+    if (isSequenceGoal(goal)) return `Day ${sessionsDoneCount + sessionIndex + 1}`;
+    return sessionIndex === 0 && session.date === getTodayCentralDate() ? "Today" : formatShortDate(session.date);
+  };
   const rampHtml = shownSessions.length ? `
     <div class="session-ramp">
       ${shownSessions.map((session, sessionIndex) => `
         <span class="ramp-chip ${sessionIndex === 0 ? "is-next" : ""}">
-          <small>${sessionIndex === 0 && session.date === getTodayCentralDate() ? "Today" : formatShortDate(session.date)}</small>
+          <small>${getSessionLabel(session, sessionIndex)}</small>
           <b>${session.value == null ? "✓" : formatGoalValue(goal, session.value)}</b>
         </span>`).join("")}
       ${sessions.length > shownSessions.length ? `<span class="ramp-chip more"><small>+${sessions.length - shownSessions.length}</small><b>🏁</b></span>` : ""}
     </div>` : `<p class="muted ramp-empty">No sessions left</p>`;
 
-  const weekdayChipsHtml = WEEKDAY_LETTERS.map((letter, dayIndex) => `
-    <button class="weekday-chip ${goal.planning.weekdays.includes(dayIndex + 1) ? "on" : ""}" data-plan-goal-action="toggle-weekday" data-goal-id="${goal.id}" data-day="${dayIndex + 1}">${letter}</button>`).join("");
+  // Set weekdays (M T W...), or for a Day 1..N goal how many days a week (1× ... 7×).
+  const weekdayChipsHtml = isSequenceGoal(goal)
+    ? [1, 2, 3, 4, 5, 6, 7].map((count) => `
+      <button class="weekday-chip ${goal.planning.weekdays.length === count ? "on" : ""}" data-plan-goal-action="set-day-count" data-goal-id="${goal.id}" data-count="${count}">${count}×</button>`).join("")
+    : WEEKDAY_LETTERS.map((letter, dayIndex) => `
+      <button class="weekday-chip ${goal.planning.weekdays.includes(dayIndex + 1) ? "on" : ""}" data-plan-goal-action="toggle-weekday" data-goal-id="${goal.id}" data-day="${dayIndex + 1}">${letter}</button>`).join("");
 
   return `
     <div class="card goal-card plan-goal-card" style="--goal-color:${goalKind.color}">
@@ -255,6 +266,7 @@ document.addEventListener("click", (event) => {
     if (weekdays.includes(dayOfWeek) && weekdays.length === 1) return; // keep at least one day
     goal.planning.weekdays = weekdays.includes(dayOfWeek) ? weekdays.filter((day) => day !== dayOfWeek) : [...weekdays, dayOfWeek].sort();
   }
+  if (planGoalAction === "set-day-count") goal.planning.weekdays = spreadDaysOverWeek(Number(actionButton.dataset.count));
   if (planGoalAction === "move-deadline") {
     goal.deadlineDate = actionButton.dataset.date;
     stretchPlanToDate(goal.deadlineDate);
