@@ -134,14 +134,16 @@ document.addEventListener("click", (event) => {
   if (action === "delete-workout") deleteWorkout(id);
   if (action === "delete-plan") deletePlan();
   if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); drawCurrentTab(); }
-  if (action === "add-to-day") addWorkoutToPlanDay(id);
+  if (action === "open-plan-workout-picker") openPlanWorkoutPicker();
+  if (action === "close-plan-workout-picker") closePlanWorkoutPicker();
+  if (action === "add-to-day") { closePlanWorkoutPicker(); addWorkoutToPlanDay(id); }
   if (action === "remove-from-day") removeWorkoutFromPlanDay(Number(actionButton.dataset.index));
   if (action === "move-up-in-day") moveWorkoutUpInPlanDay(Number(actionButton.dataset.index));
   if (action === "toggle-check") { toggleCheckedItem(actionButton.dataset.checkKey); drawCurrentTab(); }
   if (action === "open-move") openMoveSheet(actionButton.dataset.move, actionButton.dataset);
   if (action === "close-move") closeMoveSheet();
   if (action === "open-moves-filter") openMovesTabFilter();
-  if (action === "set-plan-weeks") setPlanWeeks(Number(actionButton.dataset.weeks) || null);
+  if (action === "repeat-plan") repeatPlan();
   if (action === "set-plan-mode") { setPlanMode(actionButton.dataset.mode); selectedSequenceDayIndex = null; drawCurrentTab(); }
   if (action === "pick-sequence-day") { selectedSequenceDayIndex = Number(actionButton.dataset.index); drawCurrentTab(); }
   if (action === "add-sequence-day") { selectedSequenceDayIndex = insertSequenceDayAfter(Number(actionButton.dataset.index)); drawCurrentTab(); }
@@ -339,7 +341,7 @@ function buildTodayCardHtml() {
     return `
       <div class="card hero-card">
         <h2 class="display-title">Plan finished 🎉</h2>
-        <button class="pill-button" data-action="go-tab" data-tab="week">Run it again</button>
+        <button class="pill-button" data-action="repeat-plan">Run it again</button>
       </div>`;
   }
 
@@ -755,18 +757,6 @@ function drawWeekTab() {
       <button class="icon-button" data-action="remove-from-day" data-index="${blockIndex}" aria-label="Remove">✕</button>`,
   })).join("");
 
-  const addTilesHtml = [...data.savedWorkouts]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((savedWorkout) => {
-      const activityType = findActivityType(savedWorkout.activityTypeId);
-      return `
-        <button class="add-tile" data-action="add-to-day" data-id="${savedWorkout.id}" style="--type-color:${activityType?.color ?? "#5b6b78"}">
-          ${buildFigureStageHtml(getMoveIdForType(activityType))}
-          <span>${escapeHtml(savedWorkout.name)}</span>
-          <span class="add-plus">+</span>
-        </button>`;
-    }).join("");
-
   const startsText = plan ? `Starts ${new Date(`${plan.startDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })}` : "";
 
   return `
@@ -779,14 +769,7 @@ function drawWeekTab() {
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${goalSessionBlocksHtml}
       ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
-      <div class="add-grid">${addTilesHtml}</div>
-      <div class="card plan-length-card">
-        <span class="plan-length-label" aria-label="Weeks">↻</span>
-        <div class="deadline-chips">${PLAN_WEEK_CHOICES.map((weekCount) => `
-          <button class="pill-button ${(plan?.numberOfWeeks ?? null) === weekCount ? "selected" : ""}" data-action="set-plan-weeks" data-weeks="${weekCount ?? ""}">${weekCount ?? "∞"}</button>`).join("")}
-        </div>
-        ${plan?.numberOfWeeks ? `<div class="muted plan-ends">🏁 ${new Date(`${addDaysToDate(plan.startDate, plan.numberOfWeeks * 7 - 1)}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" })}</div>` : ""}
-      </div>
+      <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
       ${plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
     </div>`;
 }
@@ -820,12 +803,35 @@ function moveWorkoutUpInPlanDay(blockIndex) {
   changePlanDay((plannedIds) => plannedIds.splice(blockIndex - 1, 0, ...plannedIds.splice(blockIndex, 1)));
 }
 
-// How many weeks the plan runs: forever, or a set number of weeks from its start.
-const PLAN_WEEK_CHOICES = [null, 4, 6, 8, 12, 16];
+// The "+ Add workout" popup: every saved workout with its stick figure. Tap one to add it to the picked day.
+function openPlanWorkoutPicker() {
+  document.getElementById("plan-workout-picker-list").innerHTML = [...data.savedWorkouts]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((savedWorkout) => {
+      const activityType = findActivityType(savedWorkout.activityTypeId);
+      return `
+        <button type="button" class="picker-row" data-action="add-to-day" data-id="${savedWorkout.id}">
+          ${buildFigureStageHtml(getMoveIdForType(activityType))}
+          <span class="picker-row-name">${escapeHtml(savedWorkout.name)}</span>
+          <span class="picker-plus">+</span>
+        </button>`;
+    }).join("");
+  document.getElementById("plan-workout-picker").hidden = false;
+}
 
-function setPlanWeeks(numberOfWeeks) {
+function closePlanWorkoutPicker() {
+  document.getElementById("plan-workout-picker").hidden = true;
+}
+
+// Tapping the dim area around the picker closes it too.
+document.getElementById("plan-workout-picker").addEventListener("click", (event) => {
+  if (event.target.id === "plan-workout-picker") closePlanWorkoutPicker();
+});
+
+// A plan that ran out of weeks starts repeating again.
+function repeatPlan() {
   if (!data.plan) return;
-  data.plan.numberOfWeeks = numberOfWeeks;
+  data.plan.numberOfWeeks = null;
   saveData();
   drawCurrentTab();
 }
@@ -974,18 +980,6 @@ function drawSequencePlanTab() {
       <button class="icon-button" data-action="remove-from-day" data-index="${blockIndex}" aria-label="Remove">✕</button>`,
   })).join("");
 
-  const addTilesHtml = [...data.savedWorkouts]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((savedWorkout) => {
-      const activityType = findActivityType(savedWorkout.activityTypeId);
-      return `
-        <button class="add-tile" data-action="add-to-day" data-id="${savedWorkout.id}" style="--type-color:${activityType?.color ?? "#5b6b78"}">
-          ${buildFigureStageHtml(getMoveIdForType(activityType))}
-          <span>${escapeHtml(savedWorkout.name)}</span>
-          <span class="add-plus">+</span>
-        </button>`;
-    }).join("");
-
   // The picked day's own row: its number, an optional date, + a day after it, remove it.
   const dateHtml = `
     <label class="pill-button date-pill ${pickedDay.date ? "selected" : ""}">📅 ${pickedDay.date ? formatShortPlanDate(pickedDay.date) : "Date"}
@@ -1014,7 +1008,7 @@ function drawSequencePlanTab() {
       ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
       ${goalSessionBlocksHtml}
       ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
-      <div class="add-grid">${addTilesHtml}</div>
+      <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
       ${currentDayIndex > 0 ? `<button class="quiet-button" data-action="restart-sequence">↺ Back to Day 1</button>` : ""}
       <button class="quiet-button" data-action="delete-plan">Delete plan</button>
     </div>`;

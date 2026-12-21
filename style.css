@@ -47,7 +47,7 @@ body {
 html { overflow-x: hidden; overscroll-behavior-x: none; }
 body { max-width: 100%; overflow-x: clip; }
 #side-menu-panel, .move-sheet-panel, #log-sheet, #goal-sheet, #race-sheet,
-#filter-sheet-body, #move-picker-list, .recent-list {
+#filter-sheet-body, #move-picker-list, #plan-workout-picker-list, .recent-list {
   overflow-x: hidden; overscroll-behavior-x: none;
 }
 
@@ -453,16 +453,11 @@ button.week-strip-day { color: #c4d6ea; }
   margin-bottom: 12px; padding: 14px; border-radius: 16px; text-align: center;
   border: 1px dashed var(--card-edge); color: var(--muted); font-weight: 700; font-size: 17px;
 }
-.add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-.add-tile {
-  display: flex; align-items: center; gap: 8px; text-align: left;
-  padding: 6px 10px 6px 6px; border-radius: 14px;
-  background: var(--card); border: 1px dashed var(--card-edge);
-  font-size: 15px; font-weight: 700;
+/* Plan tab: one quiet button opens the saved-workout picker */
+.add-workout-button {
+  display: block; width: 100%; margin: 4px 0 12px; padding: 12px; border-radius: 14px;
+  background: var(--card); border: 1px dashed var(--card-edge); color: var(--blue); font-weight: 700; font-size: 16px;
 }
-.add-tile .figure-stage.small { width: 40px; height: 40px; }
-.add-tile span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.add-tile .add-plus { color: var(--type-color); font-size: 24px; line-height: 1; font-weight: 400; }
 
 .move-target {
   margin: 12px 0 0; padding: 12px 14px; border-radius: 12px;
@@ -741,8 +736,8 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .figure .kettlebell-handle { stroke: var(--action); stroke-width: 1.6; fill: none; }
 .figure .handle { fill: #c9d4dc; }
 
-/* The move picker sheet */
-#move-picker {
+/* The move picker sheet (and the Plan tab's workout picker, which looks the same) */
+#move-picker, #plan-workout-picker {
   position: fixed; inset: 0; z-index: 45;
   display: flex; align-items: flex-end; justify-content: center;
   background: rgba(3, 8, 12, 0.6);
@@ -759,7 +754,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .picker-header .close-button { width: 38px; height: 38px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 14px; }
 #move-picker .search-row { margin: 12px 0 8px; }
 #move-search-input { padding: 10px 14px; border-radius: 999px; }
-#move-picker-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -16px; padding: 0 16px calc(env(safe-area-inset-bottom) + 20px); }
+#move-picker-list, #plan-workout-picker-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -16px; padding: 0 16px calc(env(safe-area-inset-bottom) + 20px); }
 .picker-row {
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
   padding: 8px 0; border-bottom: 1px solid var(--card-edge); transition: background 0.15s;
@@ -767,6 +762,9 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .picker-row.is-picked { background: rgba(61, 155, 233, 0.16); border-radius: 12px; }
 .picker-plus { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--card-inner); color: var(--blue); font-size: 22px; }
 .picker-row.is-picked .picker-plus { background: var(--blue); color: #fff; }
+.picker-row-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#plan-workout-picker .picker-panel { height: auto; max-height: min(88vh, calc(100% - env(safe-area-inset-top) - 56px)); }
+#plan-workout-picker-list { padding-top: 6px; }
 .picker-empty { text-align: center; padding: 20px 0; }
 .picker-add-own { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
 .picker-add-own input { margin: 0; }
@@ -973,13 +971,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .record-row:last-child { border-bottom: 0; }
 .record-row .figure-stage.small { width: 44px; height: 44px; }
 .record-value { font: 700 20px "Barlow Semi Condensed", sans-serif; color: #ffd25a; }
-
-/* Plan length chips */
-.plan-length-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.plan-length-label { font-weight: 700; font-size: 20px; color: var(--muted); }
-.plan-length-card .deadline-chips { flex: 1; flex-wrap: nowrap; }
-.plan-length-card .pill-button { flex: 1; padding: 8px 0; }
-.plan-ends { width: 100%; }
 
 /* Combined goals: extra conditions under the target ("× 5 reps") */
 .condition-row { display: grid; grid-template-columns: 62px 1fr 1fr 1.4fr 1fr 1fr 30px; align-items: center; gap: 6px; margin-top: 8px; }
