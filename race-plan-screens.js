@@ -8,7 +8,7 @@ import {
   RACE_TYPES, getEffectiveWeeks, buildDaysForWeek, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
   undoChange, reviewFinishedWeeks, hasRecentHeartSymptoms, projectFinish, getGoalSplits, makeRacePlanDraft,
-  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs,
+  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, updateImportedPlanVersion,
 } from "./race-plan.js";
 import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled } from "./app.js";
 
@@ -101,6 +101,9 @@ export function buildRaceCardHtml() {
   return `
     <div class="card race-card">
       ${hasRecentHeartSymptoms() ? buildHeartNoteHtml() : ""}
+      ${racePlan.showPlanUpdatedNote ? `
+        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: long swims start at your mile, never below what you can already do</span>
+          <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
       ${buildRaceLegsHtml(racePlan)}
       ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
@@ -169,7 +172,8 @@ function buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber) {
     ${row.change ? `
       <div class="race-week-change"><span>⟳ ${escapeHtml(row.change.reason)}</span>
         <button class="pill-button" data-race-action="undo-change" data-change-id="${row.change.id}">↶ Undo</button></div>`
-      : row.isCatchingUp ? `<div class="race-week-change">⟳ Building back up</div>` : ""}
+      : row.isCatchingUp ? `<div class="race-week-change">⟳ Building back up</div>`
+      : row.isRaisedToStart ? `<div class="race-week-change">⟳ Raised to your starting point</div>` : ""}
     <div class="race-days">${dayChipsHtml}</div>
     ${buildDaySessionsHtml(openDay, shownWeekNumber, { canLog: isThisWeek })}
     ${row.kind === "race" && openDayNumber === weekProgress.dayStates.length ? `<p class="race-day-note">🏁 ${new Date(`${racePlan.raceDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })}</p>` : ""}`;
@@ -605,6 +609,7 @@ document.addEventListener("click", (event) => {
     data.racePlan.clearedForIntervals = !data.racePlan.clearedForIntervals;
     saveData();
   }
+  if (raceAction === "dismiss-updated-note") { data.racePlan.showPlanUpdatedNote = false; saveData(); }
   if (raceAction === "dismiss-heart-note") { data.racePlan.heartNoteDismissedAt = new Date().toISOString(); saveData(); }
   if (raceAction === "remove-plan") {
     if (!confirm("Remove the race plan? Your logged workouts stay.")) return;
@@ -613,5 +618,6 @@ document.addEventListener("click", (event) => {
   redrawCurrentTab();
 });
 
-// A week that ended while the app was closed gets checked now.
+// A saved copy of the imported plan moves to the newest table; a week that ended while the app was closed gets checked now.
+updateImportedPlanVersion();
 reviewFinishedWeeks();

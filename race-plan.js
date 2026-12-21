@@ -56,26 +56,30 @@ export const IMPORTED_PLAN = {
   goalMinutes: 180, daysPerWeek: 5, flags: { knee: true, heart: true },
 };
 
-// One row per week, straight from the plan's table:
+// Version 2 (Dec 21, 2026): long swims start at your mile (1,760 yd), not 800, and climb to 2,300;
+// easy weeks hold the mile; week 4's long run is 3 mi (what you already run). Saved plans pick it up.
+export const IMPORTED_PLAN_VERSION = 2;
+
+// One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
 // Day 4 long bike, Day 4 brick minutes, Day 5 long run. upTo = the optional top of a range.
 const IMPORTED_WEEK_ROWS = [
-  { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 2,   swimYards: 800,  bikeMiles: 12, brickMinutes: 5,  longRunMiles: 3 },
-  { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 2.5, swimYards: 900,  bikeMiles: 14, brickMinutes: 10, longRunMiles: 3 },
-  { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 2.5, swimYards: 1000, bikeMiles: 15, brickMinutes: 10, longRunMiles: 3.5 },
-  { swimReps: 6, swimRepYards: 50,  bikeReps: 3, bikeRepMinutes: 3,  easyRunMiles: 2,   swimYards: 800,  bikeMiles: 12, brickMinutes: 5,  longRunMiles: 2.5, kind: "recovery" },
-  { swimReps: 8, swimRepYards: 100, bikeReps: 5, bikeRepMinutes: 4,  easyRunMiles: 3,   swimYards: 1200, bikeMiles: 16, brickMinutes: 12, longRunMiles: 3.5 },
-  { swimReps: 8, swimRepYards: 100, bikeReps: 5, bikeRepMinutes: 4,  easyRunMiles: 3,   swimYards: 1400, bikeMiles: 18, brickMinutes: 15, longRunMiles: 4 },
-  { swimReps: 8, swimRepYards: 100, bikeReps: 5, bikeRepMinutes: 4,  easyRunMiles: 3,   swimYards: 1640, bikeMiles: 20, brickMinutes: 15, longRunMiles: 4.5 },
-  { swimReps: 6, swimRepYards: 100, bikeReps: 3, bikeRepMinutes: 4,  easyRunMiles: 2.5, swimYards: 1200, bikeMiles: 15, brickMinutes: 10, longRunMiles: 3, kind: "recovery" },
-  { swimReps: 6, swimRepYards: 200, bikeReps: 4, bikeRepMinutes: 6,  easyRunMiles: 3,   swimYards: 1500, bikeMiles: 21, brickMinutes: 20, longRunMiles: 4.5 },
-  { swimReps: 6, swimRepYards: 200, bikeReps: 4, bikeRepMinutes: 6,  easyRunMiles: 3,   swimYards: 1640, bikeMiles: 22, brickMinutes: 20, longRunMiles: 5 },
-  { swimReps: 6, swimRepYards: 200, bikeReps: 4, bikeRepMinutes: 6,  easyRunMiles: 3.5, swimYards: 1800, bikeMiles: 24, brickMinutes: 25, longRunMiles: 5.5 },
-  { swimReps: 4, swimRepYards: 200, bikeReps: 3, bikeRepMinutes: 5,  easyRunMiles: 2.5, swimYards: 1300, bikeMiles: 17, brickMinutes: 10, longRunMiles: 4, kind: "recovery" },
-  { swimReps: 4, swimRepYards: 300, bikeReps: 3, bikeRepMinutes: 10, easyRunMiles: 3.5, swimYards: 1800, bikeMiles: 25, brickMinutes: 25, longRunMiles: 6 },
-  { swimReps: 4, swimRepYards: 300, bikeReps: 3, bikeRepMinutes: 10, easyRunMiles: 3.5, swimYards: 2000, bikeMiles: 25, brickMinutes: 30, longRunMiles: 6 },
-  { swimReps: 4, swimRepYards: 300, bikeReps: 3, bikeRepMinutes: 10, easyRunMiles: 4,   swimYards: 2200, bikeMiles: 28, brickMinutes: 35, longRunMiles: 6, upTo: { longRunMiles: 7 } },
-  { swimReps: 3, swimRepYards: 200, bikeReps: 2, bikeRepMinutes: 8,  easyRunMiles: 3,   swimYards: 1640, bikeMiles: 20, brickMinutes: 20, longRunMiles: 5, kind: "taper" },
+  { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 2,   swimYards: 1760, bikeMiles: 12, brickMinutes: 5,  longRunMiles: 3 },
+  { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 2.5, swimYards: 1760, bikeMiles: 14, brickMinutes: 10, longRunMiles: 3 },
+  { swimReps: 8, swimRepYards: 50,  bikeReps: 4, bikeRepMinutes: 3,  easyRunMiles: 2.5, swimYards: 1800, bikeMiles: 15, brickMinutes: 10, longRunMiles: 3.5 },
+  { swimReps: 6, swimRepYards: 50,  bikeReps: 3, bikeRepMinutes: 3,  easyRunMiles: 2,   swimYards: 1760, bikeMiles: 12, brickMinutes: 5,  longRunMiles: 3,   kind: "recovery" },
+  { swimReps: 8, swimRepYards: 100, bikeReps: 5, bikeRepMinutes: 4,  easyRunMiles: 3,   swimYards: 1850, bikeMiles: 16, brickMinutes: 12, longRunMiles: 3.5 },
+  { swimReps: 8, swimRepYards: 100, bikeReps: 5, bikeRepMinutes: 4,  easyRunMiles: 3,   swimYards: 1900, bikeMiles: 18, brickMinutes: 15, longRunMiles: 4 },
+  { swimReps: 8, swimRepYards: 100, bikeReps: 5, bikeRepMinutes: 4,  easyRunMiles: 3,   swimYards: 1950, bikeMiles: 20, brickMinutes: 15, longRunMiles: 4.5 },
+  { swimReps: 6, swimRepYards: 100, bikeReps: 3, bikeRepMinutes: 4,  easyRunMiles: 2.5, swimYards: 1760, bikeMiles: 15, brickMinutes: 10, longRunMiles: 3, kind: "recovery" },
+  { swimReps: 6, swimRepYards: 200, bikeReps: 4, bikeRepMinutes: 6,  easyRunMiles: 3,   swimYards: 2000, bikeMiles: 21, brickMinutes: 20, longRunMiles: 4.5 },
+  { swimReps: 6, swimRepYards: 200, bikeReps: 4, bikeRepMinutes: 6,  easyRunMiles: 3,   swimYards: 2050, bikeMiles: 22, brickMinutes: 20, longRunMiles: 5 },
+  { swimReps: 6, swimRepYards: 200, bikeReps: 4, bikeRepMinutes: 6,  easyRunMiles: 3.5, swimYards: 2100, bikeMiles: 24, brickMinutes: 25, longRunMiles: 5.5 },
+  { swimReps: 4, swimRepYards: 200, bikeReps: 3, bikeRepMinutes: 5,  easyRunMiles: 2.5, swimYards: 1760, bikeMiles: 17, brickMinutes: 10, longRunMiles: 4, kind: "recovery" },
+  { swimReps: 4, swimRepYards: 300, bikeReps: 3, bikeRepMinutes: 10, easyRunMiles: 3.5, swimYards: 2100, bikeMiles: 25, brickMinutes: 25, longRunMiles: 6 },
+  { swimReps: 4, swimRepYards: 300, bikeReps: 3, bikeRepMinutes: 10, easyRunMiles: 3.5, swimYards: 2200, bikeMiles: 25, brickMinutes: 30, longRunMiles: 6 },
+  { swimReps: 4, swimRepYards: 300, bikeReps: 3, bikeRepMinutes: 10, easyRunMiles: 4,   swimYards: 2300, bikeMiles: 28, brickMinutes: 35, longRunMiles: 6, upTo: { longRunMiles: 7 } },
+  { swimReps: 3, swimRepYards: 200, bikeReps: 2, bikeRepMinutes: 8,  easyRunMiles: 3,   swimYards: 1760, bikeMiles: 20, brickMinutes: 20, longRunMiles: 5, kind: "taper" },
   { swimReps: 6, swimRepYards: 50,  bikeReps: 3, bikeRepMinutes: 3,  easyRunMiles: 2,   swimYards: 1200, bikeMiles: 12, brickMinutes: 5,  longRunMiles: 3, upTo: { brickMinutes: 10, longRunMiles: 4 }, kind: "taper", isRelaxed: true },
   { kind: "race" },
 ];
@@ -132,12 +136,18 @@ export function buildWeekRowsFromAnswers(racePlan) {
   const peak = { ...race.peak };
   if (racePlan.flags?.knee) { peak.longRunMiles = roundTo(peak.longRunMiles * 0.92, 0.5); peak.brickMinutes = roundTo(peak.brickMinutes * 0.85, 5); }
   const start = {
-    swimYards: roundTo(Math.min(baseline.swimYards * 0.45, peak.swimYards * 0.45), 100) || 400,
-    bikeMiles: Math.max(Math.min(baseline.bikeMiles, peak.bikeMiles * 0.6), 5),
-    longRunMiles: roundTo(Math.max(Math.min(baseline.runMiles, peak.longRunMiles * 0.6), 1), 0.5),
+    // Long sessions start at what you can already do, never less.
+    swimYards: Math.max(roundTo(baseline.swimYards, 100), 400),
+    bikeMiles: Math.max(baseline.bikeMiles, 5),
+    longRunMiles: roundTo(Math.max(baseline.runMiles, 1), 0.5),
     brickMinutes: 5,
   };
   start.easyRunMiles = roundTo(Math.max(start.longRunMiles * 0.66, 1), 0.5);
+  // Already past the usual peak? Peak a bit above where you are (runs only as far as you are now).
+  peak.swimYards = Math.max(peak.swimYards, roundTo(start.swimYards * 1.2, 100));
+  peak.bikeMiles = Math.max(peak.bikeMiles, Math.round(start.bikeMiles * 1.2));
+  peak.longRunMiles = Math.max(peak.longRunMiles, start.longRunMiles);
+  peak.easyRunMiles = Math.max(peak.easyRunMiles, start.easyRunMiles);
 
   // Even climb (same % each week) from start to peak, held under the cap.
   const warnings = [];
@@ -260,9 +270,23 @@ export function getEffectiveWeeks(racePlan = data.racePlan) {
         if (allowed < row[numberName]) { row[numberName] = allowed; row.isCatchingUp = true; delete row.upTo; }
       }
     }
+    raiseToStartingPoint(row, racePlan);
     effectiveRows.push(row);
   }
   return effectiveRows;
+}
+
+
+// Long swim, long ride and long run never drop below the starting point you entered, in build
+// AND easy (recovery) weeks. Only the taper, race week and the safety eases (heart, knee) may go lower.
+const STARTING_POINT_FLOORS = { swimYards: "swimYards", bikeMiles: "bikeMiles", longRunMiles: "runMiles" };
+function raiseToStartingPoint(row, racePlan) {
+  if (!["build", "recovery"].includes(row.kind)) return;
+  if (row.change && ["easy", "easeRun"].includes(row.change.kind)) return;
+  for (const [numberName, baselineName] of Object.entries(STARTING_POINT_FLOORS)) {
+    const floor = racePlan.baseline?.[baselineName] ?? 0;
+    if (row[numberName] < floor) { row[numberName] = floor; row.isRaisedToStart = true; }
+  }
 }
 
 
@@ -274,14 +298,17 @@ export function getEffectiveWeeks(racePlan = data.racePlan) {
 // { sport: "swim"|"bike"|"run"|"strength"|"race", style, yards, miles, minutes, reps, repYards, repMinutes, isOptional, upTo }
 function buildSwimIntervals(row, racePlan) {
   if (row.noIntervals || !isClearedForIntervals(racePlan)) {
-    return { sport: "swim", style: "steady", yards: row.swimReps * row.swimRepYards, isStandIn: true };
+    // Steady swim in place of intervals: the main set plus warm-up and cool-down, at least 3/4 of your usual swim.
+    const yards = Math.max(row.swimReps * row.swimRepYards + 500, roundTo((racePlan.baseline?.swimYards ?? 0) * 0.75, 100));
+    return { sport: "swim", style: "steady", yards, isStandIn: true };
   }
   return { sport: "swim", style: row.isRelaxed ? "relaxed" : "intervals", reps: row.swimReps, repYards: row.swimRepYards };
 }
 
 function buildBikeIntervals(row, racePlan) {
   if (row.noIntervals || !isClearedForIntervals(racePlan)) {
-    return { sport: "bike", style: "steady", minutes: roundTo(25 + row.bikeReps * row.bikeRepMinutes, 5), isStandIn: true };
+    const minutes = Math.max(roundTo(25 + row.bikeReps * row.bikeRepMinutes, 5), roundTo((racePlan.baseline?.bikeMinutes ?? 0) * 0.75, 5));
+    return { sport: "bike", style: "steady", minutes, isStandIn: true };
   }
   return { sport: "bike", style: row.isRelaxed ? "easy" : "intervals", reps: row.bikeReps, repMinutes: row.bikeRepMinutes };
 }
@@ -750,7 +777,7 @@ export function getRaceLegs(racePlan = data.racePlan) {
 // ============================================================
 
 export function makeRacePlanDraft(source = "imported") {
-  if (source === "imported") return { source, ...structuredClone(IMPORTED_PLAN), clearedForIntervals: false };
+  if (source === "imported") return { source, ...structuredClone(IMPORTED_PLAN), clearedForIntervals: false, importVersion: IMPORTED_PLAN_VERSION };
   const startDate = getMondayOfDate(addDaysToDate(getTodayCentralDate(), 1));
   return {
     source: "built", raceType: "olympic", startDate, raceDate: addDaysToDate(startDate, 7 * 16 - 1),
@@ -778,5 +805,14 @@ export function saveRacePlan(draft) {
 
 export function removeRacePlan() {
   data.racePlan = null;
+  saveData();
+}
+
+// Saved imported plans pick up the newest table (logs, check-ins and changes stay) and get a one-time note.
+export function updateImportedPlanVersion() {
+  const racePlan = data.racePlan;
+  if (racePlan?.source !== "imported" || (racePlan.importVersion ?? 1) >= IMPORTED_PLAN_VERSION) return;
+  racePlan.importVersion = IMPORTED_PLAN_VERSION;
+  racePlan.showPlanUpdatedNote = true;
   saveData();
 }

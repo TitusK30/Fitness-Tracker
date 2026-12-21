@@ -1191,6 +1191,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .race-session-goal-why { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .race-sessions .plan-row { border-bottom: 0; }
 .race-sessions .plan-row + .plan-row, .race-sessions .race-session-goal + .plan-row { border-top: 1px solid var(--card-edge); }
+.race-updated-note { margin: 0 0 10px; color: var(--blue); }
 
 /* Today's calm hero card (rest day / no plan): glowing icon, big title, optional next-up chip. No stick figure. */
 .today-hero {
