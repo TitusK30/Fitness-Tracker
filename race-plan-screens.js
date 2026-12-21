@@ -113,7 +113,7 @@ export function buildRaceCardHtml() {
   return `
     <div class="card race-card">
       ${racePlan.showPlanUpdatedNote ? `
-        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: swim + bike intervals share a day, strength is a required 1 hr session with a short 1–3 mi easy run after it, and the long swim and long bike each get their own day (5 days a week). Your saved workouts KOT Hard (D1, D3), Strength (D2) and KOT Easy (D4, D5) are on those days</span>
+        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: your training days are now Tue, Wed, Fri, Sat, Sun (the long swim moved from Thu to Fri). Swim + bike intervals share a day, strength is a required 1 hr session with a short 1–3 mi easy run after it, and the long swim and long bike each get their own day (5 days a week). Your saved workouts KOT Hard (D1, D3), Strength (D2) and KOT Easy (D4, D5) are on those days</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
