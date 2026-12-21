@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Home Screen icon source. Full-bleed square: iOS rounds the corners itself. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#1b6fc4"/>
+      <stop offset="0.55" stop-color="#0d407a"/>
+      <stop offset="1" stop-color="#0b141a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.5">
+      <stop offset="0" stop-color="#ff7a2f" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ff7a2f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#f2482f"/>
+      <stop offset="0.6" stop-color="#ff9a1f"/>
+      <stop offset="1" stop-color="#ffd25a"/>
+    </linearGradient>
+    <linearGradient id="flameCore" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffd25a"/>
+      <stop offset="1" stop-color="#fff3c4"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="256" cy="320" r="250" fill="url(#glow)"/>
+
+  <!-- streak flame behind the lifter -->
+  <path fill="url(#flame)" d="M256 478
+    C 160 478 112 412 124 340
+    C 132 290 168 262 176 214
+    C 204 244 206 272 204 296
+    C 222 250 236 206 226 150
+    C 282 184 316 238 312 300
+    C 326 284 334 262 334 236
+    C 384 286 404 336 392 384
+    C 380 440 330 478 256 478 Z"/>
+  <path fill="url(#flameCore)" d="M256 470
+    C 206 470 184 432 194 396
+    C 202 368 222 354 228 326
+    C 250 348 256 372 254 392
+    C 268 372 276 352 276 330
+    C 310 362 324 398 316 426
+    C 308 454 286 470 256 470 Z"/>
+
+  <!-- stick figure pressing a barbell overhead -->
+  <g stroke="#0b141a" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M168 98 L 202 156 L 256 206 L 310 156 L 344 98"/>
+    <path d="M256 206 L 256 330"/>
+    <path d="M256 330 L 206 394 L 192 456"/>
+    <path d="M256 330 L 306 394 L 320 456"/>
+  </g>
+  <line x1="78" y1="98" x2="434" y2="98" stroke="#e8f1f8" stroke-width="16" stroke-linecap="round"/>
+  <rect x="82" y="44" width="36" height="108" rx="10" fill="#f2482f" stroke="#0b141a" stroke-width="6"/>
+  <rect x="394" y="44" width="36" height="108" rx="10" fill="#f2482f" stroke="#0b141a" stroke-width="6"/>
+  <g stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M168 98 L 202 156 L 256 206 L 310 156 L 344 98"/>
+    <path d="M256 206 L 256 330"/>
+    <path d="M256 330 L 206 394 L 192 456"/>
+    <path d="M256 330 L 306 394 L 320 456"/>
+  </g>
+  <circle cx="256" cy="142" r="41" fill="#0b141a"/>
+  <circle cx="256" cy="142" r="34" fill="#ffffff"/>
+</svg>
