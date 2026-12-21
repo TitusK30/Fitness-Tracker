@@ -2,6 +2,7 @@
 // Chats are kept on this phone only. A reply that changed something has an Undo.
 // Two views: the conversation, and the list of old chats.
 import { buildHeaderBandHtml, logWorkoutFromChat, redrawCurrentTab } from "./app.js";
+import { canListen, isListening, startListening, stopListening } from "./voice-input.js";
 import {
   getChatKey, setChatKey, getChatModel, loadChats, saveChats, makeChatTitle, askModel, runActions, runConfirmedAction, setUpTools,
 } from "./chat.js";
@@ -33,6 +34,7 @@ const ICONS = {
   thumbUp: `<path d="M8 11v8.5H5V11zM8 11l3.3-6.2c1.6 0 2.4 1.2 2.1 2.6L13 10h5a1.8 1.8 0 0 1 1.8 2.1l-1 5.6a2.2 2.2 0 0 1-2.2 1.8H8"/>`,
   thumbDown: `<path d="M8 13V4.5H5V13zM8 13l3.3 6.2c1.6 0 2.4-1.2 2.1-2.6L13 14h5a1.8 1.8 0 0 0 1.8-2.1l-1-5.6A2.2 2.2 0 0 0 16.6 4.5H8"/>`,
   trash: `<path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12h8.4L17 7M10 10.5v5.5M14 10.5v5.5"/>`,
+  mic: `<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>`,
   sparkle: `<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>`,
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -143,6 +145,7 @@ export function drawChatTab() {
         <input id="chat-input" placeholder="Ask or tell me anything" autocomplete="off" enterkeyhint="send">
         <button type="button" id="chat-clear" class="agent-clear" data-chat-action="clear-input" aria-label="Clear" hidden>${icon("close")}</button>
       </div>
+      ${canListen ? `<button type="button" class="agent-mic" data-chat-action="mic" aria-label="Talk">${icon("mic")}</button>` : ""}
       <button class="agent-send" aria-label="Send">${icon("up")}</button>
     </form></div>`;
 }
@@ -239,6 +242,17 @@ document.addEventListener("click", async (event) => {
   if (chatAction === "clear-input") {
     const input = document.getElementById("chat-input");
     input.value = ""; updateClearButton(); input.focus();
+  }
+  if (chatAction === "mic") {
+    if (isListening()) { stopListening(); return; }
+    const input = document.getElementById("chat-input");
+    const micButton = button;
+    micButton.classList.add("is-listening");
+    let heardText = "";
+    startListening((words) => { heardText = words; input.value = words; updateClearButton(); }, () => {
+      micButton.classList.remove("is-listening");
+      if (heardText && !isWorking && document.getElementById("chat-input") === input) { input.value = ""; updateClearButton(); sendMessage(heardText); }
+    });
   }
   if (chatAction === "suggest" && !isWorking) sendMessage(button.dataset.prompt);
 

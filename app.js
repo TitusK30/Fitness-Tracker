@@ -23,6 +23,7 @@ import {
 import "./clear-buttons.js";
 import "./sheets.js";
 import "./exercise-reorder.js";
+import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml } from "./lift-hints.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { getRaceDayOnDate } from "./race-plan.js";
@@ -229,6 +230,7 @@ export function buildExerciseRowHtml(exerciseSet) {
       <span class="exercise-row-text">
         <strong>${escapeHtml(exerciseSet.exercise_name)}</strong>
         ${target ? `<span class="muted">${escapeHtml(target)}</span>` : ""}
+        ${buildLastTimeLineHtml(exerciseSet.exercise_name)}
       </span>
       <span class="chevron">›</span>
     </button>`;
@@ -1407,6 +1409,7 @@ function showPickedMoveOnLiftLine(liftLine) {
     <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: !exerciseName })}</span>
     <strong>${exerciseName ? escapeHtml(exerciseName) : "Pick an exercise"}</strong>
     <span class="chevron">›</span>`;
+  refreshLiftHints(liftLine);
 }
 
 function pickMoveForLiftLine(liftLine) {
@@ -1444,6 +1447,7 @@ function addLiftLine(prefilledExerciseSet = {}) {
     </div>`);
 
   const newLiftLine = element("lift-lines").lastElementChild;
+  attachLiftHints(newLiftLine);
   newLiftLine.querySelector(".exercise-name-input").value = prefilledExerciseSet.exercise_name ?? "";
   newLiftLine.querySelector(".sets-input").value = prefilledExerciseSet.sets ?? "";
   newLiftLine.querySelector(".reps-input").value = prefilledExerciseSet.reps ?? "";
