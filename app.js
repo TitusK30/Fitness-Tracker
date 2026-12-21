@@ -1258,8 +1258,8 @@ function drawTodaysPlanChips(shouldShow) {
 }
 
 // Log a goal session: the sheet opens filled with the session's target (no saved workout behind it).
-export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes, raceSession = null, goalId = null }) {
-  openSheet({ mode: "log", startingSavedWorkout: { id: null, name, activityTypeId, targetDetails, targetDurationMinutes } });
+export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes, raceSession = null, goalId = null, savedWorkoutId = null }) {
+  openSheet({ mode: "log", startingSavedWorkout: { id: savedWorkoutId, name, activityTypeId, targetDetails, targetDurationMinutes } });
   startedRaceSession = raceSession;
   startedGoalSessionGoalId = goalId;
 }
