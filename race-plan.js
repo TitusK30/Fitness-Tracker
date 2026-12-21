@@ -63,12 +63,13 @@ export const IMPORTED_PLAN = {
 // (easyRunMiles 0); the brick run and the long run stay. Swim and bike are unchanged.
 //
 // Version 5 (Dec 21, 2026): a short easy run joins the strength day (D2), still 5 days.
-// Version 6: that run is in miles, half the long run and never under 2 mi (2 mi at the start, 3 mi at peak).
+// Version 6: that run is in miles. Version 7: it starts at 1 mi and ramps to 3 mi (Titus's choice, so this run
+// is the one exception to the never-below-your-starting-point rule).
 //
 // Version 4 (Dec 21, 2026): five training days. Swim and bike intervals share D1, strength is a required
 // 1 hr session (D2), and the old all-three-events D4 is split: long swim D3, long bike D4. The brick run
 // is dropped, so the long run (D5) is the one run a week. The numbers in the table are unchanged.
-export const IMPORTED_PLAN_VERSION = 6;
+export const IMPORTED_PLAN_VERSION = 7;
 
 // One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
@@ -356,8 +357,8 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   const brickRun = row.brickMinutes > 0 ? { sport: "run", style: "brick", minutes: row.brickMinutes, upTo: row.upTo?.brickMinutes } : null;
   const longRun = { sport: "run", style: "long", miles: row.longRunMiles, upTo: row.upTo?.longRunMiles };
   const strength = buildStrengthSession(racePlan);
-  // D2 short easy run: half the long run, never under 2 mi.
-  const shortRun = { sport: "run", style: "short", miles: roundTo(Math.max(2, row.longRunMiles * 0.5), 0.5) };
+  // D2 short easy run: 1 mi when the long run is 3, climbing to 3 mi when the long run is 6 (your own pick).
+  const shortRun = { sport: "run", style: "short", miles: roundTo(Math.min(3, Math.max(1, 1 + (row.longRunMiles - 3) * 2 / 3)), 0.5) };
   const daysPerWeek = getRaceDaysPerWeek(racePlan);
 
   // The imported plan: swim + bike intervals share a day, strength is its own day, the long swim and
