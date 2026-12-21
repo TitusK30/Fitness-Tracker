@@ -17,16 +17,15 @@ import {
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import {
-  ensurePlan, isSequencePlan, setPlanMode, putPlanBackToWeekdaysOnce, undoFinishedSequenceDay, getPlanDayIds, setPlanDayIds, removeSavedWorkoutFromPlan, describeWhereInPlan,
-  getSequenceDays, getSequenceDayLabel, getCurrentSequenceDayIndex, getCurrentSequenceDay, isSequenceFinished,
-  didFinishSequenceDayToday, insertSequenceDayAfter, removeSequenceDay, setSequenceDayDate,
-  tagWorkoutWithPlanDay, advanceSequenceIfDayDone, finishCurrentSequenceDay, restartSequence,
+  ensurePlan, removeDayOneToNOnce, getPlanDayIds, setPlanDayIds, removeSavedWorkoutFromPlan, describeWhereInPlan,
+  wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
 } from "./plan-schedule.js";
 import "./clear-buttons.js";
 import "./sheets.js";
 import "./exercise-reorder.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
+import { getRaceDayOnDate } from "./race-plan.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
@@ -34,7 +33,6 @@ const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "F
 
 let currentTab = "today";
 let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built on the Plan tab
-let selectedSequenceDayIndex = null; // the same, for a Day 1..N plan (null = the day you're on)
 let expandedSavedWorkoutIds = new Set(); // Workouts tab cards opened by a tap (all closed again when you switch tabs)
 
 // The sheet does two jobs: logging a workout, or building a saved workout.
@@ -145,26 +143,8 @@ document.addEventListener("click", (event) => {
   if (action === "close-move") closeMoveSheet();
   if (action === "open-moves-filter") openMovesTabFilter();
   if (action === "repeat-plan") repeatPlan();
-  if (action === "set-plan-mode") { setPlanMode(actionButton.dataset.mode); selectedSequenceDayIndex = null; drawCurrentTab(); }
-  if (action === "pick-sequence-day") { selectedSequenceDayIndex = Number(actionButton.dataset.index); drawCurrentTab(); }
-  if (action === "add-sequence-day") { selectedSequenceDayIndex = insertSequenceDayAfter(Number(actionButton.dataset.index)); drawCurrentTab(); }
-  if (action === "remove-sequence-day" && (!getPlanDayIds(getPickedSequenceDayIndex()).length || confirm("Remove this day?"))) {
-    removeSequenceDay(getPickedSequenceDayIndex()); selectedSequenceDayIndex = null; drawCurrentTab();
-  }
-  if (action === "clear-sequence-day-date") { setSequenceDayDate(getPickedSequenceDayIndex(), null); drawCurrentTab(); }
-  if (action === "finish-sequence-day") { finishCurrentSequenceDay(); drawCurrentTab(); }
-  if (action === "undo-finished-day") { undoFinishedSequenceDay(); drawCurrentTab(); }
   if (action === "undo-quick-log") undoQuickLog();
-  if (action === "start-next-day-now") { data.plan.lastFinishedDate = null; saveData(); drawCurrentTab(); }
-  if (action === "restart-sequence" && (isSequenceFinished() || confirm("Back to Day 1?"))) { restartSequence(); selectedSequenceDayIndex = null; drawCurrentTab(); }
-  if (action === "open-plan-day") { selectedSequenceDayIndex = Number(actionButton.dataset.index); goToTab("week"); }
-});
-
-// The optional date on a Day 1..N day.
-document.addEventListener("change", (event) => {
-  if (!event.target.matches("[data-sequence-day-date]")) return;
-  setSequenceDayDate(Number(event.target.dataset.sequenceDayDate), event.target.value);
-  drawCurrentTab();
+  if (action === "toggle-day-done") { toggleDateMarkedDone(actionButton.dataset.date); drawCurrentTab(); }
 });
 
 
@@ -243,18 +223,27 @@ function drawTodayTab() {
   const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
   const activeDaysThisWeek = countMyWorkoutDaysThisWeek();
 
+  // Mon-Sun: ✓ only for a day you logged something (or marked done). Nothing is assumed.
+  // Tap an empty day (today or earlier) to mark it done; tap a marked day to undo.
   const weekStripHtml = `
     <div class="week-strip">
       ${thisWeekDates.map((date, dayIndex) => {
         const firstWorkoutThatDay = findWorkoutsOnDate(date)[0];
+        const isMarked = !firstWorkoutThatDay && isDateMarkedDone(date);
+        const planned = getPlannedLookOnDate(date);
         const dayColor = firstWorkoutThatDay ? findActivityType(firstWorkoutThatDay.activityTypeId)?.color ?? "#5b6b78" : "";
+        const isMissed = planned && !firstWorkoutThatDay && !isMarked && date < todayDate;
+        const canMark = !firstWorkoutThatDay && date <= todayDate;
+        const dotStyle = dayColor ? `background:${dayColor};border-color:${dayColor}` : planned && !isMissed && date !== todayDate ? `border-color:${planned.color}` : "";
         return `
-          <div class="week-strip-day ${date === todayDate ? "is-today" : ""}">
+          <${canMark ? "button" : "div"} class="week-strip-day ${date === todayDate ? "is-today" : ""} ${isMarked ? "is-marked" : ""} ${isMissed ? "is-missed" : ""}"
+            ${canMark ? `data-action="toggle-day-done" data-date="${date}" aria-label="${isMarked ? "Undo done" : "Mark done"}"` : ""}>
             <span>${DAY_NAMES_MONDAY_FIRST[dayIndex][0]}</span>
-            <span class="week-strip-dot" ${dayColor ? `style="background:${dayColor};border-color:${dayColor}"` : ""}>
-              ${firstWorkoutThatDay ? "✓" : Number(date.slice(8))}
+            <span class="week-strip-dot" ${dotStyle ? `style="${dotStyle}"` : ""}>
+              ${firstWorkoutThatDay || isMarked ? "✓" : Number(date.slice(8))}
             </span>
-          </div>`;
+            <small class="week-strip-tag">${planned?.tag ?? ""}</small>
+          </${canMark ? "button" : "div"}>`;
       }).join("")}
     </div>`;
 
@@ -267,6 +256,23 @@ function drawTodayTab() {
       <button class="primary-button" data-action="log-workout">+ Log workout</button>
       ${buildGoalStripHtml()}
     </div>`;
+}
+
+// What's planned on a date: the race D# placed on it, or the plan's workouts for that weekday.
+function getPlannedLookOnDate(centralDate) {
+  const raceDay = getRaceDayOnDate(centralDate);
+  if (raceDay) {
+    const sport = raceDay.sessions[0]?.sport;
+    return { tag: raceDay.isRaceDay ? "🏁" : `D${raceDay.dayNumber}`, color: findActivityType(sport === "strength" ? "lift" : sport)?.color ?? "#5b6b78" };
+  }
+  const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
+  const firstPlanned = getPlannedSavedWorkouts(sundayIsZero === 0 ? 7 : sundayIsZero)[0];
+  return firstPlanned ? { tag: "", color: findActivityType(firstPlanned.activityTypeId)?.color ?? "#5b6b78" } : null;
+}
+
+// A day of this week is done when something was logged on it, or you marked it done.
+function isDateDone(centralDate) {
+  return wasAnythingLoggedOn(centralDate) || isDateMarkedDone(centralDate);
 }
 
 function countMyWorkoutDaysThisWeek() {
@@ -336,7 +342,6 @@ function buildTodayCardHtml() {
     if (goalSessionBlocksHtml) return goalSessionBlocksHtml;
     return buildTodayHeroHtml("sun", "Free day", `<button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>`);
   }
-  if (isSequencePlan()) return buildSequenceTodayHtml();
 
   const daysSincePlanStart = countDaysBetween(plan.startDate, getTodayCentralDate());
   const planHasEnded = plan.numberOfWeeks && daysSincePlanStart >= plan.numberOfWeeks * 7;
@@ -351,7 +356,7 @@ function buildTodayCardHtml() {
   const todaysSavedWorkouts = getPlannedSavedWorkouts(getTodayCentralDayOfWeek());
   const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(getTodayCentralDate(), todaysSavedWorkouts, { canLog: true });
   if (todaysSavedWorkouts.length === 0 && goalSessionBlocksHtml) return goalSessionBlocksHtml;
-  if (todaysSavedWorkouts.length === 0) return buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
+  if (todaysSavedWorkouts.length === 0) return getRaceDayOnDate(getTodayCentralDate()) ? "" : buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
 
   const blocksHtml = todaysSavedWorkouts.map((savedWorkout, blockIndex) => {
     const isDoneToday = data.workouts.some((workout) =>
@@ -416,7 +421,7 @@ export function buildDoneAndEditButtonsHtml(actionAttributes, label, color = "#5
 }
 
 // One tap: open the sheet filled with the plan (the same start the ✎ button uses), then save it right away.
-// Saving goes through the normal path, so streaks, Day N, goals, auto-adjust and race check-ins all update.
+// Saving goes through the normal path, so streaks, goals, auto-adjust and race check-ins all update.
 // If something still needs typing (say an "Other" with no name), the sheet just stays open.
 export function logAsPlanned(openTheFilledSheet) {
   openTheFilledSheet();
@@ -759,7 +764,6 @@ function drawWeekTab() {
       </div>`;
   }
 
-  if (isSequencePlan()) return drawSequencePlanTab();
   const plan = data.plan;
   const trainingDayCount = DAY_NAMES_MONDAY_FIRST.filter((dayName, dayIndex) => getPlannedSavedWorkouts(dayIndex + 1).length > 0).length;
 
@@ -770,11 +774,12 @@ function drawWeekTab() {
         const dayOfWeek = dayIndex + 1;
         const plannedWorkouts = getPlannedSavedWorkouts(dayOfWeek);
         const dayColor = findActivityType(plannedWorkouts[0]?.activityTypeId)?.color ?? "";
+        const isDoneThisWeek = isDateDone(addDaysToDate(getMondayOfThisCentralWeek(), dayIndex));
         return `
-          <button class="week-strip-day ${dayOfWeek === selectedPlanDayOfWeek ? "is-picked" : ""}" data-action="pick-plan-day" data-day="${dayOfWeek}">
+          <button class="week-strip-day ${dayOfWeek === selectedPlanDayOfWeek ? "is-picked" : ""} ${isDoneThisWeek ? "is-done" : ""}" data-action="pick-plan-day" data-day="${dayOfWeek}">
             <span>${dayName.slice(0, 3)}</span>
             <span class="week-strip-dot" ${dayColor ? `style="background:${dayColor};border-color:${dayColor}"` : ""}>
-              ${plannedWorkouts.length || ""}
+              ${isDoneThisWeek ? "✓" : plannedWorkouts.length || ""}
             </span>
           </button>`;
       }).join("")}
@@ -795,7 +800,6 @@ function drawWeekTab() {
   return `
     ${buildHeaderBandHtml("Plan", startsText, buildProgressRingHtml(trainingDayCount, 7), dayPickerHtml)}
     <div class="tab-body">
-      ${buildPlanModeToggleHtml()}
       ${buildRaceCardHtml()}
       ${buildPlanGoalSectionHtml()}
       <div class="day-heading">${DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1]}</div>
@@ -808,18 +812,16 @@ function drawWeekTab() {
 }
 
 // A day can hold several workouts in order (warm-up, swim, lift, stretch).
-// dayKey is a weekday (1-7), or a day position in a Day 1..N plan (plan-schedule.js knows which).
-function getPlannedSavedWorkouts(dayKey) {
-  return getPlanDayIds(dayKey).map(findSavedWorkout).filter(Boolean);
+function getPlannedSavedWorkouts(dayOfWeek) {
+  return getPlanDayIds(dayOfWeek).map(findSavedWorkout).filter(Boolean);
 }
 
 // The plan saves itself on every change. A new plan starts on Monday of this week.
 function changePlanDay(changeTheIds) {
   ensurePlan();
-  const dayKey = isSequencePlan() ? getPickedSequenceDayIndex() : selectedPlanDayOfWeek;
-  const plannedIds = getPlanDayIds(dayKey);
+  const plannedIds = getPlanDayIds(selectedPlanDayOfWeek);
   changeTheIds(plannedIds);
-  setPlanDayIds(dayKey, plannedIds);
+  setPlanDayIds(selectedPlanDayOfWeek, plannedIds);
   saveData();
   drawCurrentTab();
 }
@@ -874,170 +876,6 @@ function deletePlan() {
   data.plan = null;
   saveData();
   drawCurrentTab();
-}
-
-
-// ============================================================
-// Day 1..N plans (a playlist of days instead of Mon-Sun). The rules live in plan-schedule.js.
-// ============================================================
-
-// A small ⚙ menu on the Plan tab: Schedule style Mon–Sun (default) or Day 1…N. Both layouts stay saved.
-// It only changes when you tap one, never on its own.
-function buildPlanModeToggleHtml() {
-  const mode = isSequencePlan() ? "sequence" : "weekdays";
-  return `
-    <details class="plan-settings">
-      <summary aria-label="Plan settings">⚙</summary>
-      <div class="plan-settings-menu">
-        <small>Schedule style</small>
-        <button class="${mode === "weekdays" ? "selected" : ""}" data-action="set-plan-mode" data-mode="weekdays">${mode === "weekdays" ? "✓ " : ""}Mon–Sun</button>
-        <button class="${mode === "sequence" ? "selected" : ""}" data-action="set-plan-mode" data-mode="sequence">${mode === "sequence" ? "✓ " : ""}Day 1…N</button>
-        <p class="muted">Day 1…N: next day waits until you finish the last one.</p>
-      </div>
-    </details>`;
-}
-
-function getPickedSequenceDayIndex() {
-  const lastDayIndex = getSequenceDays().length - 1;
-  if (selectedSequenceDayIndex == null || selectedSequenceDayIndex > lastDayIndex) return Math.min(getCurrentSequenceDayIndex(), lastDayIndex);
-  return selectedSequenceDayIndex;
-}
-
-function formatShortPlanDate(centralDate) {
-  return new Date(`${centralDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
-}
-
-// The date a goal session would land on for a plan day: its own date, or today for the day you're on.
-function getSequenceDaySessionDate(dayIndex) {
-  const day = getSequenceDays()[dayIndex];
-  if (day?.date) return day.date;
-  return dayIndex === getCurrentSequenceDayIndex() ? getTodayCentralDate() : null;
-}
-
-// "Next up · Day 4": the day's figure, number, optional date and workouts. Tap to see it on the Plan tab.
-function buildNextUpCardHtml(dayIndex, { showStartNow = false } = {}) {
-  const day = getSequenceDays()[dayIndex];
-  if (!day) return "";
-  const savedWorkouts = getPlannedSavedWorkouts(dayIndex);
-  const firstType = findActivityType(savedWorkouts[0]?.activityTypeId);
-  const moveId = savedWorkouts.length ? getMoveIdForType(firstType) : "stretch";
-  return `
-    <div class="card next-up-card" style="--type-color:${firstType?.color ?? "#5b6b78"}">
-      <button class="next-up-row" data-action="open-plan-day" data-index="${dayIndex}">
-        ${buildFigureStageHtml(moveId)}
-        <span class="next-up-text">
-          <small>Next up</small>
-          <strong class="display-title">${getSequenceDayLabel(dayIndex)}</strong>
-          <span class="muted">${[day.date && formatShortPlanDate(day.date), savedWorkouts.length ? savedWorkouts.map((savedWorkout) => escapeHtml(savedWorkout.name)).join(" · ") : "Rest"].filter(Boolean).join(" · ")}</span>
-        </span>
-        <span class="chevron">›</span>
-      </button>
-      ${showStartNow ? `<button class="quiet-button accent" data-action="start-next-day-now">Start now</button>` : ""}
-    </div>`;
-}
-
-function buildSequenceTodayHtml() {
-  const todayDate = getTodayCentralDate();
-  if (isSequenceFinished()) {
-    return `
-      <div class="card hero-card">
-        <h2 class="display-title">Plan finished 🎉</h2>
-        <button class="pill-button" data-action="restart-sequence">Run it again</button>
-      </div>`;
-  }
-
-  const currentDayIndex = getCurrentSequenceDayIndex();
-  const currentDay = getCurrentSequenceDay();
-  const goalBlocksTodayHtml = buildGoalSessionBlocksHtml(todayDate, [], { canLog: true });
-
-  // Done for today: a check for the day you finished, and what comes next (you can start it early).
-  if (didFinishSequenceDayToday()) {
-    return `
-      <div class="card hero-card day-done-card">
-        <span class="day-done-check">✓</span>
-        <h2 class="display-title">${getSequenceDayLabel(data.plan.lastFinishedDayIndex ?? currentDayIndex - 1)}</h2>
-        <button class="pill-button" data-action="undo-finished-day">↶ Undo</button>
-      </div>
-      ${goalBlocksTodayHtml}
-      ${buildNextUpCardHtml(currentDayIndex, { showStartNow: true })}`;
-  }
-
-  // A day dated later waits for its date.
-  if (currentDay.date && currentDay.date > todayDate) return goalBlocksTodayHtml + buildNextUpCardHtml(currentDayIndex);
-
-  const savedWorkouts = getPlannedSavedWorkouts(currentDayIndex);
-  const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(todayDate, savedWorkouts, { canLog: true });
-  const blocksHtml = savedWorkouts.map((savedWorkout, blockIndex) => {
-    const isLoggedForThisDay = data.workouts.some((workout) =>
-      workout.savedWorkoutId === savedWorkout.id && workout.planStepKey === data.plan.currentStepKey);
-    const footerHtml = isLoggedForThisDay
-      ? `<div class="done-banner">✓ Logged</div>`
-      : buildDoneAndEditButtonsHtml(`data-action="start-saved-workout" data-id="${savedWorkout.id}"`, savedWorkout.name, findActivityType(savedWorkout.activityTypeId)?.color);
-    return buildPlanBlockHtml(savedWorkout, blockIndex + 1, { isCheckable: true, footerHtml, sessionDate: todayDate });
-  }).join("");
-  const restHtml = savedWorkouts.length || goalSessionBlocksHtml ? "" : buildTodayHeroHtml("moon", "Rest day");
-
-  return `
-    <div class="day-heading sequence-day-heading">${getSequenceDayLabel(currentDayIndex)}${currentDay.date ? ` <small class="muted">${formatShortPlanDate(currentDay.date)}</small>` : ""}</div>
-    ${savedWorkouts.length > 1 ? buildTodaysOrderHtml(savedWorkouts) : ""}
-    ${goalSessionBlocksHtml}${blocksHtml}${restHtml}
-    <button class="quiet-button accent" data-action="finish-sequence-day">✓ Day done</button>`;
-}
-
-function drawSequencePlanTab() {
-  const sequenceDays = getSequenceDays();
-  const currentDayIndex = getCurrentSequenceDayIndex();
-  const pickedDayIndex = getPickedSequenceDayIndex();
-
-  // Day 1, 2, 3... along the bottom of the blue band (scrolls sideways), then + for a new day.
-  const dayPickerHtml = `
-    <div class="week-strip sequence-strip">
-      ${sequenceDays.map((day, dayIndex) => {
-        const plannedWorkouts = getPlannedSavedWorkouts(dayIndex);
-        const dayColor = findActivityType(plannedWorkouts[0]?.activityTypeId)?.color ?? "";
-        const dayState = dayIndex < currentDayIndex ? "is-done" : dayIndex === currentDayIndex ? "is-current" : "";
-        return `
-          <button class="week-strip-day ${dayState} ${dayIndex === pickedDayIndex ? "is-picked" : ""}" data-action="pick-sequence-day" data-index="${dayIndex}">
-            <span>${dayIndex + 1}</span>
-            <span class="week-strip-dot" ${dayColor ? `style="background:${dayColor};border-color:${dayColor}"` : ""}>
-              ${dayState === "is-done" ? "✓" : plannedWorkouts.length || ""}
-            </span>
-          </button>`;
-      }).join("")}
-      <button class="week-strip-day" data-action="add-sequence-day" data-index="${sequenceDays.length - 1}" aria-label="Add a day">
-        <span>&nbsp;</span><span class="week-strip-dot add-day-dot">+</span>
-      </button>
-    </div>`;
-
-  const plannedWorkouts = getPlannedSavedWorkouts(pickedDayIndex);
-  const sessionDate = getSequenceDaySessionDate(pickedDayIndex);
-  const goalSessionBlocksHtml = sessionDate ? buildGoalSessionBlocksHtml(sessionDate, plannedWorkouts) : "";
-  const blocksHtml = plannedWorkouts.map((savedWorkout, blockIndex) => buildPlanBlockHtml(savedWorkout, blockIndex + 1, {
-    sessionDate,
-    builderButtonsHtml: `
-      ${blockIndex > 0 ? `<button class="icon-button" data-action="move-up-in-day" data-index="${blockIndex}" aria-label="Move up">↑</button>` : ""}
-      <button class="icon-button" data-action="remove-from-day" data-index="${blockIndex}" aria-label="Remove">✕</button>`,
-  })).join("");
-
-  // Just the day's name. New days come from the + at the end of the strip.
-  const dayHeadingHtml = `<div class="day-heading">${getSequenceDayLabel(pickedDayIndex)}${pickedDayIndex < currentDayIndex ? " ✓" : ""}</div>`;
-
-  const subtitle = isSequenceFinished() ? "Finished 🎉" : `Next up: ${getSequenceDayLabel(currentDayIndex)}`;
-  return `
-    ${buildHeaderBandHtml("Plan", subtitle, "", dayPickerHtml)}
-    <div class="tab-body">
-      ${buildPlanModeToggleHtml()}
-      ${buildRaceCardHtml()}
-      ${buildPlanGoalSectionHtml()}
-      ${isSequenceFinished() || pickedDayIndex === currentDayIndex ? "" : buildNextUpCardHtml(currentDayIndex)}
-      ${dayHeadingHtml}
-      ${plannedWorkouts.length > 1 ? buildTodaysOrderHtml(plannedWorkouts, { showProgress: false }) : ""}
-      ${goalSessionBlocksHtml}
-      ${blocksHtml || (goalSessionBlocksHtml ? "" : `<div class="plan-rest-line">☾ Rest</div>`)}
-      <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
-      ${sequenceDays.length > 1 ? `<button class="quiet-button" data-action="remove-sequence-day">Remove ${getSequenceDayLabel(pickedDayIndex)}</button>` : ""}
-      <button class="quiet-button" data-action="delete-plan">Delete plan</button>
-    </div>`;
 }
 
 
@@ -1594,9 +1432,7 @@ function saveLoggedWorkout(durationMinutes, details) {
   if (startedGoalSessionGoalId) loggedWorkout.goalSessionGoalId = startedGoalSessionGoalId;
   const skippedExerciseNames = collectSkippedExerciseNames();
   if (skippedExerciseNames.length) loggedWorkout.skippedExerciseNames = skippedExerciseNames; // a skipped goal lift counts as a miss
-  tagWorkoutWithPlanDay(loggedWorkout); // counts toward the day you're on in a Day 1..N plan
   data.workouts.push(loggedWorkout);
-  advanceSequenceIfDayDone();
   adjustPlanGoalsAfterWorkout(loggedWorkout); // plan goals move ahead, hold, or ease back from what you did
   saveData();
   closeSheet();
@@ -1636,5 +1472,5 @@ function escapeHtml(text) {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
-putPlanBackToWeekdaysOnce();
+removeDayOneToNOnce();
 drawCurrentTab();
