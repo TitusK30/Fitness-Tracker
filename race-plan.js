@@ -632,6 +632,120 @@ export function projectFinish(racePlan = data.racePlan, todayDate = getTodayCent
 
 
 // ============================================================
+// Session goal times: a gentle target for the long swim, long ride and runs (never intervals)
+// ============================================================
+
+// Endurance sessions only. Intervals, steady stand-ins, strength, shakeouts and race day get none.
+export function hasSessionGoal(session) {
+  return (session.sport === "swim" && session.style === "long")
+    || (session.sport === "bike" && session.style === "long")
+    || (session.sport === "run" && ["easy", "long", "brick"].includes(session.style));
+}
+
+// Swim and bike speed climb a little each week toward race-goal pace: just enough to reach it by
+// the last climbing week, never more than 1% a week (0.5% when the goal is just to finish).
+// Runs never get a faster target from the calendar (the plan's rule): their window comes only
+// from runs you've logged, so it moves when you do.
+function getWeeklyGain(racePlan, sport, nowPace, goalPace, weeksToPeak) {
+  if (sport === "run") return 0;
+  if (!racePlan.goalMinutes) return 0.005;
+  if (nowPace <= goalPace) return 0;
+  const neededPerWeek = 1 - Math.pow(goalPace / nowPace, 1 / Math.max(weeksToPeak, 1));
+  return Math.min(neededPerWeek, 0.01);
+}
+
+// The latest swim / ride / run you logged in the last 4 weeks with a time, as minutes per unit
+// (per 100 yd for swims, per mile for rides and runs).
+function findLatestPacedWorkout(sport, todayDate) {
+  const unitsOf = (workout) => sport === "swim" ? (workout.details?.laps ?? 0) * POOL_LAP_YARDS / 100 : workout.details?.distance_miles ?? 0;
+  const minimumUnits = { swim: 4, bike: 5, run: 1 }[sport];
+  const workout = data.workouts
+    .filter((eachWorkout) => eachWorkout.activityTypeId === sport && eachWorkout.durationMinutes && unitsOf(eachWorkout) >= minimumUnits
+      && countDaysBetween(getCentralDate(eachWorkout.performedAt), todayDate) <= 28)
+    .sort((first, second) => second.performedAt.localeCompare(first.performedAt))[0];
+  return workout ? { workout, minutesPerUnit: workout.durationMinutes / unitsOf(workout) } : null;
+}
+
+// { lowMinutesPerUnit, highMinutesPerUnit, lowMinutes, highMinutes, unitsInSession, reason, state, comparedPace, isLogged }
+// state: "ahead" | "on" | "behind" | "fast" (a run quicker than easy), from the session's own
+// logged workout if there is one, else from your latest one of that sport.
+export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePlan = data.racePlan, todayDate = getTodayCentralDate()) {
+  if (!hasSessionGoal(session)) return null;
+  const race = RACE_TYPES[racePlan.raceType];
+  const speeds = getCurrentSpeeds(racePlan, todayDate);
+  const weeks = getEffectiveWeeks(racePlan);
+  const peakWeekNumber = Math.max(weeks.filter((row) => row.kind === "build").map((row) => row.weekNumber).pop() ?? weeks.length, 1);
+  const currentWeekNumber = Math.max(getCurrentWeekNumber(racePlan, todayDate), 1);
+  const weeksAhead = Math.max(Math.min(weekNumber, peakWeekNumber) - currentWeekNumber, 0);
+  const goalSplits = racePlan.goalMinutes ? getGoalSplits(racePlan.raceType, racePlan.goalMinutes) : null;
+
+  let centerMinutesPerUnit;
+  let windowShare;
+  let reason;
+  if (session.sport === "swim") {
+    const nowPace = speeds.swimMinutesPer100Yards;
+    const goalPace = goalSplits ? goalSplits.swim / (race.swimYards / 100) : nowPace;
+    const gain = getWeeklyGain(racePlan, "swim", nowPace, goalPace, peakWeekNumber - currentWeekNumber);
+    centerMinutesPerUnit = nowPace * Math.pow(1 - gain, weeksAhead) * 1.05; // continuous swim: a touch easier than race pace
+    windowShare = 0.05;
+    reason = gain > 0 ? `+${(gain * 100).toFixed(1)}%/wk toward race pace` : "Steady, comfortable pace";
+  } else if (session.sport === "bike") {
+    const nowMinutesPerMile = 60 / speeds.bikeMph;
+    const goalMinutesPerMile = goalSplits ? goalSplits.bike / race.bikeMiles : nowMinutesPerMile;
+    const gain = getWeeklyGain(racePlan, "bike", nowMinutesPerMile, goalMinutesPerMile, peakWeekNumber - currentWeekNumber);
+    centerMinutesPerUnit = nowMinutesPerMile * Math.pow(1 - gain, weeksAhead) / 0.92; // long ride: conversational, ~92% of race speed
+    windowShare = 0.06;
+    reason = gain > 0 ? `+${(gain * 100).toFixed(1)}%/wk toward ${(race.bikeMiles / (goalSplits.bike / 60)).toFixed(1)} mph` : "Conversational, don't chase speed";
+  } else {
+    // Easy, long and brick runs: a conversational window from your own runs. No speed push.
+    centerMinutesPerUnit = speeds.runMinutesPerMile + 0.5;
+    windowShare = 0.5 / centerMinutesPerUnit; // ±30 s a mile
+    reason = speeds.isRunPaceGuessed ? "Easy pace · log a run to set it" : "Easy pace from your runs · no speed push";
+  }
+  const lowMinutesPerUnit = centerMinutesPerUnit * (1 - windowShare);
+  const highMinutesPerUnit = centerMinutesPerUnit * (1 + windowShare);
+
+  const unitsInSession = session.sport === "swim" ? session.yards / 100 : session.miles ?? null;
+  const goal = {
+    lowMinutesPerUnit, highMinutesPerUnit, unitsInSession, reason,
+    lowMinutes: unitsInSession ? lowMinutesPerUnit * unitsInSession : null,
+    highMinutes: unitsInSession ? highMinutesPerUnit * unitsInSession : null,
+    state: null, comparedPace: null, isLogged: false,
+  };
+
+  // Compare: this session's own log, else your latest of that sport.
+  let compared = null;
+  if (loggedWorkout?.durationMinutes) {
+    const units = session.sport === "swim" ? (loggedWorkout.details?.laps ?? 0) * POOL_LAP_YARDS / 100 : loggedWorkout.details?.distance_miles ?? 0;
+    if (units > 0) compared = { minutesPerUnit: loggedWorkout.durationMinutes / units };
+    goal.isLogged = true;
+  }
+  compared ??= findLatestPacedWorkout(session.sport, todayDate);
+  if (compared) {
+    goal.comparedPace = compared.minutesPerUnit;
+    if (compared.minutesPerUnit > highMinutesPerUnit) goal.state = "behind";
+    else if (compared.minutesPerUnit < lowMinutesPerUnit) goal.state = session.sport === "run" ? "fast" : "ahead";
+    else goal.state = "on";
+  }
+  return goal;
+}
+
+// The race legs with exact miles and goal times (or today's times when the goal is just to finish).
+// Transitions split 60 / 40 between T1 and T2, like the imported plan's 3:00 and 2:00.
+export function getRaceLegs(racePlan = data.racePlan) {
+  const race = RACE_TYPES[racePlan.raceType];
+  const times = racePlan.goalMinutes ? getGoalSplits(racePlan.raceType, racePlan.goalMinutes) : projectFinish(racePlan).splits;
+  return [
+    { id: "swim", miles: race.swimYards / 1760, minutes: times.swim },
+    { id: "t1", miles: null, minutes: times.transitions * 0.6 },
+    { id: "bike", miles: race.bikeMiles, minutes: times.bike },
+    { id: "t2", miles: null, minutes: times.transitions * 0.4 },
+    { id: "run", miles: race.runMiles, minutes: times.run },
+  ];
+}
+
+
+// ============================================================
 // Saving the race plan
 // ============================================================
 
