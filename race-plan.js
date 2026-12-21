@@ -69,7 +69,10 @@ export const IMPORTED_PLAN = {
 // Version 4 (Dec 21, 2026): five training days. Swim and bike intervals share D1, strength is a required
 // 1 hr session (D2), and the old all-three-events D4 is split: long swim D3, long bike D4. The brick run
 // is dropped, so the long run (D5) is the one run a week. The numbers in the table are unchanged.
-export const IMPORTED_PLAN_VERSION = 7;
+//
+// Version 8 (Dec 21, 2026): your saved workouts "KOT Hard" (D1 and D3) and "KOT Easy" (D4 and D5) ride along on those days.
+// They are looked up by name each time, so a deleted or renamed one just disappears from the plan.
+export const IMPORTED_PLAN_VERSION = 8;
 
 // One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
@@ -325,6 +328,23 @@ function buildBikeIntervals(row, racePlan) {
   return { sport: "bike", style: row.isRelaxed ? "easy" : "intervals", reps: row.bikeReps, repMinutes: row.bikeRepMinutes };
 }
 
+// A saved workout of yours riding on a race day, found by name ("KOT Hard", "KOT Easy"). Null if you do not have one.
+// Closest name wins: exact name first, then any name with "kot" and the word (hard / easy) in it.
+export function findSavedWorkoutByKotName(kotName) {
+  const wantedName = kotName.toLowerCase();
+  const wantedWord = wantedName.replace("kot", "").trim();
+  const savedWorkouts = data.savedWorkouts ?? [];
+  return savedWorkouts.find((savedWorkout) => savedWorkout.name.trim().toLowerCase() === wantedName)
+    ?? savedWorkouts.find((savedWorkout) => { const name = savedWorkout.name.toLowerCase(); return name.includes("kot") && name.includes(wantedWord); })
+    ?? null;
+}
+
+function buildSavedWorkoutSession(kotName) {
+  const savedWorkout = findSavedWorkoutByKotName(kotName);
+  if (!savedWorkout) return null;
+  return { sport: "saved", style: "saved", savedWorkoutId: savedWorkout.id, savedWorkoutName: savedWorkout.name, minutes: savedWorkout.targetDurationMinutes ?? null };
+}
+
 function buildStrengthSession(racePlan) {
   const exercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => exercise);
   return { sport: "strength", style: "strength", minutes: 60, exercises };
@@ -364,7 +384,14 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   // The imported plan: swim + bike intervals share a day, strength is its own day, the long swim and
   // long bike each get their own day, and the brick run is dropped (never all three events on one day).
   if (racePlan.source === "imported") {
-    return [[swimIntervals, bikeIntervals], [strength, shortRun], [continuousSwim], [longBike], [longRun]]
+    // The KOT sessions go last on their day, so the earlier sessions keep their numbers.
+    return [
+      [swimIntervals, bikeIntervals, buildSavedWorkoutSession("KOT Hard")],
+      [strength, shortRun],
+      [continuousSwim, buildSavedWorkoutSession("KOT Hard")],
+      [longBike, buildSavedWorkoutSession("KOT Easy")],
+      [longRun, buildSavedWorkoutSession("KOT Easy")],
+    ]
       .map((daySessions) => daySessions.filter(Boolean)).filter((daySessions) => daySessions.length > 0);
   }
 
@@ -379,6 +406,7 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
 
 // "8 × 50 yd", "12 mi", "5–10 min", "1,640 yd".
 export function describeSessionAmount(session) {
+  if (session.sport === "saved") return session.savedWorkoutName;
   const formatNumber = (value) => Number(value).toLocaleString("en-US", { maximumFractionDigits: 1 });
   if (session.reps && session.repYards) return `${session.reps} × ${session.repYards} yd`;
   if (session.reps && session.repMinutes) return `${session.reps} × ${session.repMinutes} min`;
@@ -391,6 +419,7 @@ export function describeSessionAmount(session) {
 
 // Turns a session into the log sheet's fields.
 export function buildSessionLogDetails(session) {
+  if (session.sport === "saved") return structuredClone(data.savedWorkouts.find((savedWorkout) => savedWorkout.id === session.savedWorkoutId)?.targetDetails ?? {});
   if (session.sport === "strength") return { exercise_sets: session.exercises.map((exercise) => ({ ...exercise })) };
   if (session.sport === "swim") {
     const totalYards = session.yards ?? session.reps * session.repYards;
@@ -458,6 +487,8 @@ export function getCurrentWeekNumber(racePlan = data.racePlan, todayDate = getTo
 }
 
 function getSportOfWorkout(workout) {
+  // Your KOT workouts are their own sessions, not strength sessions (so they never swap days or fill a strength slot).
+  if (workout.savedWorkoutId && ["KOT Hard", "KOT Easy"].some((kotName) => findSavedWorkoutByKotName(kotName)?.id === workout.savedWorkoutId)) return null;
   if (workout.activityTypeId === "lift") return "strength";
   return ["swim", "bike", "run"].includes(workout.activityTypeId) ? workout.activityTypeId : null;
 }
@@ -527,8 +558,20 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
       matchedWorkouts[tag.dayNumber - 1][tag.sessionIndex] = workout;
     }
   }
+  const matchedSavedWorkoutLogs = new Set();
+  // A saved workout logged by hand (not from the plan) counts for its own session on the nearest day that has it.
+  for (const workout of workoutsThisWeek) {
+    if (!workout.savedWorkoutId || workout.raceSession?.weekNumber === weekNumber) continue;
+    const loggedDate = getCentralDate(workout.performedAt);
+    const searchOrder = [...days.keys()].sort((first, second) => Math.abs(countDaysBetween(loggedDate, dayDates[first])) - Math.abs(countDaysBetween(loggedDate, dayDates[second])) || first - second);
+    for (const dayIndex of searchOrder) {
+      const sessionIndex = days[dayIndex].findIndex((session, eachIndex) => session.savedWorkoutId === workout.savedWorkoutId && isOpen(dayIndex, eachIndex));
+      if (sessionIndex >= 0) { matchedWorkouts[dayIndex][sessionIndex] = workout; matchedSavedWorkoutLogs.add(workout); break; }
+    }
+  }
   for (const workout of workoutsThisWeek) {
     if (workout.raceSession?.weekNumber === weekNumber) continue;
+    if (matchedSavedWorkoutLogs.has(workout)) continue;
     const sport = getSportOfWorkout(workout);
     if (!sport) continue;
     // The D# on the day you logged it first, then the closest D# by date.

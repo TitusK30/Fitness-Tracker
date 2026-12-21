@@ -22,10 +22,11 @@ const SPORT_LOOKS = {
   bike:     { label: "Bike",     color: "#ee8a1f", moveId: "bike" },
   run:      { label: "Run",      color: "#1fa35b", moveId: "run" },
   strength: { label: "Strength", color: "#6c4ee6", moveId: null },
+  saved:    { label: "Workout",  color: "#e0467c", moveId: null },
 };
 const STYLE_LABELS = {
   intervals: "Intervals", steady: "Steady", long: "Long", easy: "Easy", brick: "Brick", short: "Short", relaxed: "Relaxed",
-  shakeout: "Shakeout", race: "Race", strength: "Strength",
+  shakeout: "Shakeout", race: "Race", strength: "Strength", saved: "My workout",
 };
 const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: "Missed", fast: "Ease up" };
 
@@ -35,6 +36,7 @@ let isRaceMoreOpen = false;      // the race legs, week bars and race-day foreca
 let raceDraft = null;           // the setup sheet's answers while open
 
 function getMoveIdForSport(sport) {
+  if (sport === "saved") return findMoveIdForExercise("KOT calf raise") ?? findMoveIdForExercise("Romanian Deadlift");
   return SPORT_LOOKS[sport].moveId ?? findMoveIdForExercise("Romanian Deadlift");
 }
 
@@ -110,7 +112,7 @@ export function buildRaceCardHtml() {
   return `
     <div class="card race-card">
       ${racePlan.showPlanUpdatedNote ? `
-        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: swim + bike intervals share a day, strength is a required 1 hr session with a short 1–3 mi easy run after it, and the long swim and long bike each get their own day (5 days a week)</span>
+        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: swim + bike intervals share a day, strength is a required 1 hr session with a short 1–3 mi easy run after it, and the long swim and long bike each get their own day (5 days a week). Your saved workouts KOT Hard (D1, D3) and KOT Easy (D4, D5) are on those days</span>
           <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
       ${topHtml}
       ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
@@ -573,8 +575,9 @@ function openSafetySheet() {
 function logRaceSession(weekNumber, dayNumber, sessionIndex) {
   const session = getWeekProgress(weekNumber).dayStates[dayNumber - 1].sessions[sessionIndex];
   openLogSheetPrefilled({
-    name: `D${dayNumber} · ${SPORT_LOOKS[session.sport].label}`,
-    activityTypeId: getActivityTypeIdForSport(session.sport),
+    name: session.sport === "saved" ? session.savedWorkoutName : `D${dayNumber} · ${SPORT_LOOKS[session.sport].label}`,
+    savedWorkoutId: session.savedWorkoutId ?? null,
+    activityTypeId: session.sport === "saved" ? data.savedWorkouts.find((savedWorkout) => savedWorkout.id === session.savedWorkoutId)?.activityTypeId ?? "lift" : getActivityTypeIdForSport(session.sport),
     targetDetails: buildSessionLogDetails(session),
     targetDurationMinutes: session.sport === "strength" ? null : session.minutes ?? null,
     raceSession: { weekNumber, dayNumber, sessionIndex },
