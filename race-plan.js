@@ -10,8 +10,7 @@
 //     nothing waits on the day before. A missed day just stays empty and is never doubled up.
 //   - Any swim, ride, run or lift you log that week counts toward that week's sessions,
 //     whether you tapped Log on the race card or logged it by hand.
-//   - When a week ends, its logs are checked against the plan's rules (heart symptoms, knee/tendon,
-//     recovery, days done). If something is off, the next week is changed and the reason is saved,
+//   - When a week ends, its logs are checked against the plan's rules (recovery, days done). If something is off, the next week is changed and the reason is saved,
 //     with Undo. Weeks after a change grow back toward the plan no faster than a safe weekly cap
 //     (running is the most careful). The plan never goes ABOVE the original numbers.
 import { data, saveData, newId, getSwimYards } from "./store.js";
@@ -54,7 +53,7 @@ function roundTo(value, step) {
 export const IMPORTED_PLAN = {
   raceType: "olympic", startDate: "2026-12-21", raceDate: "2027-04-25",
   baseline: { swimYards: 1760, swimMinutes: 45, bikeMiles: 12, bikeMinutes: 60, runMiles: 3, runMinutesPerMile: null },
-  goalMinutes: 180, daysPerWeek: 5, flags: { knee: true, heart: true },
+  goalMinutes: 180, daysPerWeek: 5,
 };
 
 // Version 2 (Dec 21, 2026): long swims start at your mile (1,760 yd), not 800, and climb to 2,300;
@@ -85,7 +84,7 @@ const IMPORTED_WEEK_ROWS = [
   { kind: "race" },
 ];
 
-// Day 3's short strength session (optional). Knee-loading moves only when pain-free.
+// Day 3's short strength session (optional).
 const STRENGTH_EXERCISES = [
   { exercise_name: "Romanian Deadlift", sets: 3, reps: 8 },
   { exercise_name: "Goblet Squat", sets: 2, reps: 8, isKneeLoading: true },
@@ -135,7 +134,6 @@ export function buildWeekRowsFromAnswers(racePlan) {
 
   const baseline = racePlan.baseline;
   const peak = { ...race.peak };
-  if (racePlan.flags?.knee) { peak.longRunMiles = roundTo(peak.longRunMiles * 0.92, 0.5); peak.brickMinutes = roundTo(peak.brickMinutes * 0.85, 5); }
   const start = {
     // Long sessions start at what you can already do, never less.
     swimYards: Math.max(roundTo(baseline.swimYards, 100), 400),
@@ -279,7 +277,7 @@ export function getEffectiveWeeks(racePlan = data.racePlan) {
 
 
 // Long swim, long ride and long run never drop below the starting point you entered, in build
-// AND easy (recovery) weeks. Only the taper, race week and the safety eases (heart, knee) may go lower.
+// AND easy (recovery) weeks. Only the taper and race week may go lower.
 const STARTING_POINT_FLOORS = { swimYards: "swimYards", bikeMiles: "bikeMiles", longRunMiles: "runMiles" };
 function raiseToStartingPoint(row, racePlan) {
   if (!["build", "recovery"].includes(row.kind)) return;
@@ -298,7 +296,7 @@ function raiseToStartingPoint(row, racePlan) {
 // A session is one swim, ride, run or strength block:
 // { sport: "swim"|"bike"|"run"|"strength"|"race", style, yards, miles, minutes, reps, repYards, repMinutes, isOptional, upTo }
 function buildSwimIntervals(row, racePlan) {
-  if (row.noIntervals || !isClearedForIntervals(racePlan)) {
+  if (row.noIntervals) {
     // Steady swim in place of intervals: the main set plus warm-up and cool-down, at least 3/4 of your usual swim.
     const yards = Math.max(row.swimReps * row.swimRepYards + 500, roundTo((racePlan.baseline?.swimYards ?? 0) * 0.75, 100));
     return { sport: "swim", style: "steady", yards, isStandIn: true };
@@ -307,20 +305,15 @@ function buildSwimIntervals(row, racePlan) {
 }
 
 function buildBikeIntervals(row, racePlan) {
-  if (row.noIntervals || !isClearedForIntervals(racePlan)) {
+  if (row.noIntervals) {
     const minutes = Math.max(roundTo(25 + row.bikeReps * row.bikeRepMinutes, 5), roundTo((racePlan.baseline?.bikeMinutes ?? 0) * 0.75, 5));
     return { sport: "bike", style: "steady", minutes, isStandIn: true };
   }
   return { sport: "bike", style: row.isRelaxed ? "easy" : "intervals", reps: row.bikeReps, repMinutes: row.bikeRepMinutes };
 }
 
-export function isClearedForIntervals(racePlan = data.racePlan) {
-  return !racePlan?.flags?.heart || racePlan.clearedForIntervals === true;
-}
-
 function buildStrengthSession(racePlan) {
-  const exercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => (isKneeLoading && racePlan.flags?.knee)
-    ? { ...exercise, exercise_note: "only if pain-free" } : exercise);
+  const exercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => exercise);
   return { sport: "strength", style: "strength", minutes: 25, isOptional: true, exercises };
 }
 
@@ -588,9 +581,6 @@ export function getOverallPace(racePlan = data.racePlan) {
 function readChecks(workouts) {
   const checks = workouts.map((workout) => workout.raceCheck).filter(Boolean);
   return {
-    hasHeartSymptoms: checks.some((check) => check.heart === "symptoms"),
-    kneeWorseCount: checks.filter((check) => check.knee === "worse").length,
-    kneeSoreCount: checks.filter((check) => check.knee === "sore").length,
     poorRecoveryCount: checks.filter((check) => check.recovery === "poor").length,
   };
 }
@@ -608,26 +598,17 @@ function measureWeekBests(workouts) {
 }
 
 // One rule decides, in this order (the plan's own order of importance):
-// heart symptoms > knee worse > too little done or poor recovery > sore knee > long sessions well short.
+// too little done or poor recovery > long sessions well short.
 export function decideChangeForFinishedWeek(weekProgress, nextRow) {
   if (!weekProgress || !nextRow || nextRow.kind === "race") return null;
   const checks = readChecks(weekProgress.workoutsThisWeek);
   const weekNumber = weekProgress.weekNumber;
   const nextIsPlannedEasier = nextRow.kind === "recovery" || nextRow.kind === "taper";
 
-  if (checks.hasHeartSymptoms) {
-    return { kind: "easy", reason: "Heart symptoms logged: easy week, no intervals. Check with your doctor before pushing." };
-  }
-  if (checks.kneeWorseCount > 0) {
-    return { kind: "easeRun", reason: `Knee felt worse in week ${weekNumber}: runs eased 20%, brick halved.` };
-  }
   const shareDone = weekProgress.doneDayCount / weekProgress.requiredDayCount;
   if (!nextIsPlannedEasier && (shareDone < 0.6 || checks.poorRecoveryCount >= 2)) {
     const why = shareDone < 0.6 ? `${weekProgress.doneDayCount} of ${weekProgress.requiredDayCount} days done` : "Recovery was poor";
     return { kind: "repeat", reason: `${why} in week ${weekNumber}: repeating it instead of adding more.` };
-  }
-  if (checks.kneeSoreCount >= 2) {
-    return { kind: "holdRun", reason: `Knee sore twice in week ${weekNumber}: runs held, not raised.` };
   }
   if (!nextIsPlannedEasier && shareDone >= 0.6) {
     const bests = measureWeekBests(weekProgress.workoutsThisWeek);
@@ -661,12 +642,6 @@ export function reviewFinishedWeeks() {
     if (decision) racePlan.changes.push({ id: newId(), weekNumber: weekNumber + 1, createdDate: getTodayCentralDate(), isUndone: false, ...decision });
   }
   if (changed) saveData();
-}
-
-// Heart symptoms logged in the last 7 days: the card shows the stop-and-get-care note.
-export function hasRecentHeartSymptoms(todayDate = getTodayCentralDate()) {
-  return data.workouts.some((workout) => workout.raceCheck?.heart === "symptoms" && countDaysBetween(getCentralDate(workout.performedAt), todayDate) <= 7
-    && !(data.racePlan?.heartNoteDismissedAt && workout.performedAt <= data.racePlan.heartNoteDismissedAt));
 }
 
 
@@ -859,12 +834,12 @@ export function getRaceLegs(racePlan = data.racePlan) {
 // ============================================================
 
 export function makeRacePlanDraft(source = "imported") {
-  if (source === "imported") return { source, ...structuredClone(IMPORTED_PLAN), clearedForIntervals: false, importVersion: IMPORTED_PLAN_VERSION };
+  if (source === "imported") return { source, ...structuredClone(IMPORTED_PLAN), importVersion: IMPORTED_PLAN_VERSION };
   const startDate = getMondayOfDate(addDaysToDate(getTodayCentralDate(), 1));
   return {
     source: "built", raceType: "olympic", startDate, raceDate: addDaysToDate(startDate, 7 * 16 - 1),
     baseline: { swimYards: 1000, swimMinutes: 30, bikeMiles: 10, bikeMinutes: 50, runMiles: 2, runMinutesPerMile: null },
-    goalMinutes: null, daysPerWeek: 5, flags: { knee: false, heart: false }, clearedForIntervals: true,
+    goalMinutes: null, daysPerWeek: 5,
   };
 }
 
