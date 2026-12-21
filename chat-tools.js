@@ -4,7 +4,8 @@
 import { data, saveData, newId, findActivityType, rememberExerciseNames } from "./store.js";
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { ensurePlan, setPlanDayIds, removeSavedWorkoutFromPlan, toggleDateMarkedDone, isDateMarkedDone } from "./plan-schedule.js";
-import { GOAL_KINDS, findGoalKind, getGoalStart, measureGoalStart, getGoalProgress } from "./goals.js";
+import { GOAL_KINDS, findGoalKind, measureGoalStart, getGoalProgress } from "./goals.js";
+import { isRampGoal, makeStartingNextValue, stretchPlanToDate, spreadDaysOverWeek } from "./plan-progression.js";
 import { makeRacePlanDraft, saveRacePlan, removeRacePlan, RACE_TYPES } from "./race-plan.js";
 import { isCrewServerReady, getMyProfile, saveMyProfile, setSharingDetails, getMyCrews, createCrew, joinCrew, leaveCrew, renameCrew, useGracePass, cleanCrewCode, isValidCrewCode, PROFILE_COLORS } from "./crew.js";
 
@@ -61,6 +62,13 @@ export function findNextOpenRaceSession(sport, getWeekProgress, getCurrentWeekNu
     if (sessionIndex >= 0 && !day.isDone) return { weekNumber, dayNumber: day.dayNumber, sessionIndex };
   }
   return null;
+}
+
+// A goal that has a plan keeps its training weekdays; the ramp starts one step up and the plan stretches to the deadline.
+function attachPlanning(goal, weekdays) {
+  goal.planning = { autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null, ...goal.planning, weekdays };
+  if (isRampGoal(goal)) { goal.planning.nextValue = makeStartingNextValue(goal); goal.planning.pendingChange = null; }
+  stretchPlanToDate(goal.deadlineDate);
 }
 
 export function buildTools({ logWorkout, findNextOpenSession }) {
@@ -178,7 +186,8 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     },
 
     add_goal: {
-      help: `{"do":"add_goal","kind":"${GOAL_KINDS.map((kind) => kind.id).join("|")}","scope":"one|total|week","exercise_name":"for heavier/reps","activity_type":"run|bike|swim|lift|any|<id>","target":225,"miles":3.1,"per_week":3,"deadline_days":56}
+      help: `{"do":"add_goal","kind":"${GOAL_KINDS.map((kind) => kind.id).join("|")}","scope":"one|total|week","exercise_name":"for heavier/reps","activity_type":"run|bike|swim|lift|any|<id>","target":225,"miles":3.1,"per_week":3,"deadline_days":56,"plan_days_per_week":null}
+  plan_days_per_week (1 to 7) turns it into a "plan toward a goal": the app builds a step-by-step ramp of sessions on those weekdays up to the deadline, and adjusts it from the logs.
   kinds: heavier = max weight (lb), reps = most reps, farther = distance (mi; swim in yd), faster = pace over "miles" (target minutes), time = minutes, showup = days (per_week target). deadline_days counts from today.`,
       run(action) {
         const goalKind = findGoalKind(action.kind);
@@ -196,9 +205,47 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         goal.startValue = measureGoalStart(goal);
         goal.startValueDate = getTodayCentralDate();
         goal.celebratedCheckpointCount = getGoalProgress(goal).checkpoints.filter((checkpoint) => checkpoint.isHit).length;
+        const planDays = Math.round(Number(action.plan_days_per_week));
+        if (planDays >= 1 && planDays <= 7) attachPlanning(goal, spreadDaysOverWeek(planDays));
         (data.goals ??= []).push(goal);
         saveData();
-        return `New ${goalKind.label.toLowerCase()} goal: ${goal.exerciseName || goal.activityTypeId} to ${goal.target}`;
+        return `New ${goalKind.label.toLowerCase()} goal: ${goal.exerciseName || goal.activityTypeId} to ${goal.target}${goal.planning ? `, planned ${planDays}x a week` : ""}`;
+      },
+    },
+
+    edit_goal: {
+      help: `{"do":"edit_goal","id":"<goal id>","target":235,"deadline_days":70,"miles":3.1,"per_week":4,"exercise_name":"","plan_days_per_week":3}
+  Changes a goal (leave out what stays). Its kind cannot change: make a new goal for that. A goal that has a plan gets a fresh ramp when its target, deadline or days change.`,
+      run(action) {
+        const goal = findGoalById(action.id);
+        const before = JSON.stringify([goal.target, goal.deadlineDate, goal.planning?.weekdays]);
+        if (positiveNumber(action.target)) goal.target = positiveNumber(action.target);
+        if (positiveNumber(action.deadline_days)) goal.deadlineDate = addDaysToDate(getTodayCentralDate(), Math.round(positiveNumber(action.deadline_days)));
+        if (positiveNumber(action.miles)) goal.distanceMiles = positiveNumber(action.miles);
+        if (positiveNumber(action.per_week)) goal.perWeek = positiveNumber(action.per_week);
+        if (action.exercise_name && goal.exerciseName) goal.exerciseName = String(action.exercise_name).trim();
+        const planDays = Math.round(Number(action.plan_days_per_week));
+        if (planDays >= 1 && planDays <= 7) attachPlanning(goal, spreadDaysOverWeek(planDays));
+        goal.completedDate = null;
+        if (goal.planning && JSON.stringify([goal.target, goal.deadlineDate, goal.planning.weekdays]) !== before) attachPlanning(goal, goal.planning.weekdays);
+        saveData();
+        return `Updated the ${goal.exerciseName || goal.activityTypeId} goal (target ${goal.target})`;
+      },
+    },
+
+    race_check_in: {
+      help: `{"do":"race_check_in","knee":"fine|sore|worse","heart":"fine|symptoms","recovery":"good|ok|poor"}
+  The race plan check-in, saved on the most recent logged workout (so use it after log_workout in the same reply). Leave out what they did not say. Heart "symptoms" is only recorded; tell them to stop and see their doctor.`,
+      run(action) {
+        const latestWorkout = [...data.workouts].sort((first, second) => second.performedAt.localeCompare(first.performedAt))[0];
+        if (!latestWorkout) throw new Error("Log a workout first, then I can attach the check-in.");
+        const checkChoices = { knee: ["fine", "sore", "worse"], heart: ["fine", "symptoms"], recovery: ["good", "ok", "poor"] };
+        const raceCheck = { ...latestWorkout.raceCheck };
+        for (const [key, allowed] of Object.entries(checkChoices)) if (allowed.includes(action[key])) raceCheck[key] = action[key];
+        if (!Object.keys(raceCheck).length) throw new Error("What should the check-in say?");
+        latestWorkout.raceCheck = raceCheck;
+        saveData();
+        return `Check-in saved: ${Object.entries(raceCheck).map(([key, value]) => `${key} ${value}`).join(", ")}`;
       },
     },
 
