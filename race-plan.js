@@ -845,7 +845,7 @@ export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePl
     // Easy, long and brick runs: a conversational window from your own runs. No speed push.
     centerMinutesPerUnit = speeds.runMinutesPerMile + 0.5;
     windowShare = 0.5 / centerMinutesPerUnit; // ±30 s a mile
-    reason = speeds.isRunPaceGuessed ? "Easy pace · log a run to set it" : "Easy pace from your runs · no speed push";
+    reason = speeds.isRunPaceGuessed ? "Easy pace · log a run to set it" : "Easy pace from your runs";
   }
   const lowMinutesPerUnit = centerMinutesPerUnit * (1 - windowShare);
   const highMinutesPerUnit = centerMinutesPerUnit * (1 + windowShare);
@@ -936,7 +936,6 @@ export async function storeImportedPlanWeeksOnce() {
     if ((racePlan.importVersion ?? 1) < importedFile.IMPORTED_PLAN_VERSION) {
       racePlan.importVersion = importedFile.IMPORTED_PLAN_VERSION;
       racePlan.dayWeekdays = [...IMPORTED_RACE_WEEKDAYS];
-      racePlan.showPlanUpdatedNote = true;
     }
     saveData();
   } catch { /* offline or file gone: try again next open */ }

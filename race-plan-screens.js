@@ -1,40 +1,42 @@
-// Race plan on screen: the race card on the Plan tab (weeks, each week's checklist of sessions, projected finish,
-// the latest change with Undo), this week's checklist on Today, the setup sheet, and
-// the recovery tap in the log sheet. All the math is in race-plan.js.
+// Race plan on screen: the week on the Plan tab (one row per kind of training, any order, any day), the folded race day
+// forecast, today's sessions for the Today tab, the setup sheet, and the recovery tap in the log sheet.
+// All the math is in race-plan.js; rows, rings and the details sheet are in session-list.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
-import { data, saveData } from "./store.js";
+import { data } from "./store.js";
 import { getTodayCentralDate, getCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 import {
   RACE_TYPES, getEffectiveWeeks, describeSessionAmount, buildSessionLogDetails,
-  getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace, getOverallPace,
+  getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace,
   undoChange, reviewFinishedWeeks, projectFinish, getGoalSplits, makeRacePlanDraft,
   saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
   getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession,
 } from "./race-plan.js";
-import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, buildDoneAndEditButtonsHtml, logAsPlanned, buildExerciseRowHtml, buildTypePillHtml } from "./app.js";
-import { findActivityType } from "./store.js";
+import { redrawCurrentTab, openLogSheetPrefilled, logAsPlanned, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
+import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
 
 const SPORT_LOOKS = {
-  swim:     { label: "Swim",     kindLabel: "Swim",     color: "#2382e0", moveId: "swim" },
-  bike:     { label: "Bike",     kindLabel: "Bike",     color: "#ee8a1f", moveId: "bike" },
-  run:      { label: "Run",      kindLabel: "Run",      color: "#1fa35b", moveId: "run" },
-  strength: { label: "Strength", kindLabel: "Strength", color: "#6c4ee6", moveId: null },
-  saved:    { label: "Workout",  kindLabel: "KOT",      color: "#e0467c", moveId: null },
+  swim:     { label: "Swim",     color: "#2382e0", moveId: "swim" },
+  bike:     { label: "Bike",     color: "#ee8a1f", moveId: "bike" },
+  run:      { label: "Run",      color: "#1fa35b", moveId: "run" },
+  strength: { label: "Strength", color: "#6c4ee6", moveId: null },
+  saved:    { label: "KOT",      color: "#159c92", moveId: null },
 };
-const PACE_LABELS = { on: "On track", ahead: "Ahead", behind: "Behind", missed: "Missed", fast: "Ease up" };
+const PACE_LABELS = { on: "On track", ahead: "Ahead" };
 
-let viewedWeekNumber = null;    // the week shown on the card (null = this week)
-let isRaceTodayMoreOpen = false; // Today: the rest of this week's open sessions fold away
-let isRaceMoreOpen = false;      // the race legs, week bars and race-day forecast fold away to keep the card calm
+let viewedWeekNumber = null;    // the week shown on the Plan tab (null = this week)
+let openKind = null;            // the one kind of training folded open on the Plan tab
+let isRaceDayOpen = false;      // the race day forecast folds away
 let raceDraft = null;           // the setup sheet's answers while open
 
-function getMoveIdForSport(sport) {
-  if (sport === "saved") return findMoveIdForExercise("KOT calf raise") ?? findMoveIdForExercise("Romanian Deadlift");
-  return SPORT_LOOKS[sport].moveId ?? findMoveIdForExercise("Romanian Deadlift");
+// A saved workout shows its first move; a sport shows itself.
+function getMoveIdForSession(session) {
+  const firstExercise = (findSavedWorkoutOfSession(session)?.targetDetails?.exercise_sets ?? session.exercises ?? [])[0];
+  if (firstExercise) return findMoveIdForExercise(firstExercise.exercise_name);
+  return SPORT_LOOKS[session.category].moveId ?? findMoveIdForExercise("Romanian Deadlift");
 }
 
 // 249.5 -> "4:10" (hours:minutes); under an hour -> "41:56" (minutes:seconds).
@@ -72,344 +74,299 @@ function estimateWeekLoad(row) {
 
 
 // ============================================================
-// Plan tab: the race card
+// Session items: one race session in the shape session-list.js draws
 // ============================================================
 
-export function buildRaceCardHtml() {
-  const racePlan = data.racePlan;
-  if (!racePlan) return `<button class="quiet-button accent race-add-button" data-race-action="open-setup">🏁 Race plan</button>`;
+// 33.2, 36.4 -> "33–36 min"; long ones in hours -> "1:45–2:00 hr".
+function formatMinutesRange(lowMinutes, highMinutes) {
+  if (highMinutes >= 100) return `${formatRaceClock(Math.max(lowMinutes, 60))}–${formatRaceClock(highMinutes)} hr`;
+  return `${Math.round(lowMinutes)}–${Math.round(highMinutes)} min`;
+}
 
-  const race = RACE_TYPES[racePlan.raceType];
-  const weeks = getEffectiveWeeks(racePlan);
-  const currentWeekNumber = getCurrentWeekNumber(racePlan);
-  const daysToRace = countDaysBetween(getTodayCentralDate(), racePlan.raceDate);
-  const isRaceOver = daysToRace < 0;
-  const shownWeekNumber = Math.min(Math.max(viewedWeekNumber ?? currentWeekNumber, 1), weeks.length);
+function findSavedWorkoutOfSession(session) {
+  return data.savedWorkouts.find((savedWorkout) => savedWorkout.id === session.savedWorkoutId);
+}
 
-  const topHtml = `
-    <div class="race-top">
-      <div class="race-figures">${["swim", "bike", "run"].map((sport) => `<span class="race-figure" style="--sport-color:${SPORT_LOOKS[sport].color}">${buildFigureSvg(SPORT_LOOKS[sport].moveId, { isStill: true })}</span>`).join("")}</div>
-      <div class="goal-card-title">
-        <strong>${race.label} tri</strong>
-        <span class="goal-tags">${isRaceOver ? "" : `<span class="pace-pill ${currentWeekNumber >= 1 ? getOverallPace(racePlan) : "on"}">${currentWeekNumber >= 1 ? PACE_LABELS[getOverallPace(racePlan)] : `Starts ${formatShortDate(racePlan.startDate)}`}</span>`}
-        ${racePlan.goalMinutes ? `<span class="goal-kind-tag">🎯 ${formatRaceClock(racePlan.goalMinutes)}</span>` : ""}</span>
-      </div>
-      <span class="goal-status ${isRaceOver ? "done" : ""}">${isRaceOver ? "✓" : daysToRace === 0 ? "🏁" : `${daysToRace}d`}</span>
-      <button class="icon-button" data-race-action="open-setup" aria-label="Edit race plan">✎</button>
-    </div>`;
+// "8 × 50 yd", "3 mi", or "4 moves · 20 min" for a lift.
+function describeSessionSize(session) {
+  if (!["saved", "strength"].includes(session.sport)) return describeSessionAmount(session);
+  const moveCount = (findSavedWorkoutOfSession(session)?.targetDetails?.exercise_sets ?? session.exercises ?? []).length;
+  return [moveCount && `${moveCount} ${moveCount === 1 ? "move" : "moves"}`, session.minutes && `${session.minutes} min`].filter(Boolean).join(" · ");
+}
 
-  if (isRaceOver) {
-    return `
-      <div class="card race-card">${topHtml}
-        <div class="race-finished">🏁 ${formatShortDate(racePlan.raceDate)} · Race done 🎉</div>
-        <button class="quiet-button" data-race-action="remove-plan">Remove race plan</button>
-      </div>`;
-  }
+function makeRaceSessionItem(session, weekProgress, { canLog }) {
+  const { weekNumber } = weekProgress;
+  const look = SPORT_LOOKS[session.category];
+  const goal = session.isDone ? null : getSessionGoal(session, weekNumber);
+  const otherSession = canLog && session.workout ? getOtherSessionsOfKind(weekProgress, session)[0] : null;
+  return {
+    id: `race:${weekNumber}:${session.key}`,
+    name: describeSessionName(session),
+    detail: [describeSessionSize(session), goal?.lowMinutes && formatMinutesRange(goal.lowMinutes, goal.highMinutes), session.isOptional && "optional"].filter(Boolean).join(" · "),
+    color: look.color,
+    moveId: getMoveIdForSession(session),
+    doneWorkout: session.workout,
+    logAttributes: canLog && !session.workout ? `data-race-action="log-session" data-week="${weekNumber}" data-session-key="${session.key}"` : "",
+    buildSheetHtml: () => buildRaceSheetHtml(session, goal),
+    sheetButtonsHtml: `
+      ${otherSession ? `<button class="quiet-button accent" data-race-action="move-log" data-week="${weekNumber}" data-session-key="${session.key}" data-closes-sheet>Count it as ${escapeHtml(describeSessionName(otherSession))}</button>` : ""}
+      ${session.sport === "saved" ? `<button class="quiet-button accent" data-action="show-saved-workout" data-id="${session.savedWorkoutId}" data-closes-sheet>Open in Workouts ›</button>` : ""}`.trim(),
+  };
+}
 
+// The sheet's middle: the pace to aim for (and why), a lift's moves, and the usual day.
+function buildRaceSheetHtml(session, goal) {
+  const savedWorkout = findSavedWorkoutOfSession(session);
+  const movesHtml = session.sport === "saved" && savedWorkout?.targetDetails?.exercise_sets?.length ? buildMoveChecklistHtml(savedWorkout, { isCheckable: !session.isDone })
+    : session.sport === "strength" ? `<div class="exercise-list">${session.exercises.map(buildExerciseRowHtml).join("")}</div>` : "";
+  const usualDay = new Date(`${session.hintDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
   return `
-    <div class="card race-card">
-      ${racePlan.showPlanUpdatedNote ? `
-        <div class="race-week-change race-updated-note"><span>⟳ Plan updated: each week is now a checklist. Do the sessions in any order, on any day, and each log checks off one of its kind. Your saved KOT Hard, Strength and KOT Easy workouts are on the list</span>
-          <button class="icon-button" data-race-action="dismiss-updated-note" aria-label="Dismiss">✕</button></div>` : ""}
-      ${topHtml}
-      ${buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber)}
-      <button class="race-more-toggle" data-race-action="toggle-race-more" aria-expanded="${isRaceMoreOpen}">
-        <span>${isRaceMoreOpen ? "Less" : "Race day forecast"}</span><span class="race-more-chevron">›</span>
-      </button>
-      <div class="race-more ${isRaceMoreOpen ? "is-open" : ""}"><div class="race-more-inner">
-        ${buildRaceLegsHtml(racePlan)}
-        ${buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber)}
-        ${buildProjectionHtml(racePlan)}
-      </div></div>
+    ${goal ? buildSessionGoalHtml(session, goal) : ""}
+    ${movesHtml}
+    ${session.isRaceDay ? `<p class="session-sheet-hint">Race day, ${formatShortDate(session.hintDate)}</p>`
+      : session.isDone ? "" : `<p class="session-sheet-hint">Usually ${usualDay}. Any day counts.</p>`}`;
+}
+
+// "11:00–12:00 /mi", then your last pace and why this window.
+function buildSessionGoalHtml(session, goal) {
+  const paceText = session.sport === "bike"
+    ? `${(60 / goal.highMinutesPerUnit).toFixed(1)}–${(60 / goal.lowMinutesPerUnit).toFixed(1)} mph`
+    : `${formatRaceClock(goal.lowMinutesPerUnit)}–${formatRaceClock(goal.highMinutesPerUnit)} /${session.sport === "swim" ? "100yd" : "mi"}`;
+  const lastPaceText = goal.comparedPace == null ? ""
+    : session.sport === "bike" ? `${(60 / goal.comparedPace).toFixed(1)} mph` : formatRaceClock(goal.comparedPace);
+  return `
+    <div class="session-goal">
+      <span>Aim for <b>${paceText}</b></span>
+      <small>${lastPaceText ? `Last time ${lastPaceText}. ` : ""}${escapeHtml(goal.reason)}</small>
     </div>`;
 }
 
-// One bar per week: height = planned training, color = how much got done. 🏁 on race week.
+
+// ============================================================
+// Plan tab: one week at a time, one row per kind of training
+// ============================================================
+
+// The race plan is on: there is a week to show (not over yet).
+export function isRacePlanActive() {
+  return Boolean(data.racePlan) && getTodayCentralDate() <= data.racePlan.raceDate;
+}
+
+function getShownWeekNumber(weeks) {
+  return Math.min(Math.max(viewedWeekNumber ?? getCurrentWeekNumber(data.racePlan), 1), weeks.length);
+}
+
+// Coming back to the Plan tab always starts on this week.
+export function showCurrentRaceWeek() {
+  viewedWeekNumber = null;
+}
+
+// For the blue band: "Olympic tri · 121 days", and done / planned for the week on screen.
+export function getRaceHeader() {
+  const racePlan = data.racePlan;
+  const weekProgress = getWeekProgress(getShownWeekNumber(getEffectiveWeeks(racePlan)));
+  const daysToRace = countDaysBetween(getTodayCentralDate(), racePlan.raceDate);
+  return {
+    subtitle: `${RACE_TYPES[racePlan.raceType].label} tri · ${daysToRace === 0 ? "today" : daysToRace === 1 ? "tomorrow" : `${daysToRace} days`}`,
+    doneCount: weekProgress.doneSessionCount,
+    totalCount: weekProgress.requiredSessionCount,
+  };
+}
+
+export function buildRaceWeekHtml() {
+  const racePlan = data.racePlan;
+  const weeks = getEffectiveWeeks(racePlan);
+  const currentWeekNumber = getCurrentWeekNumber(racePlan);
+  const weekNumber = getShownWeekNumber(weeks);
+  const row = weeks[weekNumber - 1];
+  const weekProgress = getWeekProgress(weekNumber);
+  const isThisWeek = weekNumber === currentWeekNumber;
+  const pace = isThisWeek ? getWeekPace(weekProgress) : null;
+  const noteText = row.change ? row.change.reason : row.isCatchingUp ? "Building back up" : row.isRaisedToStart ? "Raised to your starting point" : "";
+
+  return `
+    <div class="week-nav">
+      <button class="week-nav-arrow" data-race-action="show-week" data-week="${weekNumber - 1}" ${weekNumber <= 1 ? "disabled" : ""} aria-label="Week before">‹</button>
+      <div class="week-nav-title">
+        <h2 class="display-title">${isThisWeek ? "This week" : `Week ${weekNumber}`}</h2>
+        <small>${isThisWeek ? `Week ${weekNumber} of ${weeks.length}` : `${formatShortDate(weekProgress.weekStart)} – ${formatShortDate(weekProgress.weekEnd)}`} · ${pace && pace !== "behind" ? PACE_LABELS[pace] : getPhaseLabel(row, weeks.length)}</small>
+      </div>
+      <button class="week-nav-arrow" data-race-action="show-week" data-week="${weekNumber + 1}" ${weekNumber >= weeks.length ? "disabled" : ""} aria-label="Week after">›</button>
+    </div>
+    ${noteText ? `
+      <p class="week-note">${escapeHtml(noteText)}${row.change ? ` <button data-race-action="undo-change" data-change-id="${row.change.id}">Undo</button>` : ""}</p>` : ""}
+    <div class="card session-card">
+      ${Object.keys(SPORT_LOOKS).map((category) => buildKindRowHtml(category, weekProgress, { canLog: isThisWeek })).join("")}
+    </div>
+    ${viewedWeekNumber !== null && !isThisWeek && currentWeekNumber >= 1 ? `<button class="quiet-button accent week-back-button" data-race-action="show-week" data-week="${currentWeekNumber}">Back to this week</button>` : ""}`;
+}
+
+// The next open session: the one that usually comes up soonest from today, wrapping round the week.
+function pickNextSession(openSessions) {
+  const daysAfterToday = (session) => (countDaysBetween(getTodayCentralDate(), session.hintDate) % 7 + 7) % 7;
+  return openSessions.reduce((next, session) => (!next || daysAfterToday(session) < daysAfterToday(next) ? session : next), null);
+}
+
+// "Swim   Intervals · 8 × 50 yd   ring": the ring shows how much of that kind is done, and tapping it checks off the next one.
+// Tapping the row folds open every session of the kind (one kind open at a time); a kind with one session opens its details.
+function buildKindRowHtml(category, weekProgress, { canLog }) {
+  const sessions = weekProgress.sessions.filter((session) => session.category === category);
+  if (sessions.length === 0) return "";
+  const look = SPORT_LOOKS[category];
+  const requiredSessions = sessions.some((session) => !session.isOptional) ? sessions.filter((session) => !session.isOptional) : sessions;
+  const doneCount = requiredSessions.filter((session) => session.isDone).length;
+  const nextSession = pickNextSession(requiredSessions.filter((session) => !session.isDone));
+  const items = sessions.map((session) => rememberSessionItem(makeRaceSessionItem(session, weekProgress, { canLog })));
+  const nextItem = nextSession ? items[sessions.indexOf(nextSession)] : null;
+  const hasOneSession = sessions.length === 1;
+  const isOpen = !hasOneSession && openKind === category;
+
+  const nextName = nextSession?.style === "intervals" ? "Intervals" : nextItem?.name;
+  const lineText = !nextSession ? "Done" : [nextName === look.label ? "" : nextName, describeSessionSize(nextSession)].filter(Boolean).join(" · ");
+  const ringItem = nextItem ? { ...nextItem, color: look.color } : items.at(-1);
+  const ringId = `kind:${category}`;
+
+  return `
+    <div class="kind-group ${isOpen ? "is-expanded" : ""}">
+      <div class="session-row ${nextSession ? "" : "is-done"}" style="--type-color:${look.color}">
+        <button class="session-row-main" ${hasOneSession ? `data-open-session="${items[0].id}"` : `data-race-action="toggle-kind" data-kind="${category}" aria-expanded="${isOpen}"`}>
+          ${buildSoftFigureHtml(getMoveIdForSession(nextSession ?? sessions[0]), look.color)}
+          <span class="session-row-text">
+            <strong>${look.label}${requiredSessions.length > 1 ? ` <span class="kind-count">${doneCount}/${requiredSessions.length}</span>` : ""}</strong>
+            <small>${escapeHtml(lineText)}</small>
+          </span>
+        </button>
+        ${buildRingButtonHtml(ringItem, { shareDone: doneCount / requiredSessions.length, ringId })}
+      </div>
+      ${hasOneSession ? "" : `<div class="goal-details"><div class="goal-details-inner">
+        <div class="kind-sessions">${items.map((item) => buildSessionRowHtml(item, { hasFigure: false })).join("")}</div>
+      </div></div>`}
+    </div>`;
+}
+
+// The folded "Race day" line under the week: where you'd finish today, the whole plan as bars, and ✎.
+export function buildRaceDayFoldHtml() {
+  const racePlan = data.racePlan;
+  const flagIconPath = `<path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/>`;
+  if (!racePlan) {
+    return `
+      <button class="fold-toggle" data-race-action="open-setup">
+        <svg class="fold-icon" viewBox="0 0 24 24" aria-hidden="true">${flagIconPath}</svg>
+        <span class="fold-label">Train for a race</span><span class="fold-value"></span><span class="chevron">›</span>
+      </button>`;
+  }
+  if (!isRacePlanActive()) {
+    return buildFoldHtml({
+      iconPath: flagIconPath, label: "Race done", value: formatShortDate(racePlan.raceDate), isOpen: isRaceDayOpen, toggleAttributes: `data-race-action="toggle-race-day"`,
+      bodyHtml: `<div class="fold-buttons"><button class="pill-button" data-race-action="open-setup">New race</button><button class="quiet-button" data-race-action="remove-plan">Remove race plan</button></div>`,
+    });
+  }
+  const weeks = getEffectiveWeeks(racePlan);
+  return buildFoldHtml({
+    iconPath: flagIconPath, label: "Race day", value: formatShortDate(racePlan.raceDate), isOpen: isRaceDayOpen, toggleAttributes: `data-race-action="toggle-race-day"`,
+    bodyHtml: `
+      ${buildProjectionHtml(racePlan)}
+      ${buildWeekBarsHtml(weeks, getCurrentWeekNumber(racePlan), getShownWeekNumber(weeks))}
+      <div class="fold-buttons"><button class="pill-button" data-race-action="open-setup">✎ Edit plan</button></div>`,
+  });
+}
+
+// One bar per week: height = planned training, filled = how much got done. Tap one to see that week.
 function buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber) {
   const biggestLoad = Math.max(...weeks.map(estimateWeekLoad), 1);
   const barsHtml = weeks.map((row) => {
-    const isPast = row.weekNumber < currentWeekNumber;
     let doneShare = 0;
-    if (row.weekNumber <= currentWeekNumber && row.kind !== "race") {
+    if (row.weekNumber <= currentWeekNumber) {
       const weekProgress = getWeekProgress(row.weekNumber);
       doneShare = weekProgress.doneSessionCount / weekProgress.requiredSessionCount;
     }
-    const stateClass = row.kind === "race" ? "race" : isPast ? (doneShare >= 0.99 ? "done" : doneShare >= 0.6 ? "partial" : "missed") : row.weekNumber === currentWeekNumber ? "now" : "";
     const heightShare = row.kind === "race" ? 1 : Math.max(estimateWeekLoad(row) / biggestLoad, 0.15);
     return `
-      <button class="week-bar ${stateClass} ${row.weekNumber === shownWeekNumber ? "is-shown" : ""} ${row.change ? "has-change" : ""}" data-race-action="show-week" data-week="${row.weekNumber}" aria-label="Week ${row.weekNumber}">
-        <span class="week-bar-fill" style="height:${Math.round(heightShare * 100)}%">${row.kind === "race" ? "🏁" : ""}
-          ${row.weekNumber === currentWeekNumber && row.kind !== "race" ? `<span class="week-bar-done" style="height:${Math.round(doneShare * 100)}%"></span>` : ""}</span>
+      <button class="week-bar ${row.kind === "race" ? "race" : ""} ${row.weekNumber === shownWeekNumber ? "is-shown" : ""}" data-race-action="show-week" data-week="${row.weekNumber}" aria-label="Week ${row.weekNumber}">
+        <span class="week-bar-fill" style="height:${Math.round(heightShare * 100)}%"><span class="week-bar-done" style="height:${Math.round(doneShare * 100)}%"></span></span>
       </button>`;
   }).join("");
   return `<div class="week-bars">${barsHtml}</div>`;
 }
 
-// "‹ Week 3 · Base ›", what got done (5/10, kind chips, Mon–Sun of what you logged), and the checklist.
-function buildWeekDetailHtml(weeks, shownWeekNumber, currentWeekNumber) {
-  const racePlan = data.racePlan;
-  const row = weeks[shownWeekNumber - 1];
-  const weekProgress = getWeekProgress(shownWeekNumber);
-  const isThisWeek = shownWeekNumber === currentWeekNumber;
-  const pace = shownWeekNumber <= currentWeekNumber ? getWeekPace(weekProgress) : null;
-
-  return `
-    <div class="race-week-row">
-      <button class="round-step small" data-race-action="show-week" data-week="${shownWeekNumber - 1}" ${shownWeekNumber <= 1 ? "disabled" : ""} aria-label="Week before">‹</button>
-      <div class="race-week-name">
-        <b>Week ${shownWeekNumber}</b><span>${getPhaseLabel(row, weeks.length)} · ${formatShortDate(weekProgress.weekStart)}</span>
-      </div>
-      ${pace ? `<span class="pace-pill ${pace}">${PACE_LABELS[pace]}</span>` : ""}
-      <button class="round-step small" data-race-action="show-week" data-week="${shownWeekNumber + 1}" ${shownWeekNumber >= weeks.length ? "disabled" : ""} aria-label="Week after">›</button>
-    </div>
-    ${row.change ? `
-      <div class="race-week-change"><span>⟳ ${escapeHtml(row.change.reason)}</span>
-        <button class="pill-button" data-race-action="undo-change" data-change-id="${row.change.id}">↶ Undo</button></div>`
-      : row.isCatchingUp ? `<div class="race-week-change">⟳ Building back up</div>`
-      : row.isRaisedToStart ? `<div class="race-week-change">⟳ Raised to your starting point</div>` : ""}
-    ${buildWeekCountHtml(weekProgress)}
-    ${shownWeekNumber < currentWeekNumber ? buildLoggedWeekStripHtml(weekProgress) : ""}
-    ${buildChecklistHtml(weekProgress.sessions.filter((session) => !session.isDone), shownWeekNumber, { canLog: isThisWeek, weekProgress })}
-    ${buildChecklistHtml(weekProgress.sessions.filter((session) => session.isDone).sort(byDateDone), shownWeekNumber, { canLog: isThisWeek, weekProgress })}
-    ${row.kind === "race" ? `<p class="race-day-note">🏁 ${new Date(`${racePlan.raceDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })}</p>` : ""}`;
-}
-
-const byDateDone = (first, second) => first.workout.performedAt.localeCompare(second.workout.performedAt);
-
-// "5 of 10" and a chip per kind (Swim 1/2, Bike ✓ ...). A kind turns solid once all of it is done.
-function buildWeekCountHtml(weekProgress) {
-  const chipsHtml = weekProgress.categories.map((category) => {
-    const look = SPORT_LOOKS[category.id];
-    const isDone = category.done >= category.total;
-    return `<span class="race-kind-chip ${isDone ? "done" : ""}" style="--type-color:${look.color}">${isDone ? "✓ " : ""}${look.kindLabel}${isDone ? "" : ` <b>${category.done}/${category.total}</b>`}</span>`;
-  }).join("");
-  return `
-    <div class="race-week-count">
-      <span class="race-week-count-number"><b>${weekProgress.doneSessionCount}</b><small>of ${weekProgress.requiredSessionCount}</small></span>
-      <div class="race-kind-chips">${chipsHtml}</div>
-    </div>`;
-}
-
-// Mon–Sun of what you actually logged in a past week (this week's is in the header): a dot per workout in its type color, ✓ on days with anything.
-function buildLoggedWeekStripHtml(weekProgress) {
-  const todayDate = getTodayCentralDate();
-  const cellsHtml = WEEKDAY_SHORT_NAMES.map((dayName, dayIndex) => {
-    const date = addDaysToDate(weekProgress.weekStart, dayIndex);
-    const workoutsThatDay = weekProgress.workoutsThisWeek.filter((workout) => getCentralDate(workout.performedAt) === date);
-    const dotsHtml = workoutsThatDay.map((workout) => `<i style="background:${findActivityType(workout.activityTypeId)?.color ?? "#5b6b78"}"></i>`).join("");
-    return `
-      <span class="race-logged-day ${workoutsThatDay.length ? "has-log" : ""} ${date === todayDate ? "is-today" : ""}">
-        <small>${dayName[0]}</small><b>${workoutsThatDay.length ? "✓" : ""}</b><span class="sport-dots">${dotsHtml}</span>
-      </span>`;
-  }).join("");
-  return `<div class="race-logged-week">${cellsHtml}</div>`;
-}
-
-// A list of sessions: figure, name, amount, a quiet "usually Tue" hint; ✓ Done / ✎ when open, ✓ Thu when done.
-function buildChecklistHtml(sessions, weekNumber, { canLog, weekProgress }) {
-  if (sessions.length === 0) return "";
-  return `<div class="exercise-list race-sessions">${sessions.map((session) => buildSessionRowHtml(session, weekNumber, { canLog, weekProgress })).join("")}</div>`;
-}
-
-function buildSessionRowHtml(session, weekNumber, { canLog, weekProgress }) {
-  const look = SPORT_LOOKS[session.sport];
-  const loggedWorkout = session.workout;
-  const canMove = loggedWorkout && canLog && getOtherSessionsOfKind(weekProgress, session).length > 0;
-  const rightHtml = loggedWorkout ? `
-      <span class="race-check-done">
-        <span class="race-check-mark">✓<small>${formatWeekday(getCentralDate(loggedWorkout.performedAt))}</small></span>
-        <button class="icon-button small" data-action="edit-logged-workout" data-id="${loggedWorkout.id}" aria-label="Edit what you did">✎</button>
-        ${canMove ? `<button class="icon-button small" data-race-action="move-log" data-week="${weekNumber}" data-session-key="${session.key}" aria-label="Count it for another ${look.label.toLowerCase()}">⇄</button>` : ""}
-      </span>`
-    : canLog ? buildDoneAndEditButtonsHtml(`data-race-action="log-session" data-week="${weekNumber}" data-session-key="${session.key}"`,
-      describeSessionName(session), look.color, { isSmall: true }) : "";
-  const hintText = session.isRaceDay ? `🏁 ${formatWeekday(session.hintDate)}` : loggedWorkout ? "" : `usually ${formatWeekday(session.hintDate)}`;
-  if (session.sport === "saved") return buildSavedSessionHtml(session, { weekNumber, loggedWorkout, rightHtml, hintText });
-  const amountText = describeSessionAmount(session);
-  return `
-    <div class="plan-row race-session ${loggedWorkout ? "is-checked" : ""}" style="--type-color:${look.color}">
-      <button class="exercise-row" data-action="open-move" data-move="${getMoveIdForSport(session.sport)}" data-target="${escapeHtml(amountText)}">
-        ${buildFigureStageHtml(getMoveIdForSport(session.sport))}
-        <span class="exercise-row-text">
-          <strong>${escapeHtml(describeSessionName(session))}</strong>
-          <span class="race-tags">
-            ${amountText && session.sport !== "strength" ? `<span class="race-style-tag">${escapeHtml(amountText)}</span>` : session.minutes ? `<span class="race-style-tag">${session.minutes} min</span>` : ""}
-            ${session.isOptional ? `<span class="race-style-tag quiet">Optional</span>` : ""}
-            ${hintText ? `<span class="race-hint">${hintText}</span>` : ""}
-          </span>
-        </span>
-      </button>
-      ${rightHtml}
-    </div>
-    ${loggedWorkout ? "" : buildSessionGoalHtml(session, weekNumber, loggedWorkout)}`;
-}
-
-// A saved workout in the list: name, type pill, move count, figures; tap to fold open its moves and a link to the workout.
-const openSavedSessionKeys = new Set();
-function buildSavedSessionHtml(session, { weekNumber, loggedWorkout, rightHtml, hintText }) {
-  const savedWorkout = data.savedWorkouts.find((eachWorkout) => eachWorkout.id === session.savedWorkoutId);
-  const activityType = findActivityType(savedWorkout?.activityTypeId);
-  const exerciseSets = savedWorkout?.targetDetails?.exercise_sets ?? [];
-  const sessionKey = `${weekNumber}:${session.key}`;
-  const isExpanded = openSavedSessionKeys.has(sessionKey);
-  const previewMoveIds = exerciseSets.slice(0, 3).map((exerciseSet) => findMoveIdForExercise(exerciseSet.exercise_name));
-  const hiddenMoveCount = exerciseSets.length - previewMoveIds.length;
-  return `
-    <div class="saved-session ${loggedWorkout ? "is-checked" : ""} ${isExpanded ? "is-expanded" : ""}" style="--type-color:${activityType?.color ?? SPORT_LOOKS.saved.color}">
-      <div class="plan-row race-session">
-        <button class="saved-session-summary" data-race-action="toggle-saved-session" data-session-key="${sessionKey}" aria-expanded="${isExpanded}">
-          <span class="saved-session-text">
-            <strong>${escapeHtml(session.savedWorkoutName)}</strong>
-            <span class="race-tags">
-              ${buildTypePillHtml(activityType)}
-              ${exerciseSets.length ? `<span class="time-tag">${exerciseSets.length} ${exerciseSets.length === 1 ? "move" : "moves"}</span>` : ""}
-              ${session.minutes ? `<span class="time-tag">◷ ${session.minutes} min</span>` : ""}
-              ${hintText ? `<span class="race-hint">${hintText}</span>` : ""}
-            </span>
-          </span>
-          <span class="chevron saved-session-chevron">›</span>
-        </button>
-        ${rightHtml}
-      </div>
-      ${previewMoveIds.length && !loggedWorkout ? `<div class="saved-session-figures">${previewMoveIds.map((moveId) => buildFigureStageHtml(moveId)).join("")}${hiddenMoveCount > 0 ? `<span class="muted">+${hiddenMoveCount}</span>` : ""}</div>` : ""}
-      <div class="goal-details"><div class="goal-details-inner">
-        <div class="exercise-list">${exerciseSets.map(buildExerciseRowHtml).join("")}</div>
-        <div class="card-actions"><button class="pill-button" data-action="edit-saved-workout" data-id="${session.savedWorkoutId}">Open saved workout ›</button></div>
-      </div></div>
-    </div>`;
-}
-
-// Swim 0.93 mi · T1 · Bike 24.9 mi · T2 · Run 6.2 mi, each with its goal time (or today's time).
-function buildRaceLegsHtml(racePlan) {
-  const legsHtml = getRaceLegs(racePlan).map((leg) => {
-    if (!leg.miles) return `<span class="race-leg-chip transition"><b>${leg.id.toUpperCase()}</b><small>${formatRaceClock(leg.minutes)}</small></span>`;
-    return `
-      <span class="race-leg-chip" style="--sport-color:${SPORT_LOOKS[leg.id].color}">
-        <span class="race-leg-chip-figure">${buildFigureSvg(SPORT_LOOKS[leg.id].moveId, { isStill: true })}</span>
-        <b>${leg.miles.toFixed(leg.miles < 1 ? 2 : 1)} mi</b>
-        <small>${racePlan.goalMinutes ? "🎯 " : "≈ "}${formatRaceClock(leg.minutes)}</small>
-      </span>`;
-  }).join("");
-  return `<div class="race-legs">${legsHtml}</div>`;
-}
-
-// Under a long swim, long ride or run: "🎯 55:00–1:00 · 11:00–12:00 /mi  On track", and why.
-function buildSessionGoalHtml(session, weekNumber, loggedWorkout) {
-  const goal = getSessionGoal(session, weekNumber, loggedWorkout);
-  if (!goal) return "";
-  const paceText = session.sport === "bike"
-    ? `${(60 / goal.highMinutesPerUnit).toFixed(1)}–${(60 / goal.lowMinutesPerUnit).toFixed(1)} mph`
-    : `${formatRaceClock(goal.lowMinutesPerUnit)}–${formatRaceClock(goal.highMinutesPerUnit)} /${session.sport === "swim" ? "100yd" : "mi"}`;
-  const comparedText = goal.comparedPace == null ? ""
-    : session.sport === "bike" ? `${(60 / goal.comparedPace).toFixed(1)} mph` : formatRaceClock(goal.comparedPace);
-  return `
-    <div class="race-session-goal" style="--type-color:${SPORT_LOOKS[session.sport].color}">
-      <div class="race-session-goal-top">
-        <b>🎯 ${goal.lowMinutes ? `${formatRaceClock(goal.lowMinutes)}–${formatRaceClock(goal.highMinutes)}` : paceText}</b>
-        ${goal.lowMinutes ? `<small>${paceText}</small>` : ""}
-        ${goal.state ? `<span class="pace-pill ${goal.state === "fast" ? "behind" : goal.state}">${PACE_LABELS[goal.state]}</span>` : ""}
-      </div>
-      <small class="race-session-goal-why">${comparedText ? `${goal.isLogged ? "✓ This one" : "Last"} ${comparedText} · ` : ""}${escapeHtml(goal.reason)}</small>
-    </div>`;
-}
-
-// "Race today 4:10 → 🎯 3:00" with a bar per leg (fill = today, tick = goal) and honest warnings.
+// "Finish today 4:22, goal 3:00", then a bar per leg: distance, today's time (the bar) and the goal (the tick).
 function buildProjectionHtml(racePlan) {
   const projection = projectFinish(racePlan);
-  const legs = ["swim", "bike", "run"];
-  const legRowsHtml = legs.map((sport) => {
-    const nowMinutes = projection.splits[sport];
-    const goalMinutes = projection.goalSplits?.[sport];
+  const legRowsHtml = getRaceLegs(racePlan).filter((leg) => leg.miles).map((leg) => {
+    const nowMinutes = projection.splits[leg.id];
+    const goalMinutes = projection.goalSplits?.[leg.id];
     const longest = Math.max(nowMinutes, goalMinutes ?? 0);
     return `
-      <div class="race-leg" style="--sport-color:${SPORT_LOOKS[sport].color}">
-        <span class="race-leg-figure">${buildFigureSvg(SPORT_LOOKS[sport].moveId, { isStill: true })}</span>
+      <div class="race-leg" style="--sport-color:${SPORT_LOOKS[leg.id].color}">
+        <span class="race-leg-name">${SPORT_LOOKS[leg.id].label}<small>${leg.miles.toFixed(leg.miles < 1 ? 2 : 1)} mi</small></span>
         <span class="race-leg-bar">
           <span class="race-leg-now" style="width:${(nowMinutes / longest) * 100}%"></span>
           ${goalMinutes ? `<span class="race-leg-goal" style="left:${(goalMinutes / longest) * 100}%"></span>` : ""}
         </span>
-        <span class="race-leg-times"><b>${formatRaceClock(nowMinutes)}</b>${goalMinutes ? `<small>🎯 ${formatRaceClock(goalMinutes)}</small>` : ""}</span>
+        <span class="race-leg-times">${formatRaceClock(nowMinutes)}${goalMinutes ? `<small>${formatRaceClock(goalMinutes)}</small>` : ""}</span>
       </div>`;
   }).join("");
 
-  const formatPace = (minutes) => formatRaceClock(minutes);
-  const warningTexts = projection.warnings.map((warning) => {
-    if (warning.sport === "bike") return `🚴 ${warning.needed.toFixed(1)} mph needed · now ${warning.now.toFixed(1)}`;
-    if (warning.sport === "swim") return `🏊 ${formatPace(warning.needed)} /100yd needed · now ${formatPace(warning.now)}`;
-    return `🏃 ${formatPace(warning.needed)} /mi needed · now ${formatPace(warning.now)}${projection.speeds.isRunPaceGuessed ? " (guess)" : ""}`;
+  const neededTexts = projection.warnings.map(({ sport, now, needed }) => {
+    if (sport === "bike") return `bike ${needed.toFixed(1)} mph, now ${now.toFixed(1)}`;
+    return `${sport} ${formatRaceClock(needed)} /${sport === "swim" ? "100yd" : "mi"}, now ${formatRaceClock(now)}${sport === "run" && projection.speeds.isRunPaceGuessed ? " (a guess)" : ""}`;
   });
 
   return `
     <div class="race-projection">
       <div class="race-total">
-        <small>Race today</small><b>${formatRaceClock(projection.totalMinutes)}</b>
-        ${racePlan.goalMinutes ? `<span class="race-goal-arrow">→ 🎯 ${formatRaceClock(racePlan.goalMinutes)}</span>` : `<span class="race-goal-arrow">→ 🏁 Finish</span>`}
-        ${projection.isStretch ? `<span class="pace-pill behind">Stretch</span>` : racePlan.goalMinutes ? `<span class="pace-pill on">Reachable</span>` : ""}
+        <span><small>If you raced today</small><b>${formatRaceClock(projection.totalMinutes)}</b></span>
+        ${racePlan.goalMinutes ? `<span><small>Goal${projection.isStretch ? ", a stretch" : ""}</small><b>${formatRaceClock(racePlan.goalMinutes)}</b></span>` : ""}
       </div>
       ${legRowsHtml}
-      ${warningTexts.length ? `<div class="race-warnings">${warningTexts.map((text) => `<span>⚠️ ${escapeHtml(text)}</span>`).join("")}</div>` : ""}
+      ${neededTexts.length ? `<p class="race-needed">To hit the goal: ${escapeHtml(neededTexts.join("; "))}.</p>` : ""}
     </div>`;
 }
 
 
 // ============================================================
-// Today: this week's checklist, with what usually goes on today up front (do any of it any day)
+// Today: what usually goes on today, what you did today, and what's next
 // ============================================================
 
-export function buildRaceTodayHtml() {
+// items: today's usual sessions still open, then the ones you did today. nextItem: the next one up after those.
+// weekLinkHtml: "This week 4 of 11 ›", which opens the Plan tab. Null when no race week is on.
+export function getRaceToday() {
   const racePlan = data.racePlan;
-  if (!racePlan) return "";
-  const weeks = getEffectiveWeeks(racePlan);
-  const currentWeekNumber = getCurrentWeekNumber(racePlan);
-  if (currentWeekNumber > weeks.length) return "";
+  if (!isRacePlanActive() || getCurrentWeekNumber(racePlan) < 1) return null;
+  const weekProgress = getWeekProgress(getCurrentWeekNumber(racePlan));
   const todayDate = getTodayCentralDate();
-
-  if (currentWeekNumber < 1) {
-    const firstWeek = getWeekProgress(1);
-    return `
-      <div class="card plan-block race-today">
-        <div class="plan-block-top"><span class="block-number">🏁</span>
-          <div class="plan-block-title"><h2 class="display-title">Week 1</h2><span class="time-tag">Starts ${formatWeekday(racePlan.startDate)} ${formatShortDate(racePlan.startDate)}</span></div></div>
-        ${buildWeekCountHtml(firstWeek)}
-        ${buildChecklistHtml(firstWeek.sessions, 1, { canLog: false, weekProgress: firstWeek })}
-      </div>`;
-  }
-
-  const weekProgress = getWeekProgress(currentWeekNumber);
-  const pace = getWeekPace(weekProgress);
+  const makeItem = (session) => makeRaceSessionItem(session, weekProgress, { canLog: true });
   const openSessions = weekProgress.sessions.filter((session) => !session.isDone);
-  const isWeekDone = openSessions.every((session) => session.isOptional);
-  // Up front: what usually goes on today; else the next one by its usual day (wrapping round the week).
-  let upFrontSessions = openSessions.filter((session) => session.hintDate === todayDate);
-  if (upFrontSessions.length === 0 && openSessions.length) {
-    const daysAfterToday = (session) => (countDaysBetween(todayDate, session.hintDate) + 7) % 7;
-    const nextGap = Math.min(...openSessions.map(daysAfterToday));
-    upFrontSessions = openSessions.filter((session) => daysAfterToday(session) === nextGap);
-  }
-  const otherOpenSessions = openSessions.filter((session) => !upFrontSessions.includes(session));
-  const firstColor = SPORT_LOOKS[(upFrontSessions[0] ?? weekProgress.sessions[0]).sport].color;
+  const isWeekDone = weekProgress.doneSessionCount >= weekProgress.requiredSessionCount;
+  const doneToday = weekProgress.sessions.filter((session) => session.isDone && getCentralDate(session.workout.performedAt) === todayDate);
+  // A twin of something you already did today (KOT Hard comes twice a week) waits for another day.
+  const isTwinOfDoneToday = (session) => doneToday.some((done) => describeSessionName(done) === describeSessionName(session) && describeSessionSize(done) === describeSessionSize(session));
+  const usualToday = openSessions.filter((session) => session.hintDate === todayDate && !isTwinOfDoneToday(session));
+  const nextSession = isWeekDone ? null : pickNextSession(openSessions.filter((session) => !session.isOptional && session.hintDate !== todayDate));
+  return {
+    items: [...usualToday, ...doneToday].map(makeItem),
+    nextItem: nextSession ? makeItem(nextSession) : null,
+    isWeekDone,
+    weekLinkHtml: `
+      <button class="week-link" data-action="go-tab" data-tab="week">
+        <span>This week</span>
+        <span class="week-link-bar"><span style="width:${(weekProgress.doneSessionCount / weekProgress.requiredSessionCount) * 100}%"></span></span>
+        <span class="week-link-count">${weekProgress.doneSessionCount} of ${weekProgress.requiredSessionCount}</span>
+        <span class="chevron">›</span>
+      </button>`,
+  };
+}
 
-  return `
-    <div class="card plan-block race-today ${isWeekDone ? "is-done" : ""}" style="--type-color:${firstColor}">
-      <div class="plan-block-top">
-        <span class="block-number">${isWeekDone ? "✓" : "🏁"}</span>
-        <div class="plan-block-title">
-          <h2 class="display-title">This week</h2>
-          <div class="card-heading-tags"><span class="time-tag">Wk ${currentWeekNumber}</span><span class="pace-pill ${pace}">${PACE_LABELS[pace]}</span></div>
-        </div>
-      </div>
-      ${buildWeekCountHtml(weekProgress)}
-      ${isWeekDone ? `<div class="done-banner">✓ All done</div>` : buildChecklistHtml(upFrontSessions, currentWeekNumber, { canLog: true, weekProgress })}
-      ${otherOpenSessions.length ? `
-        <div class="race-more-left ${isRaceTodayMoreOpen ? "is-expanded" : ""}">
-          <button class="race-more-toggle" data-race-action="toggle-today-more" aria-expanded="${isRaceTodayMoreOpen}">
-            <span>${otherOpenSessions.length} more this week · any day</span><span class="race-more-chevron">›</span>
-          </button>
-          <div class="goal-details"><div class="goal-details-inner">
-            ${buildChecklistHtml(otherOpenSessions, currentWeekNumber, { canLog: true, weekProgress })}
-          </div></div>
-        </div>` : ""}
-    </div>`;
+// Before week 1: "Mon, Jan 4". Null once the plan has started (or there isn't one).
+export function getRaceStartText() {
+  const racePlan = data.racePlan;
+  return racePlan && getCurrentWeekNumber(racePlan) < 1 ? `${formatWeekday(racePlan.startDate)}, ${formatShortDate(racePlan.startDate)}` : null;
+}
+
+// For the Workouts tab: how often a saved workout is on this week's race list, { done, total }, or null.
+export function countSavedWorkoutInRaceWeek(savedWorkoutId) {
+  if (!isRacePlanActive()) return null;
+  const sessions = getWeekProgress(Math.max(getCurrentWeekNumber(data.racePlan), 1)).sessions.filter((session) => session.savedWorkoutId === savedWorkoutId);
+  return sessions.length ? { done: sessions.filter((session) => session.isDone).length, total: sessions.length } : null;
 }
 
 
@@ -558,7 +515,7 @@ function drawRaceSetup() {
     ${startingPointHtml}
     ${shortBuildHtml}
     <p class="sheet-label">Preview</p>
-    <div class="card race-card">${buildProjectionHtml(raceDraft)}</div>
+    <div class="card">${buildProjectionHtml(raceDraft)}</div>
     ${data.racePlan ? `<button type="button" class="quiet-button danger" data-race-action="remove-plan">Remove race plan</button>` : ""}`;
 }
 
@@ -638,11 +595,21 @@ function logRaceSession(weekNumber, sessionKey) {
   openLogSheetPrefilled({
     name: describeSessionName(session),
     savedWorkoutId: session.savedWorkoutId ?? null,
-    activityTypeId: session.sport === "saved" ? data.savedWorkouts.find((savedWorkout) => savedWorkout.id === session.savedWorkoutId)?.activityTypeId ?? "lift" : getActivityTypeIdForSport(session.sport),
+    activityTypeId: session.sport === "saved" ? findSavedWorkoutOfSession(session)?.activityTypeId ?? "lift" : getActivityTypeIdForSport(session.sport),
     targetDetails: buildSessionLogDetails(session),
     targetDurationMinutes: session.sport === "strength" ? null : session.minutes ?? null,
     raceSession: { weekNumber, sessionKey },
   });
+}
+
+// Opens one kind of training and closes the others, in place so it slides.
+function toggleKind(kind) {
+  openKind = openKind === kind ? null : kind;
+  for (const kindButton of document.querySelectorAll("[data-race-action='toggle-kind']")) {
+    const isOpen = kindButton.dataset.kind === openKind;
+    kindButton.closest(".kind-group").classList.toggle("is-expanded", isOpen);
+    kindButton.setAttribute("aria-expanded", isOpen);
+  }
 }
 
 document.addEventListener("click", (event) => {
@@ -686,25 +653,14 @@ document.addEventListener("click", (event) => {
   }
 
   // Card taps redraw the tab.
-  if (raceAction === "show-week") viewedWeekNumber = Number(actionButton.dataset.week);
-  if (raceAction === "toggle-today-more") {
-    isRaceTodayMoreOpen = !isRaceTodayMoreOpen;
-    actionButton.closest(".race-more-left").classList.toggle("is-expanded", isRaceTodayMoreOpen);
-    actionButton.setAttribute("aria-expanded", isRaceTodayMoreOpen);
-    return;
+  if (raceAction === "show-week") {
+    viewedWeekNumber = Number(actionButton.dataset.week);
+    window.scrollTo({ top: 0, behavior: "smooth" }); // from the week bars further down
   }
+  if (raceAction === "toggle-kind") { toggleKind(actionButton.dataset.kind); return; }
+  if (raceAction === "toggle-race-day") { isRaceDayOpen = !isRaceDayOpen; toggleFold(actionButton, isRaceDayOpen); return; }
   if (raceAction === "move-log") moveWorkoutToNextSession(Number(actionButton.dataset.week), actionButton.dataset.sessionKey);
-  if (raceAction === "toggle-saved-session") {
-    const { sessionKey } = actionButton.dataset;
-    openSavedSessionKeys.has(sessionKey) ? openSavedSessionKeys.delete(sessionKey) : openSavedSessionKeys.add(sessionKey);
-    const sessionBlock = actionButton.closest(".saved-session");
-    sessionBlock.classList.toggle("is-expanded", openSavedSessionKeys.has(sessionKey));
-    actionButton.setAttribute("aria-expanded", openSavedSessionKeys.has(sessionKey));
-    return;
-  }
-  if (raceAction === "toggle-race-more") isRaceMoreOpen = !isRaceMoreOpen;
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);
-  if (raceAction === "dismiss-updated-note") { data.racePlan.showPlanUpdatedNote = false; saveData(); }
   if (raceAction === "remove-plan") {
     if (!confirm("Remove the race plan? Your logged workouts stay.")) return;
     removeRacePlan();
@@ -712,17 +668,6 @@ document.addEventListener("click", (event) => {
   redrawCurrentTab();
 });
 
-// Weeks became checklists (no more day swaps): say so once on the card, and drop the old swap Undo keys.
-function showChecklistNoteOnce() {
-  const racePlan = data.racePlan;
-  if (!racePlan || racePlan.isChecklistNoteShown) return;
-  racePlan.isChecklistNoteShown = true;
-  racePlan.showPlanUpdatedNote = true;
-  delete racePlan.undoneSwapKeys;
-  saveData();
-}
-
 // A saved copy of the imported plan moves to the newest table; a week that ended while the app was closed gets checked now.
 await storeImportedPlanWeeksOnce();
-showChecklistNoteOnce();
 reviewFinishedWeeks();

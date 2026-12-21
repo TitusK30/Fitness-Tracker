@@ -1,0 +1,182 @@
+// One calm look for everything you plan to do, shared by Today, Plan and the race week:
+//   a row (small figure, name, one quiet line, a ring to tap when it's done),
+//   a focus card (the one thing to do now), and
+//   a sheet that slides up with the details when you tap a row.
+// The screens hand over plain "session items"; nothing here knows where an item came from.
+//
+// A session item:
+//   id             unique text, e.g. "race:1:3.0"
+//   name, detail   "Long run", "3 mi · 33–36 min"
+//   color, moveId  its type color and stick figure
+//   doneWorkout    the logged workout that checked it off, or null
+//   logAttributes  data-... attributes that log it (see buildDoneAndEditButtonsHtml), or "" when it can't be logged now
+//   buildSheetHtml the extra details for the sheet (targets, moves), optional
+//   sheetButtonsHtml  extra quiet buttons at the bottom of the sheet, optional
+import { getCentralDate, getTodayCentralDate } from "./dates.js";
+import { buildFigureSvg } from "./figures.js";
+import { buildDoneAndEditButtonsHtml } from "./app.js";
+
+const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+const infoSheet = document.getElementById("info-sheet");
+
+const itemsById = new Map();   // every item drawn so far, so a tapped row can find its details
+let openSheetItemId = null;
+
+
+// ============================================================
+// Pieces
+// ============================================================
+
+// A still stick figure on a soft circle of its type color.
+export function buildSoftFigureHtml(moveId, color) {
+  return `<span class="soft-figure" style="--type-color:${color}">${buildFigureSvg(moveId, { isStill: true })}</span>`;
+}
+
+// A ring that fills with shareDone (0 to 1). Full = a solid circle with a check.
+export function buildCheckRingHtml(shareDone) {
+  const ringLength = 2 * Math.PI * 16;
+  const isFull = shareDone >= 1;
+  return `
+    <svg class="check-ring ${isFull ? "is-full" : ""}" viewBox="0 0 40 40" aria-hidden="true">
+      <circle class="check-ring-track" cx="20" cy="20" r="16"/>
+      ${shareDone > 0 && !isFull ? `<circle class="check-ring-fill" cx="20" cy="20" r="16" stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}
+      <path class="check-ring-mark" d="M13.5 20.5l4.5 4.5 8.5-9.5"/>
+    </svg>`;
+}
+
+// The ring as a button. Open: logs the item as planned. Done: opens its sheet. Not loggable (another week): just the ring.
+export function buildRingButtonHtml(item, { shareDone = item.doneWorkout ? 1 : 0, ringId = item.id } = {}) {
+  if (item.doneWorkout) return `<button class="ring-button" data-open-session="${item.id}" aria-label="${escapeHtml(item.name)}, done">${buildCheckRingHtml(1)}</button>`;
+  if (!item.logAttributes) return `<span class="ring-button is-quiet">${buildCheckRingHtml(shareDone)}</span>`;
+  return `<button class="ring-button" ${item.logAttributes} data-quick="1" data-ring-id="${ringId}" data-label="${escapeHtml(item.name)}" data-color="${item.color}"
+    aria-label="Done: ${escapeHtml(item.name)}">${buildCheckRingHtml(shareDone)}</button>`;
+}
+
+// "Today · 45 min" or "Mon · 45 min" for a finished item.
+function describeWhenDone(workout) {
+  const doneDate = getCentralDate(workout.performedAt);
+  const dayText = doneDate === getTodayCentralDate() ? "Today"
+    : new Date(`${doneDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
+  return [dayText, workout.durationMinutes && `${Math.round(workout.durationMinutes)} min`].filter(Boolean).join(" · ");
+}
+
+
+// ============================================================
+// Row and focus card
+// ============================================================
+
+// Remembers an item so tapping data-open-session="its id" can show its sheet.
+export function rememberSessionItem(item) {
+  itemsById.set(item.id, item);
+  return item;
+}
+
+export function buildSessionRowHtml(item, { hasFigure = true } = {}) {
+  rememberSessionItem(item);
+  return `
+    <div class="session-row ${item.doneWorkout ? "is-done" : ""}" style="--type-color:${item.color}">
+      <button class="session-row-main" data-open-session="${item.id}">
+        ${hasFigure ? buildSoftFigureHtml(item.moveId, item.color) : ""}
+        <span class="session-row-text">
+          <strong>${escapeHtml(item.name)}</strong>
+          <small>${escapeHtml(item.doneWorkout ? describeWhenDone(item.doneWorkout) : item.detail)}</small>
+        </span>
+      </button>
+      ${buildRingButtonHtml(item)}
+    </div>`;
+}
+
+// The one thing to do now: big figure, name, one line, ✓ Done. Tap the top for its details.
+export function buildFocusCardHtml(item, label) {
+  rememberSessionItem(item);
+  return `
+    <div class="focus-card" style="--type-color:${item.color}">
+      <button class="focus-card-main" data-open-session="${item.id}">
+        <span class="focus-card-text">
+          <small>${escapeHtml(label)}</small>
+          <strong class="display-title">${escapeHtml(item.name)}</strong>
+          <span>${escapeHtml(item.detail)}</span>
+        </span>
+        <span class="focus-card-figure">${buildFigureSvg(item.moveId, { isStill: true })}</span>
+      </button>
+      ${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}
+    </div>`;
+}
+
+// A quiet line that folds open: icon, label, a short value, ›. toggleAttributes says which click handler opens it.
+export function buildFoldHtml({ iconPath, label, value = "", isOpen, toggleAttributes, bodyHtml }) {
+  return `
+    <div class="fold ${isOpen ? "is-expanded" : ""}">
+      <button class="fold-toggle" ${toggleAttributes} aria-expanded="${isOpen}">
+        <svg class="fold-icon" viewBox="0 0 24 24" aria-hidden="true">${iconPath}</svg>
+        <span class="fold-label">${escapeHtml(label)}</span>
+        <span class="fold-value">${escapeHtml(value)}</span>
+        <span class="chevron">›</span>
+      </button>
+      <div class="goal-details"><div class="goal-details-inner">${bodyHtml}</div></div>
+    </div>`;
+}
+
+// Opens or closes a fold in place, so it slides instead of jumping.
+export function toggleFold(toggleButton, isOpen) {
+  toggleButton.closest(".fold").classList.toggle("is-expanded", isOpen);
+  toggleButton.setAttribute("aria-expanded", isOpen);
+}
+
+
+// ============================================================
+// The details sheet
+// ============================================================
+
+function drawSessionSheet(item) {
+  const doneWorkout = item.doneWorkout;
+  const buttonsHtml = doneWorkout ? `
+      <div class="session-sheet-links">
+        <button class="pill-button" data-action="edit-logged-workout" data-id="${doneWorkout.id}" data-closes-sheet>✎ Edit</button>
+        <button class="pill-button" data-action="delete-workout" data-id="${doneWorkout.id}" data-closes-sheet>Remove</button>
+      </div>`
+    : item.logAttributes ? `<div data-closes-sheet>${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}</div>` : "";
+  infoSheet.querySelector(".info-sheet-body").innerHTML = `
+    <div class="session-sheet" style="--type-color:${item.color}">
+      <span class="session-sheet-figure">${buildFigureSvg(item.moveId)}</span>
+      <h2 class="display-title">${escapeHtml(item.name)}</h2>
+      <p class="session-sheet-detail">${escapeHtml(doneWorkout ? `Done ${describeWhenDone(doneWorkout).replace("Today", "today")}` : item.detail)}</p>
+      ${item.buildSheetHtml?.() ?? ""}
+      ${buttonsHtml}
+      ${item.sheetButtonsHtml ? `<div class="session-sheet-links">${item.sheetButtonsHtml}</div>` : ""}
+    </div>`;
+}
+
+function openSessionSheet(itemId) {
+  const item = itemsById.get(itemId);
+  if (!item) return;
+  openSheetItemId = itemId;
+  drawSessionSheet(item);
+  infoSheet.querySelector(".move-sheet-panel").scrollTop = 0;
+  infoSheet.hidden = false;
+}
+
+// After a move is checked off inside the sheet, show the new check.
+export function redrawOpenSessionSheet() {
+  if (infoSheet.hidden || !infoSheet.querySelector(".session-sheet")) return;
+  drawSessionSheet(itemsById.get(openSheetItemId));
+}
+
+document.addEventListener("click", (event) => {
+  const openButton = event.target.closest("[data-open-session]");
+  if (openButton) openSessionSheet(openButton.dataset.openSession);
+
+  // A tapped ring pops, and the next focus card floats in, once the tab has been redrawn.
+  const { ringId } = event.target.closest(".ring-button[data-quick]")?.dataset ?? {};
+  const isFocusDone = event.target.closest(".focus-card [data-quick]");
+  if (ringId || isFocusDone) setTimeout(() => {
+    if (ringId) document.querySelector(`[data-ring-id="${CSS.escape(ringId)}"], .ring-button[data-open-session="${CSS.escape(ringId)}"]`)?.classList.add("just-tapped");
+    if (isFocusDone) document.querySelector(".today-card")?.classList.add("is-fresh");
+  });
+});
+
+// Buttons that lead somewhere else close the sheet first (before their own handler runs).
+infoSheet.addEventListener("click", (event) => {
+  const closingArea = event.target.closest("[data-closes-sheet]");
+  if (closingArea && event.target.closest("button")) infoSheet.hidden = true;
+}, { capture: true });
