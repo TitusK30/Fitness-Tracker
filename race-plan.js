@@ -61,7 +61,11 @@ export const IMPORTED_PLAN = {
 //
 // Version 3 (Dec 21, 2026): two runs a week instead of three. The extra easy run (D3) is gone
 // (easyRunMiles 0); the brick run and the long run stay. Swim and bike are unchanged.
-export const IMPORTED_PLAN_VERSION = 3;
+//
+// Version 4 (Dec 21, 2026): five training days. Swim and bike intervals share D1, strength is a required
+// 1 hr session (D2), and the old all-three-events D4 is split: long swim D3, long bike D4. The brick run
+// is dropped, so the long run (D5) is the one run a week. The numbers in the table are unchanged.
+export const IMPORTED_PLAN_VERSION = 4;
 
 // One row per week, from the plan's table (with the version 2 fixes above):
 // swim interval reps × yards, bike interval reps × minutes, Day 3 easy run, Day 4 continuous swim,
@@ -87,7 +91,7 @@ const IMPORTED_WEEK_ROWS = [
   { kind: "race" },
 ];
 
-// Day 3's short strength session (optional).
+// The 1 hr strength session (required).
 const STRENGTH_EXERCISES = [
   { exercise_name: "Romanian Deadlift", sets: 3, reps: 8 },
   { exercise_name: "Goblet Squat", sets: 2, reps: 8, isKneeLoading: true },
@@ -95,6 +99,8 @@ const STRENGTH_EXERCISES = [
   { exercise_name: "Calf Raise", sets: 3, reps: 15 },
   { exercise_name: "Tibialis Raise", sets: 2, reps: 15 },
   { exercise_name: "Lat Pulldown", sets: 3, reps: 8 },
+  { exercise_name: "Seated Row", sets: 3, reps: 10 },
+  { exercise_name: "Dumbbell Bench Press", sets: 3, reps: 8 },
   { exercise_name: "Plank", sets: 3, reps: null, exercise_note: "30–45 sec" },
 ];
 
@@ -317,7 +323,7 @@ function buildBikeIntervals(row, racePlan) {
 
 function buildStrengthSession(racePlan) {
   const exercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => exercise);
-  return { sport: "strength", style: "strength", minutes: 25, isOptional: true, exercises };
+  return { sport: "strength", style: "strength", minutes: 60, exercises };
 }
 
 // Race week: short and easy, then race day.
@@ -349,6 +355,13 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   const strength = buildStrengthSession(racePlan);
   const daysPerWeek = getRaceDaysPerWeek(racePlan);
 
+  // The imported plan: swim + bike intervals share a day, strength is its own day, and the long swim,
+  // long swim and long bike each get their own day, and the brick run is dropped (never all three events on one day).
+  if (racePlan.source === "imported") {
+    return [[swimIntervals, bikeIntervals], [strength], [continuousSwim], [longBike], [longRun]]
+      .map((daySessions) => daySessions.filter(Boolean)).filter((daySessions) => daySessions.length > 0);
+  }
+
   const layouts = {
     3: [[continuousSwim], [longBike, brickRun], [longRun]],
     4: [[swimIntervals], [bikeIntervals, easyRun], [continuousSwim, longBike, brickRun], [longRun]],
@@ -366,7 +379,7 @@ export function describeSessionAmount(session) {
   const upToText = (value) => (session.upTo ? `–${formatNumber(session.upTo)}` : "") + "";
   if (session.yards) return `${formatNumber(session.yards)} yd`;
   if (session.miles) return `${formatNumber(session.miles)}${upToText()} mi`;
-  if (session.minutes) return `${session.sport === "strength" ? "20–30" : `${formatNumber(session.minutes)}${upToText()}`} min`;
+  if (session.minutes) return `${formatNumber(session.minutes)}${upToText()} min`;
   return "";
 }
 
@@ -392,6 +405,8 @@ export function getActivityTypeIdForSport(sport) {
 // D1 ... DN on weekdays (1 = Monday). The long days land on the weekend.
 const DEFAULT_RACE_WEEKDAYS = { 3: [3, 6, 7], 4: [2, 4, 6, 7], 5: [2, 3, 4, 6, 7], 6: [1, 2, 3, 5, 6, 7] };
 
+const IMPORTED_RACE_WEEKDAYS = [2, 3, 4, 6, 7];
+
 export function getRaceDaysPerWeek(racePlan = data.racePlan) {
   return racePlan.source === "imported" ? 5 : racePlan.daysPerWeek;
 }
@@ -403,7 +418,9 @@ export function getDefaultRaceWeekdays(daysPerWeek) {
 // Your own picks, if they still fit the number of days a week.
 export function getRaceWeekdays(racePlan = data.racePlan) {
   const daysPerWeek = getRaceDaysPerWeek(racePlan);
-  return racePlan.dayWeekdays?.length === daysPerWeek ? [...racePlan.dayWeekdays].sort() : getDefaultRaceWeekdays(daysPerWeek);
+  if (racePlan.dayWeekdays?.length === daysPerWeek) return [...racePlan.dayWeekdays].sort();
+  // Imported plan: Tue swim + bike intervals, Wed strength, Thu long swim, Sat long bike, Sun long run.
+  return racePlan.source === "imported" ? IMPORTED_RACE_WEEKDAYS : getDefaultRaceWeekdays(daysPerWeek);
 }
 
 function getDayOfWeek(centralDate) {
