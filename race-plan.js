@@ -443,6 +443,45 @@ function getSportOfWorkout(workout) {
   return ["swim", "bike", "run"].includes(workout.activityTypeId) ? workout.activityTypeId : null;
 }
 
+// A hand-logged sport that is not on its own day's plan swaps that day with a LATER open day that
+// has the sport (swim on a bike day: the swim day and the bike day trade places). Whole days move, so
+// every session keeps its amount and its interval or long style, and only a long day trades with a
+// long day. Days already logged or already past are never touched, and nothing is stored: deleting
+// the log, or tapping Undo (which remembers the swap's key), puts the plan back.
+function swapDaysToMatchLogs(days, dayDates, workoutsThisWeek, weekNumber, racePlan) {
+  const swaps = [];
+  const isLongDay = (daySessions) => daySessions.some((session) => ["long", "brick"].includes(session.style));
+  const isUsed = (dayIndex) => workoutsThisWeek.some((workout) => getCentralDate(workout.performedAt) === dayDates[dayIndex]
+    || (workout.raceSession?.weekNumber === weekNumber && workout.raceSession.dayNumber === dayIndex + 1));
+  const swappedDayIndexes = new Set();
+  for (const workout of workoutsThisWeek) {
+    const sport = getSportOfWorkout(workout);
+    const key = `${weekNumber}:${workout.id}`;
+    if (!sport || workout.raceSession || racePlan.undoneSwapKeys?.includes(key)) continue;
+    const loggedDate = getCentralDate(workout.performedAt);
+    const ownDayIndex = dayDates.indexOf(loggedDate);
+    if (ownDayIndex < 0 || swappedDayIndexes.has(ownDayIndex) || days[ownDayIndex].some((session) => session.sport === sport)) continue;
+    const laterDayIndex = days.findIndex((daySessions, dayIndex) => dayDates[dayIndex] > loggedDate && !swappedDayIndexes.has(dayIndex)
+      && daySessions.some((session) => session.sport === sport) && isLongDay(daySessions) === isLongDay(days[ownDayIndex]) && !isUsed(dayIndex));
+    if (laterDayIndex < 0) continue;
+    // Only the logged day may hold other logs of its own sport; a day with a different sport logged stays put.
+    if (workoutsThisWeek.some((other) => other !== workout && getCentralDate(other.performedAt) === loggedDate && getSportOfWorkout(other) && getSportOfWorkout(other) !== sport)) continue;
+    const sportNames = { swim: "swim", bike: "ride", run: "run", strength: "lift" };
+    const plannedSports = [...new Set(days[ownDayIndex].map((session) => sportNames[session.sport]))].join(" + ");
+    [days[ownDayIndex], days[laterDayIndex]] = [days[laterDayIndex], days[ownDayIndex]];
+    swappedDayIndexes.add(ownDayIndex).add(laterDayIndex);
+    swaps.push({ key, dayNumber: ownDayIndex + 1, withDayNumber: laterDayIndex + 1,
+      reason: `You did a ${sportNames[sport]} on D${ownDayIndex + 1} (planned ${plannedSports}), so D${ownDayIndex + 1} and D${laterDayIndex + 1} traded places. Same sessions, same amounts.` });
+  }
+  return swaps;
+}
+
+export function undoDaySwap(swapKey) {
+  data.racePlan.undoneSwapKeys ??= [];
+  if (!data.racePlan.undoneSwapKeys.includes(swapKey)) data.racePlan.undoneSwapKeys.push(swapKey);
+  saveData();
+}
+
 // The week's workouts matched to its sessions. A workout logged from the race card is matched to
 // its own session; anything else (a swim, ride, run or lift typed in by hand) goes to the first
 // open session of that sport, starting from the next day not done. Nothing is stored, so deleting
@@ -457,6 +496,8 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
   const workoutsThisWeek = data.workouts
     .filter((workout) => { const date = getCentralDate(workout.performedAt); return date >= weekStart && date <= weekEnd; })
     .sort((first, second) => first.performedAt.localeCompare(second.performedAt));
+  const dayDates = getDayDates(racePlan, row, weekStart, days.length);
+  const daySwaps = row.kind === "race" ? [] : swapDaysToMatchLogs(days, dayDates, workoutsThisWeek, weekNumber, racePlan);
 
   const matchedWorkouts = days.map((daySessions) => daySessions.map(() => null));
   const isOpen = (dayIndex, sessionIndex) => matchedWorkouts[dayIndex][sessionIndex] == null;
@@ -467,7 +508,6 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
       matchedWorkouts[tag.dayNumber - 1][tag.sessionIndex] = workout;
     }
   }
-  const dayDates = getDayDates(racePlan, row, weekStart, days.length);
   for (const workout of workoutsThisWeek) {
     if (workout.raceSession?.weekNumber === weekNumber) continue;
     const sport = getSportOfWorkout(workout);
@@ -493,7 +533,7 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
   });
   const requiredDays = dayStates.filter((day) => !day.isOptionalDay);
   return {
-    weekNumber, row, weekStart, weekEnd, dayStates, workoutsThisWeek,
+    weekNumber, row, weekStart, weekEnd, dayStates, workoutsThisWeek, daySwaps,
     doneDayCount: requiredDays.filter((day) => day.isDone).length,
     requiredDayCount: requiredDays.length,
   };
