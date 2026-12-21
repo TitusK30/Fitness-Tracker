@@ -195,6 +195,13 @@ function deleteGoal(goalId) {
 
 // ---------- Goal strip: little rings on Today and Plan ----------
 
+// Shorter caption for the small Today tiles: "6.2 mi in 1:00:00" -> "6.2 mi · 1h", "24.9 mi in 1:20:00" -> "24.9 mi · 1h20".
+function shortenGoalCaption(fullCaption) {
+  return fullCaption
+    .replace(/(\d+):(\d\d):00/g, (_match, hours, minutes) => (minutes === "00" ? `${hours}h` : `${hours}h${minutes}`))
+    .replace(/ in /g, " · ");
+}
+
 export function buildGoalStripHtml() {
   const activeGoals = getGoals().filter((goal) => !goal.completedDate);
   if (activeGoals.length === 0) {
@@ -214,7 +221,7 @@ export function buildGoalStripHtml() {
               ${buildFigureSvg(getGoalMoveId(goal), { isStill: true })}
             </span>
             <span class="goal-mini-name">${escapeHtml(getGoalSubjectName(goal))}</span>
-            <small>${escapeHtml(describeGoalTarget(goal))}</small>
+            <small>${escapeHtml(shortenGoalCaption(describeGoalTarget(goal)))}</small>
           </button>`;
       }).join("")}
       <button class="goal-mini add" data-action="go-tab" data-tab="goals"><span class="goal-mini-ring">+</span><span class="goal-mini-name">Goals</span></button>
