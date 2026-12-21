@@ -26,7 +26,7 @@ import "./exercise-reorder.js";
 import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml } from "./lift-hints.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import { buildRaceCardHtml, buildRaceTodayHtml, resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
-import { getRaceDayOnDate } from "./race-plan.js";
+import { getRaceDayOnDate, getCurrentWeekNumber, getEffectiveWeeks } from "./race-plan.js";
 import { drawChatTab } from "./chat-screens.js";
 import { buildRecapCardHtml } from "./insights-screens.js";
 import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
@@ -455,7 +455,7 @@ function buildTodayCardHtml() {
   const todaysSavedWorkouts = getPlannedSavedWorkouts(getTodayCentralDayOfWeek());
   const goalSessionBlocksHtml = buildGoalSessionBlocksHtml(getTodayCentralDate(), todaysSavedWorkouts, { canLog: true });
   if (todaysSavedWorkouts.length === 0 && goalSessionBlocksHtml) return goalSessionBlocksHtml;
-  if (todaysSavedWorkouts.length === 0) return getRaceDayOnDate(getTodayCentralDate()) ? "" : buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
+  if (todaysSavedWorkouts.length === 0) return (data.racePlan && getCurrentWeekNumber() <= getEffectiveWeeks().length) ? "" : buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
 
   const blocksHtml = todaysSavedWorkouts.map((savedWorkout, blockIndex) => {
     const isDoneToday = data.workouts.some((workout) =>

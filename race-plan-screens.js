@@ -359,14 +359,25 @@ export function buildRaceTodayHtml() {
   const weekTagHtml = `<span class="time-tag">Wk ${currentWeekNumber} · ${weekProgress.doneDayCount}/${weekProgress.requiredDayCount}</span><span class="pace-pill ${pace}">${PACE_LABELS[pace]}</span>`;
   const todaysDay = getRaceDayOnDate(getTodayCentralDate());
 
-  // No D# today: a slim line with the next one this week.
+  // No D# today: a slim "Rest day · next: D1 Tue" line, then the next D# up front (preview only: a future day can't be logged or checked off).
   if (!todaysDay) {
-    const nextDay = weekProgress.dayStates.find((day) => day.date > getTodayCentralDate());
+    const today = getTodayCentralDate();
+    let nextDay = weekProgress.dayStates.find((day) => day.date > today);
+    let nextDayWeekNumber = currentWeekNumber;
+    if (!nextDay && currentWeekNumber < weeks.length) {
+      nextDay = getWeekProgress(currentWeekNumber + 1)?.dayStates[0];
+      nextDayWeekNumber = currentWeekNumber + 1;
+    }
     return `
         <div class="card race-rest-line">
-        <span>☾</span>${nextDay ? `<span class="race-day-tag">D${nextDay.dayNumber} ${formatWeekday(nextDay.date)}</span>` : ""}
+        <span>☾</span><span>Rest day${nextDay ? ` · next:` : ""}</span>${nextDay ? `<span class="race-day-tag">D${nextDay.dayNumber} ${formatWeekday(nextDay.date)}</span>` : ""}
         <span class="card-heading-tags">${weekTagHtml}</span>
-      </div>`;
+      </div>${nextDay ? `
+        <div class="card plan-block race-today race-next-preview" style="--type-color:${SPORT_LOOKS[nextDay.sessions[0].sport].color}">
+        <div class="plan-block-top"><span class="block-number">D${nextDay.dayNumber}</span>
+          <div class="plan-block-title"><h2 class="display-title">${formatWeekday(nextDay.date)} ${formatShortDate(nextDay.date)}</h2><span class="time-tag">Up next</span></div></div>
+        ${buildDaySessionsHtml(nextDay, nextDayWeekNumber, { canLog: false })}
+      </div>` : ""}`;
   }
   return `
     <div class="card plan-block race-today ${todaysDay.isDone ? "is-done" : ""}" style="--type-color:${SPORT_LOOKS[todaysDay.sessions[0].sport].color}">
