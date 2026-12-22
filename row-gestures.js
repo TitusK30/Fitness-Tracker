@@ -14,6 +14,7 @@ const actionFinders = {};             // "log" -> (rowId) => { title, runDone, a
 
 // The part of a row id before the first ":" picks the finder ("race:3:1.0" -> "race").
 // A finder returns { title, runDone (or null), actions: [{ id, label, run, isDanger }] }, or null.
+// hasHoldMenu: false leaves press and hold to dragging (the workout builder).
 export function setRowActionsFinder(prefix, findActions) {
   actionFinders[prefix] = findActions;
 }
@@ -75,7 +76,7 @@ document.addEventListener("pointerdown", (event) => {
   touch = {
     row, rowActions, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, isSwiping: false,
     startOffset: row === openRow ? -SWIPE_BUTTON_WIDTH * getSwipeButtons(rowActions).length : 0,
-    holdTimer: setTimeout(openHeldMenu, HOLD_MILLISECONDS),
+    holdTimer: rowActions.hasHoldMenu === false ? null : setTimeout(openHeldMenu, HOLD_MILLISECONDS),
   };
 });
 
@@ -96,6 +97,7 @@ function forgetTouch() {
 
 document.addEventListener("pointermove", (event) => {
   if (!touch || event.pointerId !== touch.pointerId) return;
+  if (touch.row.classList.contains("is-dragging")) { forgetTouch(); return; }
   const movedX = event.clientX - touch.startX;
   const movedY = event.clientY - touch.startY;
   if (!touch.isSwiping) {

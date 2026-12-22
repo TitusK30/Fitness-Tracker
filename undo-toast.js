@@ -1,4 +1,5 @@
 // The one short bar above the tab bar: "✓ Logged   Undo   ✕". A new one replaces the last.
+// isOverSheet: shown on top of a full-screen popup, just above its main button.
 // rowsHtml adds lines under it (what a workout moved, see what-moved.js). Tapping a line closes the bar.
 import { buildIconSvg } from "./icons.js";
 
@@ -7,7 +8,7 @@ const SECONDS_SHOWN_WITH_ROWS = 14;
 let hideTimer = null;
 let whenButtonTapped = null;
 
-export function showToast(text, { buttonLabel = "Undo", onTap = null, rowsHtml = "" } = {}) {
+export function showToast(text, { buttonLabel = "Undo", onTap = null, rowsHtml = "", isOverSheet = false } = {}) {
   let toast = document.getElementById("undo-toast");
   if (!toast) {
     toast = document.createElement("div");
@@ -35,6 +36,7 @@ export function showToast(text, { buttonLabel = "Undo", onTap = null, rowsHtml =
   toast.querySelector(".toast-button").hidden = !onTap;
   toast.querySelector(".toast-rows").innerHTML = rowsHtml;
   toast.classList.toggle("has-rows", Boolean(rowsHtml));
+  toast.classList.toggle("is-over-sheet", isOverSheet);
   toast.hidden = false;
   clearTimeout(hideTimer);
   hideTimer = setTimeout(hideToast, (rowsHtml ? SECONDS_SHOWN_WITH_ROWS : SECONDS_SHOWN) * 1000);

@@ -16,6 +16,7 @@ const POPUPS = [
   { overlayId: "plan-workout-picker", movingPartSelector: ".picker-panel", closeButtonSelector: "[data-action='close-plan-workout-picker']" },
   // Full-screen popups: the whole popup slides down, and the drag bar sits in the header.
   { overlayId: "log-sheet",    movingPartSelector: null, closeButtonSelector: "#cancel-log-button",           dragBarParentSelector: ".sheet-header" },
+  { overlayId: "builder-sheet", movingPartSelector: null, closeButtonSelector: "#builder-close-button",     dragBarParentSelector: ".sheet-header" },
   { overlayId: "goal-sheet",   movingPartSelector: null, closeButtonSelector: "[data-goal-action='cancel-goal']", dragBarParentSelector: ".sheet-header" },
   { overlayId: "race-sheet",   movingPartSelector: null, closeButtonSelector: "[data-race-action='cancel-setup']", dragBarParentSelector: ".sheet-header" },
   { overlayId: "plan-sheet",   movingPartSelector: null, closeButtonSelector: "[data-builder-action='cancel']", dragBarParentSelector: ".sheet-header" },
@@ -195,8 +196,8 @@ export function openInfoSheet(title, innerHtml) {
   const isAlreadyOpen = !infoSheet.hidden;
   document.getElementById("info-sheet-title").textContent = title;
   infoSheet.querySelector(".info-sheet-body").innerHTML = innerHtml;
-  if (!isAlreadyOpen) infoSheet.querySelector(".move-sheet-panel").scrollTop = 0;
   infoSheet.hidden = false;
+  if (!isAlreadyOpen) infoSheet.querySelector(".move-sheet-panel").scrollTop = 0; // only works once it shows
 }
 
 

@@ -29,7 +29,7 @@ import {
 import "./clear-buttons.js";
 import { forgetPageScroll } from "./sheets.js";
 import "./exercise-reorder.js";
-import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml, findLastTimeSet } from "./lift-hints.js";
+import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml, findLastTimeSet, describeLastTime } from "./lift-hints.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import {
   isRacePlanActive, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getRaceStartText,
@@ -54,6 +54,8 @@ import { setRowActionsFinder } from "./row-gestures.js";
 import { setPageTurner, turnPage } from "./swipe-pages.js";
 import { cleanSupersets, getSupersetClasses, listSupersetIndexes } from "./supersets.js";
 import { openPlanBuilder } from "./plan-builder.js";
+import { openWorkoutBuilder } from "./workout-builder.js";
+import { formatClock } from "./wheel-picker.js";
 import { getShownTodayCardIds } from "./settings-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
@@ -66,9 +68,7 @@ let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built o
 let viewedPlanMonday = null;             // the week on the Plan tab (null = this week)
 let historyTypeFilter = "all";            // History: "all" or one activity type id
 
-// The sheet does two jobs: logging a workout, or building a saved workout.
-let sheetMode = "log";                  // "log" or "saved-workout"
-let savedWorkoutBeingEditedId = null;   // set when editing an existing saved workout
+// The log sheet (building a saved workout has its own: workout-builder.js).
 let startedFromSavedWorkoutId = null;   // set when logging a saved workout via Start
 let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, sessionKey })
 let editingWorkoutId = null;            // set when ✎ editing a workout already logged (saves over it, same id)
@@ -126,8 +126,8 @@ element("side-menu-tabs").innerHTML = buildTabButtonsHtml();
 // The + in the middle of the bar: the same four things from every tab.
 function openPlusMenu() {
   openActionMenu("Add", [
-    { id: "check", label: "Log a workout", run: () => openSheet({ mode: "log" }) },
-    { id: "template", label: "New workout", run: () => openSheet({ mode: "saved-workout" }) },
+    { id: "check", label: "Log a workout", run: () => openSheet() },
+    { id: "template", label: "New workout", run: () => openWorkoutBuilder() },
     { id: "target", label: "New goal", run: () => openGoalSheet() },
     { id: "agent", label: "Ask the Agent", run: askTheAgent },
   ]);
@@ -209,13 +209,13 @@ document.addEventListener("click", (event) => {
   if (action === "open-plus-menu") openPlusMenu();
   if (action === "open-search") openSearch();
   if (action === "open-side-menu") openSideMenu();
-  if (action === "log-workout") openSheet({ mode: "log" });
+  if (action === "log-workout") openSheet();
   if (action === "start-saved-workout") {
-    const openFilledSheet = () => openSheet({ mode: "log", startingSavedWorkout: findSavedWorkout(id) });
+    const openFilledSheet = () => openSheet({ startingSavedWorkout: findSavedWorkout(id) });
     if (actionButton.dataset.quick) logAsPlanned(openFilledSheet); else openFilledSheet();
   }
-  if (action === "new-saved-workout") openSheet({ mode: "saved-workout" });
-  if (action === "edit-saved-workout") openSheet({ mode: "saved-workout", savedWorkoutToEdit: findSavedWorkout(id) });
+  if (action === "new-saved-workout") openWorkoutBuilder();
+  if (action === "edit-saved-workout") openWorkoutBuilder({ workoutToEdit: findSavedWorkout(id) });
   if (action === "delete-saved-workout") deleteWithUndo("saved-workout", id);
   if (action === "delete-workout") deleteWithUndo("workout", id);
   if (action === "save-as-template") saveAsTemplate(id);
@@ -297,19 +297,10 @@ export function buildFigureStageHtml(moveId, size = "small") {
   return `<div class="figure-stage ${size}">${buildFigureSvg(moveId, { isStill: size === "small" })}</div>`;
 }
 
-// "3 × 10 · 135 lb" for one exercise.
-function describeExerciseTarget(exerciseSet) {
-  const setsAndReps = exerciseSet.sets && exerciseSet.reps ? `${exerciseSet.sets} × ${exerciseSet.reps}`
-    : exerciseSet.sets ? `${exerciseSet.sets} sets`
-    : exerciseSet.reps ? `${exerciseSet.reps} reps` : "";
-  const weight = exerciseSet.weight_lbs ? formatWeight(exerciseSet.weight_lbs) : "";
-  return [setsAndReps, weight].filter(Boolean).join(" · ");
-}
-
 // One exercise line: figure, name, sets x reps. Tap to watch the move.
 export function buildExerciseRowHtml(exerciseSet, setIndex = 0, exerciseSets = [exerciseSet]) {
   const moveId = findMoveIdForExercise(exerciseSet.exercise_name);
-  const target = describeExerciseTarget(exerciseSet);
+  const target = describeLastTime(exerciseSet);
   return `
     <button class="exercise-row ${getSupersetClasses(exerciseSets, setIndex)}" data-action="open-move" data-move="${moveId}">
       ${buildFigureStageHtml(moveId)}
@@ -631,7 +622,7 @@ function getSavedWorkoutItems(savedWorkout, sessionDate = null, { isForToday = f
     return exerciseSets.map((exerciseSet, setIndex) => ({
       name: exerciseSet.exercise_name,
       supersetClasses: getSupersetClasses(exerciseSets, setIndex),
-      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeExerciseTarget(exerciseSet), exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
+      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeLastTime(exerciseSet), exerciseSet.rest_seconds && `${formatClock(exerciseSet.rest_seconds)} rest`, exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
       moveId: findMoveIdForExercise(exerciseSet.exercise_name),
     }));
   }
@@ -851,7 +842,7 @@ function logWorkoutAgain(workoutId) {
   if (!pastWorkout) return;
   const savedWorkout = findSavedWorkout(pastWorkout.savedWorkoutId);
   openSheet({
-    mode: "log", isExactCopy: true,
+    isExactCopy: true,
     startingSavedWorkout: {
       id: savedWorkout?.id ?? null,
       name: savedWorkout?.name ?? pastWorkout.details?.activity_name ?? findActivityType(pastWorkout.activityTypeId)?.name ?? "Workout",
@@ -869,7 +860,6 @@ export function openEditWorkoutSheet(workoutId) {
   if (!pastWorkout) return;
   const savedWorkout = findSavedWorkout(pastWorkout.savedWorkoutId);
   openSheet({
-    mode: "log",
     startingSavedWorkout: {
       id: pastWorkout.savedWorkoutId ?? null,
       name: savedWorkout?.name ?? pastWorkout.details?.activity_name ?? findActivityType(pastWorkout.activityTypeId)?.name ?? "Workout",
@@ -895,7 +885,7 @@ function buildExerciseSetsHtml(exerciseSets = []) {
 }
 
 // Pace (min per mile) for runs and distance types, speed (mph) for bike rides.
-function describePaceOrSpeed(typeName, distanceMiles, durationMinutes) {
+export function describePaceOrSpeed(typeName, distanceMiles, durationMinutes) {
   if (!distanceMiles || !durationMinutes) return "";
   if (typeName === "Bike") return `${(distanceMiles / (durationMinutes / 60)).toFixed(1)} mph`;
   const minutesPerMile = durationMinutes / distanceMiles;
@@ -914,11 +904,11 @@ function saveAsTemplate(workoutId) {
   data.savedWorkouts.push(newSavedWorkout);
   saveData();
   drawCurrentTab();
-  showToast(`Saved "${newSavedWorkout.name}" to Workouts`, { buttonLabel: "Rename", onTap: () => openSheet({ mode: "saved-workout", savedWorkoutToEdit: newSavedWorkout }) });
+  showToast(`Saved "${newSavedWorkout.name}" to Workouts`, { buttonLabel: "Rename", onTap: () => openWorkoutBuilder({ workoutToEdit: newSavedWorkout }) });
 }
 
 // "Push Day", or "Push Day 2" when that name is taken.
-function findFreeWorkoutName(wantedName) {
+export function findFreeWorkoutName(wantedName) {
   const takenNames = new Set(data.savedWorkouts.map((savedWorkout) => savedWorkout.name));
   const baseName = wantedName.replace(/ \d+$/, "");
   if (!takenNames.has(wantedName)) return wantedName;
@@ -1027,7 +1017,7 @@ function describeLastDone(savedWorkoutId) {
 // Duplicate: the builder opens on a copy named "Push Day 2". Nothing is added until you tap Save.
 function duplicateSavedWorkout(savedWorkoutId) {
   const originalWorkout = findSavedWorkout(savedWorkoutId);
-  openSheet({ mode: "saved-workout", workoutToCopy: { ...structuredClone(originalWorkout), name: findFreeWorkoutName(originalWorkout.name) } });
+  openWorkoutBuilder({ workoutToCopy: { ...structuredClone(originalWorkout), name: findFreeWorkoutName(originalWorkout.name) } });
 }
 
 
@@ -1303,7 +1293,7 @@ function openMoveInPlanMenu(savedWorkout, spot) {
 }
 
 // Add to plan, from the Workouts page.
-function openAddToPlanMenu(savedWorkout) {
+export function openAddToPlanMenu(savedWorkout) {
   if (isListPlan()) {
     changePlan(`${savedWorkout.name} is on your list`, () => setListIds([...getListIds(), savedWorkout.id]));
     return;
@@ -1350,7 +1340,7 @@ function repeatPlan() {
 // What a swipe or a press and hold can do on each kind of row (row-gestures.js)
 // ============================================================
 
-const editSavedWorkout = (savedWorkout) => openSheet({ mode: "saved-workout", savedWorkoutToEdit: savedWorkout });
+const editSavedWorkout = (savedWorkout) => openWorkoutBuilder({ workoutToEdit: savedWorkout });
 
 function buildLoggedWorkoutActions(workout) {
   return [
@@ -1407,7 +1397,7 @@ setRowActionsFinder("saved-card", (rowId) => {
   if (!savedWorkout) return null;
   return {
     title: savedWorkout.name,
-    runDone: () => logAsPlanned(() => openSheet({ mode: "log", startingSavedWorkout: savedWorkout })),
+    runDone: () => logAsPlanned(() => openSheet({ startingSavedWorkout: savedWorkout })),
     actions: [
       { id: "edit", label: "Edit", run: () => editSavedWorkout(savedWorkout) },
       { id: "duplicate", label: "Duplicate", run: () => duplicateSavedWorkout(savedWorkout.id) },
@@ -1562,54 +1552,39 @@ element("slow-move-button").addEventListener("click", () => {
 
 
 // ============================================================
-// The sheet: log a workout, or build a saved workout
+// The sheet: log a workout
 // ============================================================
 
-// mode "log": log a workout. Pass startingSavedWorkout to pre-fill it (Start button).
-// mode "saved-workout": build a saved workout. Pass savedWorkoutToEdit to edit one.
-// workoutToCopy fills the builder with a copy that isn't saved yet. isExactCopy leaves out today's goal numbers and swaps.
-function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = null, workoutToCopy = null, isExactCopy = false }) {
-  sheetMode = mode;
+// Pass startingSavedWorkout to pre-fill it (Start button). isExactCopy leaves out today's goal numbers and swaps.
+function openSheet({ startingSavedWorkout = null, isExactCopy = false } = {}) {
   startedFromSavedWorkoutId = startingSavedWorkout?.id ?? null;
-  savedWorkoutBeingEditedId = savedWorkoutToEdit?.id ?? null;
-  const savedWorkoutToFillFrom = startingSavedWorkout ?? savedWorkoutToEdit ?? workoutToCopy;
-  const isBuildingSavedWorkout = mode === "saved-workout";
 
   element("log-form").reset();
   showDurationMinutes(null);
   element("log-message").textContent = "";
   element("new-type-row").hidden = true;
-  element("sheet-title").textContent = isBuildingSavedWorkout
-    ? (savedWorkoutToEdit ? "Edit workout" : "New workout")
-    : (startingSavedWorkout ? startingSavedWorkout.name : "Log workout");
-  element("saved-workout-name-input").hidden = !isBuildingSavedWorkout;
-  element("saved-workout-name-input").required = isBuildingSavedWorkout;
-  element("log-only-fields").hidden = isBuildingSavedWorkout;
-  element("log-form").classList.toggle("is-building", isBuildingSavedWorkout);
-  element("builder-links").hidden = !savedWorkoutToEdit;
+  element("sheet-title").textContent = startingSavedWorkout ? startingSavedWorkout.name : "Log workout";
   setWhen("now");
   setHowItFelt(null);
-  resetRaceCheckFields(mode === "log"); // knee / heart / recovery taps while a race plan is on
+  resetRaceCheckFields(true); // knee / heart / recovery taps while a race plan is on
   startedRaceSession = null;
   startedGoalSessionGoalId = null;
   editingWorkoutId = null;
   stayOnTodayAfterSave = false;
   element("when-toggle").hidden = false;
 
-  selectedActivityTypeId = savedWorkoutToFillFrom?.activityTypeId ?? getAllActivityTypes()[0].id;
+  selectedActivityTypeId = startingSavedWorkout?.activityTypeId ?? getAllActivityTypes()[0].id;
   drawTypeChips();
   drawTypeFields();
 
-  if (savedWorkoutToFillFrom) {
-    element("saved-workout-name-input").value = savedWorkoutToFillFrom.name;
-    showDurationMinutes(savedWorkoutToFillFrom.targetDurationMinutes ?? null);
+  if (startingSavedWorkout) {
+    showDurationMinutes(startingSavedWorkout.targetDurationMinutes ?? null);
     // Starting a planned workout on a goal day fills in the goal's weight and reps for today.
-    const targetDetails = savedWorkoutToFillFrom.targetDetails ?? {};
-    const isStartingToday = mode === "log" && !isExactCopy;
-    fillTypeFields(isStartingToday ? applyGoalTargetsToDetails(applyTodaysSwaps(startedFromSavedWorkoutId, targetDetails), getTodayCentralDate()) : targetDetails);
+    const targetDetails = startingSavedWorkout.targetDetails ?? {};
+    fillTypeFields(!isExactCopy ? applyGoalTargetsToDetails(applyTodaysSwaps(startedFromSavedWorkoutId, targetDetails), getTodayCentralDate()) : targetDetails);
   }
 
-  drawTodaysPlanChips(mode === "log" && !startingSavedWorkout);
+  drawTodaysPlanChips(!startingSavedWorkout);
 
   element("log-sheet").hidden = false;
   element("log-sheet").scrollTop = 0;
@@ -1642,7 +1617,7 @@ function drawTodaysPlanChips(shouldShow) {
 
 // Log a goal session: the sheet opens filled with the session's target (no saved workout behind it).
 export function openLogSheetPrefilled({ name, activityTypeId, targetDetails, targetDurationMinutes, raceSession = null, goalId = null, savedWorkoutId = null }) {
-  openSheet({ mode: "log", startingSavedWorkout: { id: savedWorkoutId, name, activityTypeId, targetDetails, targetDurationMinutes } });
+  openSheet({ startingSavedWorkout: { id: savedWorkoutId, name, activityTypeId, targetDetails, targetDurationMinutes } });
   startedRaceSession = raceSession;
   startedGoalSessionGoalId = goalId;
 }
@@ -1652,13 +1627,6 @@ function closeSheet() {
 }
 
 element("cancel-log-button").addEventListener("click", closeSheet);
-
-// Editing a saved workout: Duplicate and Delete sit under its fields.
-element("duplicate-workout-button").addEventListener("click", () => duplicateSavedWorkout(savedWorkoutBeingEditedId));
-element("delete-workout-button").addEventListener("click", () => {
-  closeSheet();
-  deleteWithUndo("saved-workout", savedWorkoutBeingEditedId);
-});
 
 function drawTypeChips() {
   const typeChipsHtml = getAllActivityTypes()
@@ -1870,6 +1838,13 @@ function toggleSupersetWithNext(liftLine) {
 
 element("log-form").addEventListener("lines-reordered", refreshSupersetLines);
 
+// "45 sec a set · 1:30 rest": times set in the workout builder. Logging shows them and keeps them; it has no boxes for them.
+function showPlannedTimes(liftLine, { seconds_per_set: secondsPerSet, rest_seconds: restSeconds }) {
+  liftLine._plannedTimes = { ...(secondsPerSet && { seconds_per_set: secondsPerSet }), ...(restSeconds && { rest_seconds: restSeconds }) };
+  const timesText = [secondsPerSet && `${formatClock(secondsPerSet)} a set`, restSeconds && `${formatClock(restSeconds)} rest`].filter(Boolean).join(" · ");
+  if (timesText) liftLine.querySelector(".numbers").insertAdjacentHTML("beforebegin", `<p class="line-times">${timesText}</p>`);
+}
+
 function addLiftLine(prefilledExerciseSet = {}) {
   element("lift-lines").insertAdjacentHTML("beforeend", `
     <div class="lift-line">
@@ -1879,7 +1854,7 @@ function addLiftLine(prefilledExerciseSet = {}) {
           <svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></svg>
         </button>
         <button type="button" class="picked-move-button lift-move-button"></button>
-        ${sheetMode === "log" ? `<button type="button" class="line-done-circle" aria-label="Did it (tap if skipped)">✓${HAPTIC_TAP_HTML}</button>` : `<button type="button" class="remove-line-button" aria-label="Remove exercise">${buildIconSvg("trash")}</button>`}
+        <button type="button" class="line-done-circle" aria-label="Did it (tap if skipped)">✓${HAPTIC_TAP_HTML}</button>
       </div>
       <input class="exercise-name-input" type="hidden">
       <div class="numbers">
@@ -1906,13 +1881,10 @@ function addLiftLine(prefilledExerciseSet = {}) {
   newLiftLine.querySelector(".swap-line-button").addEventListener("click", () => swapMoveOfLiftLine(newLiftLine));
   newLiftLine.querySelector(".superset-button").addEventListener("click", () => toggleSupersetWithNext(newLiftLine));
   fillLineNumbers(newLiftLine, prefilledExerciseSet);
+  showPlannedTimes(newLiftLine, prefilledExerciseSet);
   newLiftLine.querySelector(".exercise-note-input").value = prefilledExerciseSet.exercise_note ?? "";
-  newLiftLine.querySelector(".remove-line-button")?.addEventListener("click", () => {
-    newLiftLine.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.96)" }], { duration: 150, easing: "ease-in" })
-      .finished.then(() => { newLiftLine.remove(); refreshSupersetLines(); });
-  });
   // Logging: the ✓ circle starts filled. Tap it if you skipped this one: it greys out and isn't counted.
-  newLiftLine.querySelector(".line-done-circle")?.addEventListener("click", () => {
+  newLiftLine.querySelector(".line-done-circle").addEventListener("click", () => {
     newLiftLine.classList.toggle("is-skipped");
     navigator.vibrate?.(8);
   });
@@ -1952,6 +1924,7 @@ function collectTypeDetails() {
         weight_lbs: readUnitInput(liftLine.querySelector(".weight-input"), toStoredWeight),
         exercise_note: liftLine.querySelector(".exercise-note-input").value.trim() || null,
         superset_id: liftLine.dataset.supersetId || null,
+        ...liftLine._plannedTimes,
       }))
       .filter((exerciseSet) => exerciseSet.exercise_name));
   }
@@ -2054,11 +2027,7 @@ element("log-form").addEventListener("submit", (event) => {
   const details = collectTypeDetails();
   rememberExerciseNames((details.exercise_sets ?? []).map((exerciseSet) => exerciseSet.exercise_name));
 
-  if (sheetMode === "saved-workout") {
-    saveSavedWorkout(durationMinutes, details);
-  } else {
-    saveLoggedWorkout(durationMinutes, details);
-  }
+  saveLoggedWorkout(durationMinutes, details);
 });
 
 function saveLoggedWorkout(durationMinutes, details) {
@@ -2188,25 +2157,6 @@ function saveEditedWorkout(performedAtTime, durationMinutes, details) {
 // The Chat tab logs through the same steps, but stays on the Chat tab.
 export function logWorkoutFromChat(loggedWorkout) {
   addLoggedWorkout(loggedWorkout, () => {}, { canUndo: false }); // the chat has its own Undo
-}
-
-function saveSavedWorkout(targetDurationMinutes, targetDetails) {
-  const savedWorkoutFields = {
-    name: element("saved-workout-name-input").value.trim(),
-    activityTypeId: selectedActivityTypeId,
-    targetDurationMinutes,
-    targetDetails,
-  };
-
-  const existingSavedWorkout = findSavedWorkout(savedWorkoutBeingEditedId);
-  if (existingSavedWorkout) {
-    Object.assign(existingSavedWorkout, savedWorkoutFields);
-  } else {
-    data.savedWorkouts.push({ id: newId(), ...savedWorkoutFields });
-  }
-  saveData();
-  closeSheet();
-  if (existingSavedWorkout) drawCurrentTab(); else goToTab("week", "workouts");
 }
 
 
