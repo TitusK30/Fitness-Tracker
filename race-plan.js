@@ -12,6 +12,7 @@
 //   - When a week ends, its logs are checked against the plan's rules (recovery, sessions done). If something is off, the next week is changed and the reason is saved,
 //     with Undo. Weeks after a change grow back toward the plan no faster than a safe weekly cap
 //     (running is the most careful). The plan never goes ABOVE the original numbers.
+import { listHurtSwaps } from "./hurts.js";
 import { data, saveData, newId, getSwimYards } from "./store.js";
 import { formatSwim, getSwimUnit, toShownSwimRep, toStoredSwim } from "./units.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
@@ -186,6 +187,13 @@ export function getLatestChange(racePlan) {
   return [...(racePlan.changes ?? [])].reverse().find((change) => !change.isUndone) ?? null;
 }
 
+// Changes one week's numbers by hand (the Agent and the Monday check-in use it). kind: see CHANGE_KINDS.
+// A change needs the week before it to build on, so week 1 can't have one.
+export function addWeekChange(weekNumber, kind, reason) {
+  data.racePlan.changes = [...(data.racePlan.changes ?? []), { id: newId(), weekNumber, createdDate: getTodayCentralDate(), isUndone: false, kind, reason }];
+  saveData();
+}
+
 export function undoChange(changeId) {
   const change = data.racePlan?.changes?.find((eachChange) => eachChange.id === changeId);
   if (!change) return;
@@ -207,7 +215,7 @@ export function getEffectiveWeeks(racePlan = data.racePlan) {
     const row = { ...templateRow };
     const previousRow = effectiveRows[effectiveRows.length - 1];
     const rowBeforePrevious = effectiveRows[effectiveRows.length - 2];
-    const change = activeChanges.find((eachChange) => eachChange.weekNumber === row.weekNumber);
+    const change = activeChanges.findLast((eachChange) => eachChange.weekNumber === row.weekNumber);
 
     if (row.kind !== "race" && change && previousRow && previousRow.kind !== "race") {
       const changeKind = CHANGE_KINDS[change.kind];
@@ -300,7 +308,9 @@ function buildSavedStrengthSession() {
 }
 
 function buildStrengthSession(racePlan) {
-  const exercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => exercise);
+  const plannedExercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => exercise);
+  const hurtSwaps = listHurtSwaps(plannedExercises); // something sore: kinder moves until it's better
+  const exercises = plannedExercises.map((exercise, index) => (hurtSwaps[index] ? { ...exercise, exercise_name: hurtSwaps[index].to } : exercise));
   return { sport: "strength", style: "strength", minutes: 60, exercises };
 }
 
@@ -470,9 +480,12 @@ function getSessionCategory(session) {
   return session.savedWorkoutId && session.savedWorkoutId === findSavedWorkoutByKotName("Strength")?.id ? "strength" : "saved";
 }
 
+const isMobilityWorkout = (workout) => /mobility/i.test(data.savedWorkouts.find((savedWorkout) => savedWorkout.id === workout.savedWorkoutId)?.name ?? "");
+
 function getSportOfWorkout(workout) {
   // Your KOT workouts are their own sessions, not strength sessions, so they never fill a strength slot.
   if (workout.savedWorkoutId && ["KOT Hard", "KOT Easy"].some((kotName) => findSavedWorkoutByKotName(kotName)?.id === workout.savedWorkoutId)) return null;
+  if (isMobilityWorkout(workout)) return null; // stretching isn't the strength session
   if (workout.activityTypeId === "lift") return "strength";
   return ["swim", "bike", "run"].includes(workout.activityTypeId) ? workout.activityTypeId : null;
 }
@@ -521,12 +534,14 @@ export function getWeekProgress(weekNumber, racePlan = data.racePlan) {
     .sort((first, second) => first.performedAt.localeCompare(second.performedAt));
   const hintDates = getDayDates(racePlan, row, weekStart, days.length);
   const isRaceWeek = row.kind === "race";
+  const layout = racePlan.weekLayouts?.[weekNumber]; // this week spread out again (coach.js): other usual days, some sessions optional
 
   const sessions = days.flatMap((daySessions, dayIndex) => daySessions.map((session, sessionIndex) => ({
     ...session,
     key: `${dayIndex + 1}.${sessionIndex}`,
     category: getSessionCategory(session),
-    hintDate: hintDates[dayIndex],
+    hintDate: layout?.hintDates[`${dayIndex + 1}.${sessionIndex}`] ?? hintDates[dayIndex],
+    isOptional: Boolean(session.isOptional || layout?.optionalKeys.includes(`${dayIndex + 1}.${sessionIndex}`)),
     isRaceDay: isRaceWeek && dayIndex === days.length - 1,
     workout: null,
   })));
@@ -912,6 +927,7 @@ export function saveRacePlan(draft) {
   data.racePlan = {
     ...draft,
     changes: isSameShape ? previous.changes ?? [] : [],
+    weekLayouts: isSameShape ? previous.weekLayouts ?? {} : {},
     reviewedWeekNumbers: isSameShape ? previous.reviewedWeekNumbers ?? [] : [],
     createdDate: previous?.createdDate ?? getTodayCentralDate(),
   };

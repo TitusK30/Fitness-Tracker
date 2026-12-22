@@ -90,7 +90,7 @@ export function moveToTrash(kind, id = null) {
   return entry;
 }
 
-function restoreFromTrash(entryId) {
+export function restoreFromTrash(entryId) {
   const entry = (data.recentlyDeleted ?? []).find((each) => each.id === entryId);
   if (!entry) return;
   data.recentlyDeleted = data.recentlyDeleted.filter((each) => each !== entry);

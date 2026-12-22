@@ -27,7 +27,7 @@ import { forgetPageScroll } from "./sheets.js";
 import "./exercise-reorder.js";
 import { buildLastTimeLineHtml, findLastTimeSet, describeLastTime } from "./lift-hints.js";
 import {
-  isRacePlanActive, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getRaceStartText,
+  isRacePlanActive, getShownRaceWeekTitle, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getRaceStartText,
   countSavedWorkoutInRaceWeek,
 } from "./race-plan-screens.js";
 import { getRaceHintOnDate } from "./race-plan.js";
@@ -37,6 +37,8 @@ import {
 } from "./session-list.js";
 import { buildRingAttributes, startRingsFromEmpty, animateRings } from "./ring-animation.js";
 import { drawChatTab, startNewChat } from "./chat-screens.js";
+import { buildCoachCardHtml, isCheckInShowing } from "./coach-screens.js";
+import { HURT_AREAS, listHurtSwaps } from "./hurts.js";
 import { buildRecapCardHtml, buildBestsViewHtml } from "./insights-screens.js";
 import { openSearch } from "./search.js";
 import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
@@ -118,14 +120,34 @@ function openPlusMenu() {
     { id: "check", label: "Log a workout", run: () => openLogScreen() },
     { id: "template", label: "New workout", run: () => openWorkoutBuilder() },
     { id: "target", label: "New goal", run: () => openGoalSheet() },
-    { id: "agent", label: "Ask the Agent", run: askTheAgent },
+    { id: "agent", label: "Ask the Agent", run: () => askTheAgent() },
   ]);
 }
 
-function askTheAgent() {
-  startNewChat();
+// about: what the Agent should know you were looking at (from the + menu: the screen you are on).
+export function askTheAgent(about = describeCurrentScreen()) {
+  startNewChat(about);
   goToTab("chat");
   element("chat-input")?.focus();
+}
+
+// { tab, label: "Plan, Thursday", detail: "what is on it" } for the Agent, or null on the Agent tab itself.
+function describeCurrentScreen() {
+  if (currentTab === "chat") return null;
+  const tab = TABS.find(({ name }) => name === currentTab);
+  const view = TAB_VIEWS[currentTab]?.find(({ id }) => id === shownViews[currentTab]);
+  const about = { tab: currentTab, label: view && view.id !== "schedule" ? view.label : tab.label, detail: "" };
+  if (currentTab === "today") about.detail = `Planned today: ${getTodaysPlan().todaysItems.map((item) => `${item.name}${item.doneWorkout ? " (done)" : ""}`).join(", ") || "nothing"}.`;
+  if (view?.id === "schedule" && isRacePlanActive()) {
+    const weekTitle = getShownRaceWeekTitle();
+    about.label = `Plan, ${weekTitle}`;
+    about.detail = `Race plan, ${weekTitle}.`;
+  } else if (view?.id === "schedule" && !isListPlan() && !isPlanEmpty()) {
+    const dayName = DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1];
+    about.label = `Plan, ${dayName}`;
+    about.detail = `${dayName} in the week of ${getViewedPlanMonday()}: ${getPlannedSavedWorkouts(selectedPlanDayOfWeek, getViewedPlanMonday()).map(({ name }) => name).join(", ") || "rest"}.`;
+  }
+  return about;
 }
 
 function drawCurrentTab() {
@@ -320,7 +342,8 @@ function drawTodayTab() {
   const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
   const { hero, rowItems, weekCounts } = shownCardIds.includes("plan") ? getTodayFocus() : { hero: LOG_ONLY_HERO, rowItems: [], weekCounts: null };
   const cardBuilders = {
-    recap: () => buildRecapCardHtml(findNextPlannedDayText()),
+    coach: () => buildCoachCardHtml(),
+    recap: () => (shownCardIds.includes("coach") && isCheckInShowing() ? "" : buildRecapCardHtml(findNextPlannedDayText())), // the check-in already looks back on the week
     totals: () => buildThisWeekTotalsHtml(thisWeekDates),
     goals: () => buildTodayGoalsHtml(),
   };
@@ -561,19 +584,25 @@ export function buildDoneAndEditButtonsHtml(actionAttributes, label, color = "#5
 // ---------- A saved workout as a session item, and its moves with circles to check off ----------
 
 // "Swap" on a move changes it for today only: { date, swaps: { "savedWorkoutId:index": { from, to } } }. The saved workout stays as it is.
-function getTodaysSwap(savedWorkoutId, itemIndex, exerciseName) {
-  if (data.moveSwaps?.date !== getTodayCentralDate()) return null;
-  const swap = data.moveSwaps.swaps[makeCheckKey(savedWorkoutId, itemIndex)];
-  return swap?.from === exerciseName ? swap : null;
+// While something hurts, hurts.js trades moves on its own; your own pick for today wins ({ from, to: from } = "do the usual one anyway").
+function listTodaysSwaps(savedWorkoutId, exerciseSets = []) {
+  const hurtSwaps = listHurtSwaps(exerciseSets, findSavedWorkout(savedWorkoutId)?.name);
+  return exerciseSets.map(({ exercise_name: exerciseName }, itemIndex) => {
+    const pickedSwap = data.moveSwaps?.date === getTodayCentralDate() ? data.moveSwaps.swaps[makeCheckKey(savedWorkoutId, itemIndex)] : null;
+    if (pickedSwap?.from === exerciseName) return pickedSwap.to === exerciseName ? null : pickedSwap;
+    const hurtSwap = hurtSwaps[itemIndex];
+    return hurtSwap ? { from: exerciseName, to: hurtSwap.to, becauseOf: HURT_AREAS[hurtSwap.hurt.area].label.toLowerCase() } : null;
+  });
 }
 
 export function applyTodaysSwaps(savedWorkoutId, targetDetails = {}) {
   if (!targetDetails.exercise_sets) return targetDetails;
+  const swaps = listTodaysSwaps(savedWorkoutId, targetDetails.exercise_sets);
   return {
     ...targetDetails,
     exercise_sets: targetDetails.exercise_sets.map((exerciseSet, itemIndex) => {
-      const swap = getTodaysSwap(savedWorkoutId, itemIndex, exerciseSet.exercise_name);
-      return swap ? { ...exerciseSet, exercise_name: swap.to, weight_lbs: findLastTimeSet(swap.to)?.weight_lbs ?? null, swappedFrom: swap.from } : exerciseSet;
+      const swap = swaps[itemIndex];
+      return swap ? { ...exerciseSet, exercise_name: swap.to, weight_lbs: findLastTimeSet(swap.to)?.weight_lbs ?? null, swappedFrom: swap.from, swappedFor: swap.becauseOf } : exerciseSet;
     }),
   };
 }
@@ -587,7 +616,7 @@ function getSavedWorkoutItems(savedWorkout, sessionDate = null, { isForToday = f
     return exerciseSets.map((exerciseSet, setIndex) => ({
       name: exerciseSet.exercise_name,
       supersetClasses: getSupersetClasses(exerciseSets, setIndex),
-      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeLastTime(exerciseSet), exerciseSet.rest_seconds && `${formatClock(exerciseSet.rest_seconds)} rest`, exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
+      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeLastTime(exerciseSet), exerciseSet.rest_seconds && `${formatClock(exerciseSet.rest_seconds)} rest`, exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}${exerciseSet.swappedFor ? ` (${exerciseSet.swappedFor})` : ""}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
       moveId: findMoveIdForExercise(exerciseSet.exercise_name),
     }));
   }
@@ -1405,8 +1434,9 @@ export function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
 // ⇄ Swap for today: only a move from today's session can be swapped. The saved workout stays as it is.
 function findMoveOfCheckKey(checkKey) {
   const [savedWorkoutId, itemIndex] = (checkKey ?? "").split(":");
-  const exerciseName = findSavedWorkout(savedWorkoutId)?.targetDetails?.exercise_sets?.[Number(itemIndex)]?.exercise_name;
-  return exerciseName ? { exerciseName, swap: getTodaysSwap(savedWorkoutId, Number(itemIndex), exerciseName) } : null;
+  const exerciseSets = findSavedWorkout(savedWorkoutId)?.targetDetails?.exercise_sets ?? [];
+  const exerciseName = exerciseSets[Number(itemIndex)]?.exercise_name;
+  return exerciseName ? { exerciseName, swap: listTodaysSwaps(savedWorkoutId, exerciseSets)[Number(itemIndex)] } : null;
 }
 
 function drawSwapMoveButton() {
@@ -1415,11 +1445,28 @@ function drawSwapMoveButton() {
   if (plannedMove) element("swap-move-button").innerHTML = plannedMove.swap ? `${buildIconSvg("undo")} Back to ${escapeHtml(plannedMove.exerciseName)}` : `${buildIconSvg("swap")} Swap for today`;
 }
 
-function saveTodaysSwap(checkKey, swap) {
+function setTodaysSwap(checkKey, swap) {
   const todayDate = getTodayCentralDate();
   if (data.moveSwaps?.date !== todayDate) data.moveSwaps = { date: todayDate, swaps: {} };
-  if (swap) data.moveSwaps.swaps[checkKey] = swap; else delete data.moveSwaps.swaps[checkKey];
+  data.moveSwaps.swaps[checkKey] = swap;
   saveData();
+}
+
+// For the Agent: "swap squats for something else today". Returns how many workouts had it.
+export function swapExerciseForToday(exerciseName, newExerciseName) {
+  let swapCount = 0;
+  for (const savedWorkout of data.savedWorkouts) {
+    (savedWorkout.targetDetails?.exercise_sets ?? []).forEach((exerciseSet, itemIndex) => {
+      if (exerciseSet.exercise_name.toLowerCase() !== exerciseName.toLowerCase()) return;
+      setTodaysSwap(makeCheckKey(savedWorkout.id, itemIndex), { from: exerciseSet.exercise_name, to: newExerciseName });
+      swapCount += 1;
+    });
+  }
+  return swapCount;
+}
+
+function saveTodaysSwap(checkKey, swap) {
+  setTodaysSwap(checkKey, swap);
   closeMoveSheet();
   drawCurrentTab();
   redrawOpenSessionSheet();
@@ -1428,7 +1475,7 @@ function saveTodaysSwap(checkKey, swap) {
 element("swap-move-button").addEventListener("click", () => {
   const checkKey = moveSheetCheckKey;
   const { exerciseName, swap } = findMoveOfCheckKey(checkKey);
-  if (swap) { saveTodaysSwap(checkKey, null); return; }
+  if (swap) { saveTodaysSwap(checkKey, { from: exerciseName, to: exerciseName }); return; }
   openMovePicker(({ name }) => saveTodaysSwap(checkKey, { from: exerciseName, to: name }), { title: "Swap for today", alternativesTo: exerciseName });
 });
 
@@ -1541,6 +1588,7 @@ function findNextUp() {
 // The Chat tab logs through the same steps, but stays on the Chat tab.
 export function logWorkoutFromChat(loggedWorkout) {
   addLoggedWorkout(loggedWorkout, () => {}, { canUndo: false }); // the chat has its own Undo
+  hideToast(); // the answer says it was logged; the card would sit on top of the box you type in
 }
 
 

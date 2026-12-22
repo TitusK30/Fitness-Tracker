@@ -12,6 +12,9 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **Six tabs:** Today, Plan (Schedule, Workouts), Progress (History, Goals, Awards, Bests), Exercises, Agent, Crew
 - **+ button** in the middle of the bar: log a workout, new workout, new goal, ask the Agent
 - **Search** (magnifier on every tab): saved workouts, goals, exercises and past logs in one list
+- **Agent:** talk, type or send a photo and it does it: logs, builds plans, moves and changes workouts, goals and race weeks. Every change has Undo. It answers from your logs with small charts. Runs on Gemini with your own key, and the key and chats stay on this phone
+- **Coach cards on Today:** a Monday check-in with Accept and Edit, and one gentle nudge at a time. Off in Settings > Today screen
+- **Sore spots:** tell the Agent what hurts. Lifts that load it are swapped until you say it's better
 - **Today:** the one thing to do now fills the top in its sport's color with a ✓ Done button, then today's other sessions, the week at a glance, and goal rings
 - **Log workout:** pick a type (Lift, Run, Bike, Swim, Basketball, Other, or your own) and the fields change. Duration, how it felt (1-5), a note, and a 24-hour backfill.
 - **History:** newest first, grouped by day in Central time
@@ -32,6 +35,11 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `app.js` | The screens and all button logic |
 | `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
 | `search.js` | The one search and where each result goes |
+| `chat.js`, `chat-screens.js` | The Agent: what it is told, reading its answer, Undo, and its screen |
+| `chat-tools.js`, `chat-tools-plan.js`, `chat-tools-coach.js`, `chat-tool-helpers.js` | Everything the Agent can do |
+| `voice-input.js`, `agent-photos.js`, `agent-charts.js` | Talking, photos and charts in the chat |
+| `coach.js`, `coach-screens.js` | The weekly check-in, race week reshuffles and nudges |
+| `hurts.js`, `agent-memory.js` | Sore spots and swaps, and what the Agent remembers |
 | `plan-builder.js`, `plan-drag.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
 | `log-screen.js` | The log screen: a new workout, or changing an old one |
 | `workout-builder.js` | The workout builder |

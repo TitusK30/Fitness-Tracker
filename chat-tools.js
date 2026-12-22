@@ -2,56 +2,20 @@
 // work with the app's own functions and returns a short sentence (or throws Error("what went wrong")).
 // Tools marked needsConfirm talk to the crew server (cannot be undone from here), so the person taps first.
 import { data, saveData, newId, findActivityType, rememberExerciseNames } from "./store.js";
-import { getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
-import { ensurePlan, setListIds, toggleDateMarkedDone, isDateMarkedDone } from "./plan-schedule.js";
+import { getTodayCentralDate, getCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
+import { ensurePlan, toggleDateMarkedDone, isDateMarkedDone } from "./plan-schedule.js";
 import { moveToTrash } from "./trash.js";
-import { cleanSupersets } from "./supersets.js";
+import { applyTodaysSwaps } from "./app.js";
+import { applyGoalTargetsToDetails } from "./plan-goal-screens.js";
+import { collectDetails, readDraft } from "./workout-draft.js";
 import { GOAL_KINDS, findGoalKind, measureGoalStart, getGoalProgress } from "./goals.js";
 import { isRampGoal, makeStartingNextValue, stretchPlanToDate, spreadDaysOverWeek } from "./plan-progression.js";
 import { makeRacePlanDraft, saveRacePlan, RACE_TYPES } from "./race-plan.js";
-import { isCrewServerReady, getMyProfile, saveMyProfile, setSharingDetails, getMyCrews, createCrew, joinCrew, leaveCrew, renameCrew, useGracePass, cleanCrewCode, isValidCrewCode, PROFILE_COLORS } from "./crew.js";
-
-const positiveNumber = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null);
-const asDate = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : null);
-const sameText = (first, second) => String(first ?? "").trim().toLowerCase() === String(second ?? "").trim().toLowerCase();
-const WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-
-function cleanExercises(exercises) {
-  return cleanSupersets((Array.isArray(exercises) ? exercises : [])
-    .map((exercise) => ({
-      exercise_name: String(exercise.exercise_name ?? "").trim(),
-      sets: positiveNumber(exercise.sets), reps: positiveNumber(exercise.reps), weight_lbs: positiveNumber(exercise.weight_lbs),
-      exercise_note: null, superset_id: exercise.superset || null,
-    }))
-    .filter((exercise) => exercise.exercise_name));
-}
-
-function buildDetails(action, activityType) {
-  const details = {};
-  if (activityType.fields.includes("exercise_sets")) details.exercise_sets = cleanExercises(action.exercises);
-  if (activityType.fields.includes("distance_miles")) details.distance_miles = positiveNumber(action.miles);
-  if (activityType.fields.includes("yards")) { details.yards = positiveNumber(action.yards); details.stroke = action.stroke || null; }
-  if (activityType.fields.includes("activity_name")) details.activity_name = String(action.activity_name ?? "").trim();
-  return details;
-}
-
-function formatMinutes(minutes) {
-  const wholeMinutes = Math.floor(minutes);
-  const seconds = Math.round((minutes - wholeMinutes) * 60);
-  return seconds ? `${wholeMinutes}:${String(seconds).padStart(2, "0")}` : `${wholeMinutes} min`;
-}
-
-function findSavedWorkoutByName(name) {
-  const savedWorkout = data.savedWorkouts.find((each) => sameText(each.name, name));
-  if (!savedWorkout) throw new Error(`I can't find a saved workout called "${name}".`);
-  return savedWorkout;
-}
-
-function findGoalById(goalId) {
-  const goal = (data.goals ?? []).find((each) => each.id === goalId);
-  if (!goal) throw new Error("I can't find that goal.");
-  return goal;
-}
+import { positiveNumber, asDate, sameText, cleanExercises, buildDetails, formatMinutes, findSavedWorkoutByName, findGoalById, readActivityType } from "./chat-tool-helpers.js";
+import { buildPlanTools } from "./chat-tools-plan.js";
+import { buildCoachTools } from "./chat-tools-coach.js";
+import { setWorkoutShared, canShareWorkouts, getSharedWorkoutsFrom, copySharedWorkoutToMine } from "./shared-workouts.js";
+import { isCrewServerReady, getMyProfile, saveMyProfile, setSharingDetails, getMyCrews, sendCheer, createCrew, joinCrew, leaveCrew, renameCrew, useGracePass, cleanCrewCode, isValidCrewCode, PROFILE_COLORS } from "./crew.js";
 
 // An open session of a sport on this week's race checklist, or null.
 export function findNextOpenRaceSession(sport, getWeekProgress, getCurrentWeekNumber) {
@@ -73,16 +37,23 @@ function attachPlanning(goal, weekdays) {
 export function buildTools({ logWorkout, findNextOpenSession }) {
   return {
     log_workout: {
-      help: `{"do":"log_workout","type":"run|bike|swim|lift|basketball|other|<custom type id>","minutes":54.53,"miles":10.2,"yards":1000,"stroke":"Freestyle","activity_name":"for other","note":"","exercises":[{"exercise_name":"","sets":3,"reps":8,"weight_lbs":135}],"race_next":false}
-  Log something the person already did, as of now. Leave out what they did not say. race_next true ONLY if they want it checked off on this week's race plan list, for run, bike, swim or lift (any swim/ride/run/lift logged this week counts anyway).`,
+      help: `{"do":"log_workout","type":"run|bike|swim|lift|basketball|other|<custom type id>","minutes":54.53,"miles":10.2,"yards":1000,"stroke":"Freestyle","activity_name":"for other","note":"","exercises":[{"exercise_name":"","sets":3,"reps":8,"weight_lbs":135}],"saved_workout":"name, if it was one of theirs","skipped":["exercise names"],"felt":4,"hours_ago":0,"race_next":false}
+  Log something the person already did. Leave out what they did not say. With saved_workout and no exercises, it is logged as planned (minus skipped). felt is 1 rough to 5 great. hours_ago up to 24 for earlier today or last night. Sets that differ: "set_list":[{"reps":10,"weight_lbs":135},{"reps":8,"weight_lbs":155}] on that exercise instead of sets and reps. race_next true ONLY if they want it checked off on this week's race plan list, for run, bike, swim or lift (any swim/ride/run/lift logged this week counts anyway).`,
       run(action) {
-        const activityType = findActivityType(action.type);
+        const savedWorkout = action.saved_workout ? findSavedWorkoutByName(action.saved_workout) : null;
+        const activityType = readActivityType(savedWorkout?.activityTypeId ?? action.type);
         if (!activityType) throw new Error(`I don't know the activity "${action.type}".`);
-        const details = buildDetails(action, activityType);
-        const minutes = positiveNumber(action.minutes);
+        const details = savedWorkout ? fillFromSavedWorkout(action, savedWorkout, activityType) : buildDetails(action, activityType);
+        const minutes = positiveNumber(action.minutes) ?? savedWorkout?.targetDurationMinutes ?? null;
+        const skippedNames = Array.isArray(action.skipped) ? action.skipped.map(String) : [];
+        const isSkipped = (set) => skippedNames.some((name) => sameText(name, set.exercise_name));
+        const skippedExerciseNames = (details.exercise_sets ?? []).filter(isSkipped).map((set) => set.exercise_name);
+        if (details.exercise_sets) details.exercise_sets = details.exercise_sets.filter((set) => !isSkipped(set));
+        const hoursAgo = Math.min(positiveNumber(action.hours_ago) ?? 0, 24);
         const workout = {
-          id: newId(), activityTypeId: activityType.id, performedAt: new Date().toISOString(), durationMinutes: minutes,
-          howItFelt: null, note: action.note ? String(action.note) : null, details, savedWorkoutId: null,
+          id: newId(), activityTypeId: activityType.id, performedAt: new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString(), durationMinutes: minutes,
+          howItFelt: readFeeling(action.felt), note: action.note ? String(action.note) : null, details, savedWorkoutId: savedWorkout?.id ?? null,
+          ...(skippedExerciseNames.length && { skippedExerciseNames }), // a skipped goal lift counts as a miss
         };
         let raceNote = "";
         if (action.race_next) {
@@ -93,90 +64,44 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         rememberExerciseNames((details.exercise_sets ?? []).map((set) => set.exercise_name));
         logWorkout(workout);
         const facts = [minutes && formatMinutes(minutes), details.distance_miles && `${details.distance_miles} mi`, details.yards && `${details.yards} yd`].filter(Boolean).join(" · ");
-        return `Logged ${activityType.name}${facts ? ` (${facts})` : ""}${raceNote}`;
+        return `Logged ${savedWorkout?.name ?? activityType.name}${facts ? ` (${facts})` : ""}${skippedExerciseNames.length ? `, skipped ${skippedExerciseNames.join(", ")}` : ""}${raceNote}`;
+      },
+    },
+
+    edit_workout: {
+      help: `{"do":"edit_workout","id":"<id from recentWorkouts>","minutes":45,"miles":3,"yards":1000,"stroke":"","note":"","felt":4,"date":"YYYY-MM-DD","exercises":[...all exercises, replaces the list]}  Fix a logged workout. Leave out what stays.`,
+      run(action) {
+        const workout = data.workouts.find((each) => each.id === action.id);
+        if (!workout) throw new Error("I can't find that workout.");
+        const date = action.date ? asDate(action.date) : null;
+        if (date > getTodayCentralDate()) throw new Error("That date hasn't happened yet.");
+        if (date) {
+          const movedTime = new Date(workout.performedAt);
+          movedTime.setUTCDate(movedTime.getUTCDate() + countDaysBetween(getCentralDate(workout.performedAt), date));
+          workout.performedAt = new Date(Math.min(movedTime.getTime(), Date.now())).toISOString();
+        }
+        if (positiveNumber(action.minutes)) workout.durationMinutes = positiveNumber(action.minutes);
+        if (positiveNumber(action.miles)) workout.details.distance_miles = positiveNumber(action.miles);
+        if (positiveNumber(action.yards)) Object.assign(workout.details, { yards: positiveNumber(action.yards), laps: null });
+        if (action.stroke) workout.details.stroke = String(action.stroke);
+        if (action.note != null) workout.note = String(action.note) || null;
+        if (readFeeling(action.felt)) workout.howItFelt = readFeeling(action.felt);
+        if (Array.isArray(action.exercises)) workout.details.exercise_sets = cleanExercises(action.exercises);
+        saveData();
+        return `Updated your ${findActivityType(workout.activityTypeId)?.name ?? "workout"} log`;
       },
     },
 
     delete_workout: {
-      help: `{"do":"delete_workout","id":"<id from last workouts>"}  Removes one logged workout.`,
+      help: `{"do":"delete_workout","id":"<id from recentWorkouts>"}  Removes one logged workout.`,
       run(action) {
         if (!moveToTrash("workout", action.id)) throw new Error("I can't find that workout.");
         return "Deleted that logged workout";
       },
     },
 
-    create_workout: {
-      help: `{"do":"create_workout","name":"short name","type":"lift","minutes":45,"exercises":[{"exercise_name":"","sets":4,"reps":5,"weight_lbs":null,"superset":null}]}
-  Builds a saved workout, kept under Plan > Workouts (not logged). Lift plans: 4 to 7 exercises. Strength (not size): heavy compound lifts, 3 to 5 sets of 3 to 6 reps. Size (hypertrophy): 3 to 4 sets of 8 to 12. Never guess weights, use null. Exercises done back to back (a superset) go next to each other with the same letter in "superset", like "a". Cardio types can use miles or yards as the target.`,
-      run(action) {
-        const activityType = findActivityType(action.type ?? "lift");
-        const name = String(action.name ?? "").trim();
-        if (!activityType || !name) throw new Error("I need a name and a type to build that workout.");
-        const details = buildDetails(action, activityType);
-        if (activityType.id === "lift" && !details.exercise_sets.length) throw new Error("That workout had no exercises.");
-        rememberExerciseNames((details.exercise_sets ?? []).map((set) => set.exercise_name));
-        data.savedWorkouts.push({ id: newId(), name, activityTypeId: activityType.id, targetDurationMinutes: positiveNumber(action.minutes), targetDetails: details });
-        saveData();
-        return `Built "${name}", under Plan > Workouts${details.exercise_sets ? ` (${details.exercise_sets.length} exercises)` : ""}`;
-      },
-    },
-
-    edit_saved_workout: {
-      help: `{"do":"edit_saved_workout","name":"existing name","new_name":"","minutes":45,"exercises":[...all exercises, replaces the list]}  Change a saved workout. Leave out what stays.`,
-      run(action) {
-        const savedWorkout = findSavedWorkoutByName(action.name);
-        if (action.new_name) savedWorkout.name = String(action.new_name).trim();
-        if (action.minutes) savedWorkout.targetDurationMinutes = positiveNumber(action.minutes);
-        if (action.exercises) {
-          const exerciseSets = cleanExercises(action.exercises);
-          savedWorkout.targetDetails = { ...savedWorkout.targetDetails, exercise_sets: exerciseSets };
-          rememberExerciseNames(exerciseSets.map((set) => set.exercise_name));
-        }
-        saveData();
-        return `Updated "${savedWorkout.name}"`;
-      },
-    },
-
-    delete_saved_workout: {
-      help: `{"do":"delete_saved_workout","name":"saved workout name"}  Removes it from the saved workouts and from the plan.`,
-      run(action) {
-        const savedWorkout = findSavedWorkoutByName(action.name);
-        moveToTrash("saved-workout", savedWorkout.id);
-        return `Deleted "${savedWorkout.name}"`;
-      },
-    },
-
-    set_plan_day: {
-      help: `{"do":"set_plan_day","weekday":"monday..sunday","workouts":["saved workout names in order"]}  Sets what the weekly Plan holds on that weekday ([] clears the day). Saved workouts must already exist. Turns the plan into a week grid.`,
-      run(action) {
-        const dayOfWeek = WEEKDAY_NAMES.indexOf(String(action.weekday).toLowerCase()) + 1;
-        if (!dayOfWeek) throw new Error("Which weekday?");
-        const savedWorkouts = (action.workouts ?? []).map(findSavedWorkoutByName);
-        const plan = ensurePlan();
-        plan.layout = "week";
-        delete plan.weekVersions?.[getMondayOfThisCentralWeek()]; // the repeating week is what they asked to change, so show it
-        plan.days[dayOfWeek] = savedWorkouts.map((each) => each.id);
-        if (!savedWorkouts.length) delete plan.days[dayOfWeek];
-        saveData();
-        return `${WEEKDAY_NAMES[dayOfWeek - 1][0].toUpperCase()}${WEEKDAY_NAMES[dayOfWeek - 1].slice(1)}: ${savedWorkouts.map((each) => each.name).join(", ") || "rest"}`;
-      },
-    },
-
-    set_plan_list: {
-      help: `{"do":"set_plan_list","workouts":["saved workout names"]}  Makes the Plan a plain workout list for people who don't want set weekdays: any order, any day, checks start over each Monday. Saved workouts must already exist.`,
-      run(action) {
-        const savedWorkouts = (action.workouts ?? []).map(findSavedWorkoutByName);
-        ensurePlan().layout = "list";
-        setListIds(savedWorkouts.map((each) => each.id));
-        saveData();
-        return `Your list: ${savedWorkouts.map((each) => each.name).join(", ") || "empty"}`;
-      },
-    },
-
-    clear_plan: {
-      help: `{"do":"clear_plan"}  Removes the weekly Plan (saved workouts and logs stay).`,
-      run() { moveToTrash("plan"); return "Cleared the weekly plan"; },
-    },
+    ...buildPlanTools(),
+    ...buildCoachTools(),
 
     set_plan_auto_adjust: {
       help: `{"do":"set_plan_auto_adjust","on":true}  Turns automatic plan-goal adjusting on or off.`,
@@ -204,7 +129,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         const scope = goalKind.scopes.includes(action.scope) ? action.scope : goalKind.scopes[0];
         const goal = {
           kind: goalKind.id, scope, exerciseName: goalKind.needs === "exercise" ? String(action.exercise_name ?? "").trim() : null,
-          activityTypeId: findActivityType(action.activity_type) ? action.activity_type : "any",
+          activityTypeId: readActivityType(action.activity_type)?.id ?? "any",
           target: positiveNumber(action.target), distanceMiles: positiveNumber(action.miles) ?? 3.1, perWeek: positiveNumber(action.per_week) ?? 3,
           swimUnit: "yd", deadlineDate: addDaysToDate(getTodayCentralDate(), Math.round(positiveNumber(action.deadline_days) ?? 56)),
           checkpointCount: 3, conditions: [], startDate: getTodayCentralDate(), completedDate: null, id: newId(),
@@ -334,6 +259,37 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
       help: `{"do":"rename_crew","code":"8 letters","name":""}`,
       async run(action) { needCrewReady(); await renameCrew(cleanCrewCode(action.code), String(action.name ?? "")); return `Renamed the crew to ${action.name}`; },
     },
+    send_cheer: {
+      needsConfirm: true,
+      help: `{"do":"send_cheer","to":"member name","emoji":"👊|🔥|💪"}  Cheers a crew friend today. 👊 is a nudge for someone who hasn't trained yet, 🔥 and 💪 are for someone who has.`,
+      async run(action) {
+        needCrewReady();
+        const { crew, member } = findCrewMember(action.to);
+        await sendCheer(crew.code, member.id, ["👊", "🔥", "💪"].includes(action.emoji) ? action.emoji : "💪", true);
+        return `Sent ${member.name} a cheer`;
+      },
+    },
+    share_workout: {
+      needsConfirm: true,
+      help: `{"do":"share_workout","name":"saved workout name","on":true}  Lets the crew copy a saved workout (or stops sharing it).`,
+      async run(action) {
+        needCrewReady();
+        if (!canShareWorkouts()) throw new Error("Join a crew first.");
+        const savedWorkout = findSavedWorkoutByName(action.name);
+        await setWorkoutShared(savedWorkout, action.on !== false);
+        return action.on === false ? `Stopped sharing "${savedWorkout.name}"` : `Shared "${savedWorkout.name}" with your crew`;
+      },
+    },
+    copy_shared_workout: {
+      help: `{"do":"copy_shared_workout","from":"member name","name":"shared workout name"}  Saves a friend's shared workout as the person's own.`,
+      run(action) {
+        const { crew, member } = findCrewMember(action.from);
+        const sharedWorkout = getSharedWorkoutsFrom(crew.code, member.id).map(({ workout }) => workout).find((workout) => sameText(workout.name, action.name));
+        if (!sharedWorkout) throw new Error(`${member.name} isn't sharing a workout called "${action.name}".`);
+        copySharedWorkoutToMine(sharedWorkout);
+        return `Saved ${member.name}'s "${sharedWorkout.name}"`;
+      },
+    },
     use_grace_pass: {
       needsConfirm: true,
       help: `{"do":"use_grace_pass","code":"8 letters"}  Spends the crew's monthly grace pass.`,
@@ -347,4 +303,35 @@ function needCrewReady() {
   if (!getMyProfile()) throw new Error("Pick a name and color on the Crew tab first.");
 }
 
-export const describeCrewsForModel = () => getMyCrews().map((crew) => ({ code: crew.code, name: crew.name ?? null }));
+function findCrewMember(name) {
+  for (const crew of getMyCrews()) {
+    const member = (crew.members ?? []).find((each) => each.id !== getMyProfile()?.id && sameText(each.name, name));
+    if (member) return { crew, member };
+  }
+  throw new Error(`I can't find "${name}" in your crew.`);
+}
+
+const readFeeling = (felt) => (Number(felt) >= 1 && Number(felt) <= 5 ? Math.round(Number(felt)) : null);
+
+// A saved workout logged by name: its planned numbers (with today's swaps and goal targets), changed where the person said so.
+function fillFromSavedWorkout(action, savedWorkout, activityType) {
+  const details = applyGoalTargetsToDetails(applyTodaysSwaps(savedWorkout.id, savedWorkout.targetDetails), getTodayCentralDate());
+  const planned = collectDetails(readDraft({ activityTypeId: activityType.id, details }));
+  const { exercise_sets: saidExercises = [], ...said } = buildDetails(action, activityType);
+  for (const [field, value] of Object.entries(said)) if (value) planned[field] = value;
+  for (const saidExercise of saidExercises) {
+    const plannedExercise = planned.exercise_sets.find((set) => sameText(set.exercise_name, saidExercise.exercise_name));
+    if (!plannedExercise) { planned.exercise_sets.push(saidExercise); continue; }
+    delete plannedExercise.set_list;
+    for (const [field, value] of Object.entries(saidExercise)) if (value) plannedExercise[field] = value;
+  }
+  return planned;
+}
+
+export const describeCrewsForModel = () => getMyCrews().map((crew) => ({
+  code: crew.code, name: crew.name ?? null,
+  friends: (crew.members ?? []).filter((member) => member.id !== getMyProfile()?.id).map((member) => ({
+    name: member.name, trainedToday: (member.days ?? []).includes(getTodayCentralDate()),
+    sharedWorkouts: getSharedWorkoutsFrom(crew.code, member.id).map(({ workout }) => workout.name),
+  })),
+}));

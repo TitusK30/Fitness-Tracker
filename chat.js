@@ -3,9 +3,15 @@
 // using the app's own data. The model never touches the data itself, it only asks for actions.
 import { data, saveData, getAllActivityTypes, getSwimYards } from "./store.js";
 import { buildTools, describeCrewsForModel, findNextOpenRaceSession as findNextOpenSessionIn } from "./chat-tools.js";
-import { getTodayCentralDate, getCentralDate, getTodayCentralDayOfWeek } from "./dates.js";
+import { getTodayCentralDate, getCentralDate, getTodayCentralDayOfWeek, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 import { MOVES } from "./figures.js";
-import { isListPlan, getListIds } from "./plan-schedule.js";
+import { isListPlan, getListIds, getPlanDayIds, hasOwnWeekVersion } from "./plan-schedule.js";
+import { getGoalProgress } from "./goals.js";
+import { addUpWorkouts } from "./week-stats.js";
+import { getMyWeeklyGoal, getMyPersonalStreak, isMeOutThisWeek } from "./crew-screens.js";
+import { getMemories } from "./agent-memory.js";
+import { getHurts } from "./hurts.js";
+import { applyLook } from "./settings-screens.js";
 import {
   RACE_TYPES, getCurrentWeekNumber, getWeekProgress, getEffectiveWeeks, getOverallPace, getWeekPace,
   projectFinish, getRaceLegs, describeSessionAmount,
@@ -15,6 +21,7 @@ const KEY_STORAGE_NAME = "fitness-chat-key";
 const MODEL_STORAGE_NAME = "fitness-chat-model";
 const HISTORY_STORAGE_NAME = "fitness-chat-history";
 export const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
+const MOST_ANSWER_TOKENS = 12000; // room for a whole plan; short answers stay short
 const MESSAGES_SENT_TO_MODEL = 10;
 const MESSAGES_KEPT = 40;
 
@@ -33,10 +40,10 @@ export function loadChats() {
 }
 export function saveChats(chats) {
   const chatsToKeep = chats.slice(0, CHATS_KEPT).map((chat) => ({ ...chat, messages: chat.messages.slice(-MESSAGES_KEPT) }));
-  localStorage.setItem(HISTORY_STORAGE_NAME, JSON.stringify(chatsToKeep));
+  try { localStorage.setItem(HISTORY_STORAGE_NAME, JSON.stringify(chatsToKeep)); } catch { /* the phone is out of room: the chat still works, it just isn't kept */ }
 }
 export function makeChatTitle(messages) {
-  const firstQuestion = messages.find((message) => message.role === "user")?.text ?? "New chat";
+  const firstQuestion = messages.find((message) => message.role === "user" && message.text)?.text ?? (messages.length ? "Photo" : "New chat");
   return firstQuestion.length > 42 ? `${firstQuestion.slice(0, 40).trim()}…` : firstQuestion;
 }
 
@@ -47,15 +54,25 @@ export function makeChatTitle(messages) {
 
 const roundTo = (value, places = 1) => (value == null ? null : Number(value.toFixed(places)));
 
+const findSavedName = (savedWorkoutId) => data.savedWorkouts.find((each) => each.id === savedWorkoutId)?.name;
+
+// "Bench press 3x5@185", always in pounds
+function describeSetForModel(set) {
+  const eachSet = set.seconds_per_set ? `${set.seconds_per_set}s` : set.reps ?? "?";
+  const setsText = set.set_list?.length ? set.set_list.map((each) => `${each.reps ?? "?"}@${each.weight_lbs ?? 0}`).join(",") : `${set.sets ?? "?"}x${eachSet}${set.weight_lbs ? `@${set.weight_lbs}` : ""}`;
+  return `${set.exercise_name} ${setsText}${set.rest_seconds ? ` rest ${set.rest_seconds}s` : ""}`;
+}
+
 function describeWorkoutForModel(workout) {
   const details = workout.details ?? {};
   return {
     id: workout.id, date: getCentralDate(workout.performedAt),
-    type: workout.activityTypeId,
+    type: workout.activityTypeId, savedWorkout: findSavedName(workout.savedWorkoutId),
     minutes: roundTo(workout.durationMinutes),
     miles: details.distance_miles ?? undefined,
     yards: details.yards || details.laps ? getSwimYards(details) : undefined,
-    lifts: details.exercise_sets?.map((set) => `${set.exercise_name} ${set.sets ?? "?"}x${set.reps ?? "?"}${set.weight_lbs ? ` @${set.weight_lbs}lb` : ""}`),
+    lifts: details.exercise_sets?.map(describeSetForModel),
+    felt: workout.howItFelt ?? undefined, note: workout.note || undefined, skipped: workout.skippedExerciseNames,
   };
 }
 
@@ -75,7 +92,9 @@ function describeRacePlanForModel() {
     thisWeek: weekProgress && {
       pace: getWeekPace(weekProgress, todayDate), sessionsDone: weekProgress.doneSessionCount, sessionsInWeek: weekProgress.requiredSessionCount,
       note: "A checklist: sessions can be done in any order on any day. usualDay is only a hint, never late or missed.",
+      changedBecause: weekProgress.row.change?.reason, spreadAgain: racePlan.weekLayouts?.[weekNumber]?.reason,
       sessions: weekProgress.sessions.map((session) => ({
+        key: session.key,
         session: `${session.sport} ${session.style ?? ""} ${describeSessionAmount(session)}`.replace(/\s+/g, " ").trim(),
         usualDay: session.hintDate, done: session.isDone, doneOn: session.workout ? getCentralDate(session.workout.performedAt) : undefined,
         optional: session.isOptional || undefined,
@@ -91,39 +110,108 @@ function describeRacePlanForModel() {
   };
 }
 
+const LIFTS_TOLD = 30;
+const LIFT_LOGS_TOLD = 8;
+const WEEKS_TOLD = 12;
+const WORKOUTS_TOLD = 25;
+
+// Each lift's last logs, newest lift first: { "Bench press": ["2026-12-20 3x5@185", ...oldest last] }
+function describeLiftHistory(newestFirst) {
+  const historyByName = {};
+  for (const workout of newestFirst) {
+    for (const set of workout.details?.exercise_sets ?? []) {
+      if (!historyByName[set.exercise_name] && Object.keys(historyByName).length >= LIFTS_TOLD) continue;
+      const history = historyByName[set.exercise_name] ??= [];
+      if (history.length < LIFT_LOGS_TOLD) history.push(`${getCentralDate(workout.performedAt)} ${describeSetForModel(set).slice(set.exercise_name.length + 1)}`);
+    }
+  }
+  return historyByName;
+}
+
+function describePastWeeks() {
+  return Array.from({ length: WEEKS_TOLD }, (unused, weeksAgo) => {
+    const weekOf = addDaysToDate(getMondayOfThisCentralWeek(), -7 * weeksAgo);
+    const workouts = data.workouts.filter((workout) => { const date = getCentralDate(workout.performedAt); return date >= weekOf && date <= addDaysToDate(weekOf, 6); });
+    const { workoutCount, minutes, miles, swimYards } = addUpWorkouts(workouts);
+    return { weekOf, days: new Set(workouts.map((workout) => getCentralDate(workout.performedAt))).size, workouts: workoutCount, minutes: Math.round(minutes), miles: roundTo(miles), swimYards: Math.round(swimYards) };
+  });
+}
+
+function describeGoalForModel(goal) {
+  const { current, daysLeft, paceState } = getGoalProgress(goal);
+  return {
+    id: goal.id, kind: goal.kind, exercise: goal.exerciseName ?? undefined, activity: goal.activityTypeId, now: roundTo(current, 2), target: goal.target, deadline: goal.deadlineDate, daysLeft,
+    pace: paceState, done: goal.completedDate ? true : undefined, nextSessionTarget: goal.planning?.nextValue ?? undefined,
+    waitingChange: goal.planning?.pendingChange ? { from: goal.planning.pendingChange.fromValue, to: goal.planning.pendingChange.toValue, why: goal.planning.pendingChange.reason } : undefined,
+  };
+}
+
+function describePlanForModel() {
+  if (isListPlan()) return { kind: "list, any order", workouts: getListIds().map(findSavedName) };
+  const describeDays = (monday) => Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((dayName, index) => [dayName, getPlanDayIds(index + 1, monday).map(findSavedName)]).filter(([, names]) => names.length));
+  const thisMonday = getMondayOfThisCentralWeek();
+  const repeatingWeek = Object.fromEntries(Object.entries(data.plan?.days ?? {}).map(([dayOfWeek, ids]) => [dayOfWeek, [].concat(ids).map(findSavedName)]));
+  return { kind: "week grid", thisWeek: describeDays(thisMonday), everyWeek: hasOwnWeekVersion(thisMonday) ? repeatingWeek : "same as thisWeek" };
+}
+
 export function buildAppSnapshot() {
   const todayDate = getTodayCentralDate();
+  const newestFirst = [...data.workouts].sort((a, b) => b.performedAt.localeCompare(a.performedAt));
   return {
     today: todayDate, weekday: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][getTodayCentralDayOfWeek() - 1],
+    remembered: getMemories().map(({ id, text }) => ({ id, text })),
+    sore: getHurts().map(({ area, side, since, keep }) => ({ area, side, since, stillDoing: keep })),
     activityTypes: getAllActivityTypes().map((type) => ({ id: type.id, name: type.name })),
-    savedWorkouts: data.savedWorkouts.map((savedWorkout) => ({ name: savedWorkout.name, type: savedWorkout.activityTypeId, exercises: savedWorkout.targetDetails?.exercise_sets?.map((set) => set.exercise_name) })),
-    planKind: isListPlan() ? "list, any order" : "week grid",
-    planList: getListIds().map((id) => data.savedWorkouts.find((each) => each.id === id)?.name),
-    weeklyPlan: isListPlan() ? {} : Object.fromEntries(Object.entries(data.plan?.days ?? {}).map(([dayOfWeek, ids]) => [dayOfWeek, [].concat(ids).map((id) => data.savedWorkouts.find((each) => each.id === id)?.name)])),
-    goals: (data.goals ?? []).map((goal) => ({ id: goal.id, kind: goal.kind, exercise: goal.exerciseName, activity: goal.activityTypeId, target: goal.target, deadline: goal.deadlineDate })),
+    savedWorkouts: data.savedWorkouts.map((savedWorkout) => ({
+      name: savedWorkout.name, type: savedWorkout.activityTypeId, minutes: savedWorkout.targetDurationMinutes ?? undefined, miles: savedWorkout.targetDetails?.distance_miles ?? undefined,
+      yards: savedWorkout.targetDetails?.yards ?? undefined, exercises: savedWorkout.targetDetails?.exercise_sets?.map(describeSetForModel),
+    })),
+    plan: describePlanForModel(),
+    weeklyGoalDays: getMyWeeklyGoal(), streakWeeks: getMyPersonalStreak().count, outThisWeek: isMeOutThisWeek() || undefined,
+    goals: (data.goals ?? []).map(describeGoalForModel),
+    favorites: (data.favoriteMoveIds ?? []).map((moveId) => MOVES.find((move) => move.id === moveId)?.name).filter(Boolean),
     crews: describeCrewsForModel(),
-    last12Workouts: [...data.workouts].sort((a, b) => b.performedAt.localeCompare(a.performedAt)).slice(0, 12).map(describeWorkoutForModel),
+    recentWorkouts: newestFirst.slice(0, WORKOUTS_TOLD).map(describeWorkoutForModel),
+    liftHistory: describeLiftHistory(newestFirst),
+    weeksNewestFirst: describePastWeeks(),
+    recentlyDeleted: (data.recentlyDeleted ?? []).slice(0, 8).map(({ id, name }) => ({ id, name })),
     racePlan: describeRacePlanForModel(),
   };
 }
 
-const KNOWN_LIFT_NAMES = () => MOVES.filter((move) => ["Strength", "Core"].includes(move.group)).map((move) => move.name);
+// about: what the person was looking at when they opened the Agent (app.js), or null.
+export function buildSystemPrompt(about = null) {
+  return `You are the coach inside a personal workout tracker app. Be brief, warm and honest. Never invent numbers about them: use only the app data below.
+Answer like a normal helpful assistant: you have all of your general knowledge and Google Search, so use search for anything current or factual (news, records, courses, gear, nutrition). Keep answers short, plain text, no markdown.
 
-export function buildSystemPrompt() {
-  return `You are the helper inside a personal workout tracker app. Be brief, friendly and honest. Never invent numbers: use only the app data below.
-Answer like a normal helpful assistant: you have all of your general knowledge and Google Search, so use search for anything current or factual (news, records, courses, gear, nutrition). Keep answers short, plain text, no markdown tables.
-When the person wants something DONE in the app, put the actions after your answer in one block written exactly like this (a JSON list, nothing after it):
+DOING THINGS
+When the person wants something DONE in the app, put the actions after your answer in one block written exactly like this (a JSON list):
 \`\`\`actions
 [ {...}, {...} ]
 \`\`\`
-Put EVERY thing the person asked for in the one block, as many actions as needed (they may list many things in one go, e.g. a whole week of workouts). The person may be speaking, so expect run-on sentences and fix small speech slips. Leave the block out when there is nothing to do. Never describe an action as done in your text unless you put it in the block.
+Put EVERY thing the person asked for in the one block, as many actions as needed (they may list many things in one go). The person may be speaking, so expect run-on sentences and fix small speech slips. Leave the block out when there is nothing to do. Never describe an action as done in your text unless you put it in the block. The app shows what each action did and has its own Undo, so don't list the actions in your text.
 Allowed actions (each is one object in the list; use only these, and only what the person asked for):
 ${Object.values(tools).map((tool) => "- " + tool.help).join("\n")}
-Prefer these exercise names when they fit: ${KNOWN_LIFT_NAMES().join(", ")}.
-For questions about race progress or how much to improve, use racePlan: compare projected speeds to goal leg minutes, say the gap in plain units (minutes per mile, mph, minutes per 100 yd) and whether the pace is on track. Mon to Sun weeks only. If there is no racePlan say so.
+Exercise names the app has a figure for (use these spellings when they fit): ${MOVES.map((move) => move.name).join(", ")}.
 Weights in the data and in actions are always pounds, and swims are always yards. The person reads ${data.settings.weightUnit === "kg" ? "kilograms" : "pounds"} and ${data.settings.swimUnit === "m" ? "meters" : "yards"}: convert when you talk to them and when you fill in an action.
-You may also answer general fitness questions (what is a good mile time, how to train) from general knowledge, briefly, with no actions block. When asked what pace to hit in N weeks, give a realistic target: today's speed improved by about 1% per week (never more than 15% in total), next to the speed the goal needs, and say plainly if the goal speed is out of reach by then. When the person says not to do operations, leave the block out.
-If a request is unclear, ask one short question and use no actions. Do not give medical advice.
+
+QUICK REPLIES
+When a next step is likely, end with one more block of 1 to 3 short buttons:
+\`\`\`chips
+[ {"label":"Add to plan","say":"Put it on Monday and Thursday"}, {"label":"Log it","actions":[{...}]} ]
+\`\`\`
+"say" is sent as if they typed it. "actions" runs right away, so only use it when nothing is left to decide. When you suggest something without being asked to do it, offer it as a chip instead of doing it. Labels are 1 to 3 words. No Undo chip, the app has one.
+
+COACHING
+Look at liftHistory, recentWorkouts, weeksNewestFirst, felt, skipped, goals and racePlan before you answer a "why" or "how am I doing" question. Say the one or two things that matter, with their real numbers, then one next step. Add show_chart when a trend is the point. If there isn't enough logged, say so.
+Stalled lift: look for the same weight for weeks, missed reps, long gaps, low felt, or jumps that were too big, and suggest one fix.
+Follow everything in "remembered" without being reminded, and use remember when they tell you a lasting preference.
+When they say something hurts, use report_hurt (with mobility_weekdays) and tell them in a line what changes. Swaps and lighter work are fine to suggest, but don't diagnose. If it is sharp, swollen, numb, from a fall, or lasting more than two weeks, tell them to see a doctor or physical therapist.
+Race plan: sessions are a checklist for the week in any order; no day is late or missed, and nothing is ever doubled up later. When they fell behind, use reshuffle_race_week (or set_race_days for days they choose) and explain why it moved. For race progress compare projected speeds to goal leg minutes, say the gap in plain units (minutes per mile, mph, minutes per 100 yd) and whether the pace is on track. If there is no racePlan say so.
+When asked what pace to hit in N weeks, give a realistic target: today's speed improved by about 1% per week (never more than 15% in total), next to the speed the goal needs, and say plainly if the goal speed is out of reach by then.
+A photo is usually a workout on a whiteboard or a gym machine. Whiteboard: read it, and build or log it if they asked, otherwise offer both as chips. Machine: say what it is, how to set it up in two or three lines, and what it trains.
+Weeks run Mon to Sun. If a request is unclear, ask one short question and use no actions. When the person says not to do operations, leave the block out.
+${about ? `\nTHEY OPENED YOU FROM: ${about.label}. ${about.detail} So "this" and "today's" usually mean that.` : ""}
 APP DATA: ${JSON.stringify(buildAppSnapshot())}`;
 }
 
@@ -132,32 +220,48 @@ APP DATA: ${JSON.stringify(buildAppSnapshot())}`;
 // Talking to Gemini
 // ============================================================
 
-// messages: [{ role: "user"|"assistant", text }]. Returns { reply, actions }.
-export async function askModel(messages, { fetchFunction = fetch } = {}) {
+// messages: [{ role: "user"|"assistant", text, photo: { mimeType, data } }]. Returns { reply, actions, chips, problem }.
+export async function askModel(messages, { fetchFunction = fetch, about = null } = {}) {
+  const buildParts = (message) => [...(message.photo ? [{ inlineData: message.photo }] : []), { text: message.text }];
+  const body = await callGemini(fetchFunction, {
+    systemInstruction: { parts: [{ text: buildSystemPrompt(about) }] },
+    contents: messages.slice(-MESSAGES_SENT_TO_MODEL).map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: buildParts(message) })),
+    generationConfig: { maxOutputTokens: MOST_ANSWER_TOKENS },
+  }, { canSearch: true });
+  return parseModelReply(readAnswerText(body), { wasCutOff: body.candidates?.[0]?.finishReason === "MAX_TOKENS" });
+}
+
+// A recording from the mic (a WAV file, base64) written out as words.
+export async function writeDownSpeech(wavBase64, { fetchFunction = fetch } = {}) {
+  const body = await callGemini(fetchFunction, {
+    contents: [{ role: "user", parts: [
+      { inlineData: { mimeType: "audio/wav", data: wavBase64 } },
+      { text: "Write down exactly what this person says to their workout app (gym words, weights, reps, distances). Numbers as digits. Reply with only their words, or nothing if nobody speaks." },
+    ] }],
+    generationConfig: { maxOutputTokens: MOST_ANSWER_TOKENS },
+  });
+  return readAnswerText(body).trim();
+}
+
+const readAnswerText = (body) => (body.candidates?.[0]?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("");
+
+async function callGemini(fetchFunction, request, { canSearch = false } = {}) {
   const key = getChatKey();
   if (!key) throw new Error("Add your Gemini key first.");
-  const recentMessages = messages.slice(-MESSAGES_SENT_TO_MODEL);
-  const buildRequestBody = (withSearch) => JSON.stringify({
-    systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
-    contents: recentMessages.map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: [{ text: message.text }] })),
-    ...(withSearch ? { tools: [{ google_search: {} }] } : {}),
-    generationConfig: { maxOutputTokens: 2000 },
-  });
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getChatModel())}:generateContent`;
-  const send = (withSearch) => fetchWithRetry(fetchFunction, url,
-    { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: buildRequestBody(withSearch) });
-  // Google Search is tried first. If the model refuses the search tool (400), ask again without it.
-  let response = await send(true);
-  if (response.status === 400) response = await send(false);
-  if (!response.ok) {
-    if (response.status === 400 || response.status === 403) throw new Error("Gemini did not accept the key.");
-    if (response.status === 429) throw new Error("Out of free uses for now. Try again in a bit.");
-    if (response.status === 503) throw new Error("Google is busy right now. Send it again in a moment.");
-    throw new Error(`Gemini failed (${response.status}).`);
-  }
-  const body = await response.json();
-  const text = (body.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? "").join("");
-  return parseModelReply(text);
+  const send = (extraFields) => fetchWithRetry(fetchFunction, url,
+    { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ ...request, ...extraFields }) });
+  let response;
+  try {
+    // Google Search is tried first. If the model refuses the search tool (400), ask again without it.
+    response = await send(canSearch ? { tools: [{ google_search: {} }] } : {});
+    if (response.status === 400 && canSearch) response = await send({});
+  } catch { throw new Error("You're offline. Send it again when you have signal."); }
+  if (response.ok) return response.json();
+  if (response.status === 400 || response.status === 403) throw new Error("Gemini did not accept the key.");
+  if (response.status === 429) throw new Error("Out of free uses for now. Try again in a bit.");
+  if (response.status === 503) throw new Error("Google is busy right now. Send it again in a moment.");
+  throw new Error(`Gemini failed (${response.status}).`);
 }
 
 // Google answers 503 (busy) or 429 now and then. Waiting a moment and asking again usually works.
@@ -170,15 +274,19 @@ async function fetchWithRetry(fetchFunction, url, options, tries = 3, waitMillis
   }
 }
 
-// The answer is plain text. Actions, if any, sit in one ```actions block at the end.
-export function parseModelReply(text) {
-  const actionsBlock = String(text).match(/```actions\s*([\s\S]*?)```/i);
-  let actions = [];
-  if (actionsBlock) {
-    try { const parsed = JSON.parse(actionsBlock[1]); actions = Array.isArray(parsed) ? parsed : [parsed]; } catch { actions = []; }
-  }
-  const reply = String(text).replace(/```actions[\s\S]*?(```|$)/i, "").trim();
-  return { reply, actions };
+// The answer is plain text, then maybe an ```actions block and a ```chips block.
+// Actions that can't be read are never dropped quietly: problem says nothing was changed.
+export function parseModelReply(text, { wasCutOff = false } = {}) {
+  const readBlock = (blockName) => {
+    const block = String(text).match(new RegExp(`\`\`\`${blockName}\\s*([\\s\\S]*?)(\`\`\`|$)`, "i"));
+    if (!block) return { list: [], isBroken: false };
+    try { return { list: [].concat(JSON.parse(block[1])), isBroken: false }; } catch { return { list: [], isBroken: true }; }
+  };
+  const actions = readBlock("actions");
+  const chips = readBlock("chips").list.filter((chip) => chip?.label && (chip.say || Array.isArray(chip.actions))).slice(0, 3);
+  const reply = String(text).replace(/```(actions|chips)[\s\S]*?(```|$)/gi, "").trim();
+  const problem = actions.isBroken ? `${wasCutOff ? "That was too long for one answer" : "I garbled that"}, so nothing was changed. Ask me again${wasCutOff ? ", in smaller pieces" : ""}.` : null;
+  return { reply, actions: actions.list, chips, problem };
 }
 
 
@@ -186,34 +294,55 @@ export function parseModelReply(text) {
 // Carrying out actions
 // ============================================================
 
+const MOST_ACTIONS = 25;
 let tools = null;
 export function setUpTools(logWorkout) {
   tools = buildTools({ logWorkout, findNextOpenSession: (sport) => findNextOpenRaceSession(sport) });
 }
 
-// One Undo for a whole reply: put the app's data back exactly as it was before the actions ran.
-function takeDataSnapshot() {
-  const snapshot = structuredClone(data);
+// One Undo for a whole reply: every part of the app's data the actions touched goes back to how it was.
+// Parts they didn't touch, and anything you added to a list since (a workout you logged), stay.
+function makeUndo(before) {
+  const changedKeys = [...new Set([...Object.keys(before), ...Object.keys(data)])].filter((key) => JSON.stringify(before[key]) !== JSON.stringify(data[key]));
+  if (changedKeys.length === 0) return null;
+  const idsAfter = new Map(changedKeys.filter((key) => Array.isArray(data[key])).map((key) => [key, new Set(data[key].map((item) => item?.id))]));
   return () => {
-    for (const key of Object.keys(data)) delete data[key];
-    Object.assign(data, snapshot);
+    for (const key of changedKeys) {
+      const addedSince = Array.isArray(data[key]) && idsAfter.has(key) ? data[key].filter((item) => item?.id && !idsAfter.get(key).has(item.id)) : [];
+      if (key in before) data[key] = Array.isArray(before[key]) ? [...before[key], ...addedSince] : before[key];
+      else delete data[key];
+    }
     saveData();
+    applyLook(); // a color or text size may have changed back
   };
 }
 
-// Returns { results: [{ summary } | { problem } | { pending: action }], undo | null }.
+function putBackData(before) {
+  for (const key of Object.keys(data)) delete data[key];
+  Object.assign(data, before);
+  saveData();
+}
+
+// Returns { results: [{ summary } | { chart } | { problem } | { pending: action }], undo | null }.
 // Actions that need a tap first (crew server calls) come back as pending; run them with runConfirmedAction.
 export function runActions(actions) {
-  const restoreData = takeDataSnapshot();
+  const before = structuredClone(data);
   const results = [];
-  for (const action of actions.slice(0, 25)) {
+  for (const action of actions.slice(0, MOST_ACTIONS)) {
     const tool = tools[action?.do];
     if (!tool) { results.push({ problem: "I skipped an action I don't know." }); continue; }
     if (tool.needsConfirm) { results.push({ pending: action, label: describeAction(action) }); continue; }
-    try { results.push({ summary: tool.run(action) }); } catch (error) { results.push({ problem: error.message }); }
+    const beforeThisOne = structuredClone(data);
+    try {
+      const outcome = tool.run(action);
+      results.push(tool.isReadOnly ? outcome : { summary: outcome });
+    } catch (error) {
+      putBackData(beforeThisOne); // never half of an action
+      results.push({ problem: error.message });
+    }
   }
-  const didChangeAnything = results.some((result) => result.summary);
-  return { results, undo: didChangeAnything ? restoreData : null };
+  if (actions.length > MOST_ACTIONS) results.push({ problem: `I stopped after ${MOST_ACTIONS} changes. Ask me for the rest.` });
+  return { results, undo: makeUndo(before) };
 }
 
 export async function runConfirmedAction(action) {
@@ -222,5 +351,6 @@ export async function runConfirmedAction(action) {
 
 const describeAction = (action) => ({
   create_crew: "Start a new crew", join_crew: `Join crew ${action.code}`, leave_crew: `Leave crew ${action.code}`,
+  send_cheer: `Send ${action.to} ${action.emoji ?? "💪"}`, share_workout: `${action.on === false ? "Stop sharing" : "Share"} "${action.name}" with your crew`,
   rename_crew: `Rename crew ${action.code} to "${action.name}"`, use_grace_pass: `Use the grace pass for crew ${action.code}`,
 }[action.do] ?? action.do);
