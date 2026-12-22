@@ -16,6 +16,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **Log workout:** pick a type (Lift, Run, Bike, Swim, Basketball, Other, or your own) and the fields change. Duration, how it felt (1-5), a note, and a 24-hour backfill.
 - **History:** newest first, grouped by day in Central time
 - **Workouts:** save a named workout like Push Day, with targets, notes and supersets per exercise. Quick-add shows your last weights. The ones on your plan come first
+- **Workout builder:** name, type and one list. Tap an exercise for number wheels (sets, reps or time, weight, rest), hold and drag to reorder, swipe left to remove. Ready-made workouts to start from, supersets, swaps, notes, and a time worked out for you
 - **Plan:** a Mon-Sun week grid, or just a list of workouts for any order and any day. The plan builder has drag and drop, templates, and weeks that differ from the usual one. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
 - **Touch:** swipe a workout right for done, left for edit and delete, or press and hold for everything. Deletes have Undo and stay in Recently deleted for 30 days
 - **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size
@@ -31,6 +32,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
 | `search.js` | The one search and where each result goes |
 | `plan-builder.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
+| `workout-builder.js`, `wheel-picker.js` | The workout builder and its number wheels |
 | `supersets.js` | Exercises done back to back |
 | `row-gestures.js`, `action-menu.js`, `haptics.js` | Swipes, the press and hold menu, and the tap feel |
 | `trash.js`, `undo-toast.js` | Delete with Undo, and Recently deleted |

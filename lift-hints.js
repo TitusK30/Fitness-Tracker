@@ -33,8 +33,13 @@ export function listLastTimeSets() {
   return lastSets;
 }
 
+const describeHold = (seconds) => (seconds < 60 ? `${seconds} sec` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} min`);
+
+// "3 × 10 · 135 lb" for one exercise, whether it's last time's or a plan's.
 export function describeLastTime(exerciseSet) {
-  const setsAndReps = exerciseSet.sets && exerciseSet.reps ? `${exerciseSet.sets} × ${exerciseSet.reps}` : exerciseSet.sets ? `${exerciseSet.sets} sets` : exerciseSet.reps ? `${exerciseSet.reps} reps` : "";
+  const eachSet = exerciseSet.seconds_per_set ? describeHold(exerciseSet.seconds_per_set) : exerciseSet.reps; // "45 sec" for a plank, or the reps
+  const setsAndReps = exerciseSet.sets && eachSet ? `${exerciseSet.sets} × ${eachSet}` : exerciseSet.sets ? `${exerciseSet.sets} sets`
+    : exerciseSet.seconds_per_set ? eachSet : exerciseSet.reps ? `${exerciseSet.reps} reps` : "";
   return [setsAndReps, exerciseSet.weight_lbs ? formatWeight(exerciseSet.weight_lbs) : ""].filter(Boolean).join(" · ");
 }
 
@@ -57,10 +62,22 @@ export function refreshLiftHints(liftLine) {
   lastButton.hidden = !lastSet || !describeLastTime(lastSet);
   if (lastSet) { lastButton.textContent = `Last ${describeLastTime(lastSet)}`; lastButton._lastSet = lastSet; }
 
-  const plates = listPlatesPerSide(Number(liftLine.querySelector(".weight-input").value), getBarWeight());
+  const platesHtml = describePlates(Number(liftLine.querySelector(".weight-input").value));
   const plateButton = hints.querySelector(".plate-button");
-  plateButton.hidden = !plates;
-  if (plates) plateButton.innerHTML = `${plates.join(" · ")} <small>a side · ${getBarWeight()} bar</small>`;
+  plateButton.hidden = !platesHtml;
+  plateButton.innerHTML = platesHtml;
+}
+
+// "45 · 10 a side · 45 bar" for a weight in the unit on screen, or "" when the plates can't make it.
+export function describePlates(totalWeight) {
+  const plates = listPlatesPerSide(totalWeight, getBarWeight());
+  return plates ? `${plates.join(" · ")} <small>a side · ${getBarWeight()} bar</small>` : "";
+}
+
+// 45 → 35 → 25 → 45
+export function switchToNextBar() {
+  const { bars, barStorageName } = getGym();
+  localStorage.setItem(barStorageName, String(bars[(bars.indexOf(getBarWeight()) + 1) % bars.length]));
 }
 
 export function attachLiftHints(liftLine) {
@@ -80,11 +97,9 @@ export function attachLiftHints(liftLine) {
     refreshLiftHints(liftLine);
     navigator.vibrate?.(8);
   });
-  // Tap the plates to switch the bar (45 → 35 → 25 → 45).
+  // Tap the plates to switch the bar.
   liftLine.querySelector(".plate-button").addEventListener("click", () => {
-    const { bars, barStorageName } = getGym();
-    const nextBar = bars[(bars.indexOf(getBarWeight()) + 1) % bars.length];
-    localStorage.setItem(barStorageName, String(nextBar));
+    switchToNextBar();
     refreshLiftHints(liftLine);
   });
 }

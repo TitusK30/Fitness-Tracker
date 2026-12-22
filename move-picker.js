@@ -143,6 +143,19 @@ export function describeMoveEquipment(move) {
   return "Bodyweight";
 }
 
+// A name for a list of moves by what they mostly train: "Legs", "Chest & Shoulders", "Full Body".
+// Each move counts for the first muscle it lists.
+export function nameMainMuscles(moves) {
+  const moveCountByGroup = new Map();
+  for (const move of moves) {
+    const firstTag = listMoveMuscleTags(move)[0];
+    const groupName = MUSCLE_GROUPS.find((muscleGroup) => muscleGroup.muscles.some((muscle) => muscle.tags.includes(firstTag)))?.name ?? "Full body";
+    moveCountByGroup.set(groupName, (moveCountByGroup.get(groupName) ?? 0) + 1);
+  }
+  const groupNames = [...moveCountByGroup.entries()].sort((first, second) => second[1] - first[1]).map(([groupName]) => groupName);
+  return groupNames.length > 2 || groupNames.includes("Full body") ? "Full Body" : groupNames.join(" & ");
+}
+
 // Short words people type for equipment.
 const SEARCH_SHORTHAND = { db: "dumbbell", bb: "barbell", kb: "kettlebell", bw: "bodyweight", rdl: "romanian", ohp: "overhead", pec: "chest", tib: "tibialis" };
 
@@ -166,9 +179,10 @@ const ALTERNATIVES_SHOWN = 15;
 
 // onPick gets { name, moveId }. The picker closes itself after a pick, unless isMultiPick (then each tap adds one more).
 // alternativesTo: an exercise name; the list starts with moves that work the same muscles.
-export function openMovePicker(onPick, { title = "Pick an exercise", isMultiPick = false, alternativesTo = null } = {}) {
+// whenClosed runs once the picker is gone, whether or not anything was picked.
+export function openMovePicker(onPick, { title = "Pick an exercise", isMultiPick = false, alternativesTo = null, whenClosed = null } = {}) {
   whenMovePicked = onPick;
-  pickerOptions = { isMultiPick, alternativesTo };
+  pickerOptions = { isMultiPick, alternativesTo, whenClosed };
   pickedCount = 0;
   element("move-picker-title").textContent = title;
   element("move-picker-done").hidden = !isMultiPick;
@@ -184,6 +198,7 @@ function closeMovePicker() {
   element("move-picker").hidden = true;
   element("move-picker-list").innerHTML = "";
   whenMovePicked = null;
+  pickerOptions.whenClosed?.();
 }
 
 function drawMovePicker() {

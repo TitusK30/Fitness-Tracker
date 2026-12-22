@@ -1,8 +1,11 @@
-// Changing the order of exercises in the workout sheet (log form and saved-workout editor).
-// Two ways: drag the ⠿ grip on a card, or tap the ▲ ▼ buttons.
-// The saved order is simply the order of the cards on screen (collectTypeDetails reads them top to bottom).
+// Changing the order of exercises, in the log form (.lift-line) and the workout builder (.build-row).
+// Drag the grip on a card, or tap the ▲ ▼ buttons. In the builder you can also hold a row anywhere and then drag it.
+// The saved order is simply the order of the cards on screen, read top to bottom.
 
-const SCROLL_AREA_ID = "log-sheet";
+const CARD_SELECTOR = ".lift-line, .build-row";
+const SCROLL_AREA_SELECTOR = "#log-sheet, #builder-sheet";
+const HOLD_MILLISECONDS = 280;     // holding a row this long picks it up
+const MOVEMENT_THAT_ENDS_A_HOLD = 8;
 const EDGE_ZONE_PIXELS = 70;       // finger this close to the top/bottom edge scrolls the sheet
 const FASTEST_SCROLL_PER_FRAME = 14;
 const SLIDE_MILLISECONDS = 180;
@@ -54,7 +57,7 @@ let fingerListYAtStart = 0;     // finger position inside the list (counts scrol
 let autoScrollFrame = null;
 
 function getScrollArea() {
-  return document.getElementById(SCROLL_AREA_ID);
+  return draggedCard.closest(SCROLL_AREA_SELECTOR);
 }
 
 function getFingerYInsideList() {
@@ -89,7 +92,8 @@ function autoScrollNearEdges() {
   const scrollArea = getScrollArea();
   const header = scrollArea.querySelector(".sheet-header");
   const topEdge = header ? header.getBoundingClientRect().bottom : 0;
-  const bottomEdge = window.innerHeight;
+  const bottomBar = scrollArea.querySelector(".popup-bar");
+  const bottomEdge = bottomBar ? bottomBar.getBoundingClientRect().top : window.innerHeight;
 
   let scrollStep = 0;
   if (latestFingerY < topEdge + EDGE_ZONE_PIXELS) {
@@ -105,13 +109,27 @@ function autoScrollNearEdges() {
   autoScrollFrame = requestAnimationFrame(autoScrollNearEdges);
 }
 
-function startDrag(event) {
+let heldRow = null;                // a finger resting on a row: { timer, pointerId, startX, startY }
+
+function forgetHeldRow() {
+  clearTimeout(heldRow?.timer);
+  heldRow = null;
+}
+
+function pressCard(event) {
+  if (draggedCard || !event.isPrimary) return;
   const grip = event.target.closest(".line-grip");
-  if (!grip || draggedCard) return;
-  event.preventDefault();
-  draggedCard = grip.closest(".lift-line");
+  if (grip) { event.preventDefault(); startDrag(grip, event); return; }
+  const row = event.target.closest(".build-row");
+  if (!row || event.target.closest(".swipe-strip")) return;
+  forgetHeldRow();
+  heldRow = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, timer: setTimeout(() => { forgetHeldRow(); startDrag(row, event); }, HOLD_MILLISECONDS) };
+}
+
+function startDrag(touchedPart, event) {
+  draggedCard = touchedPart.closest(CARD_SELECTOR);
   dragPointerId = event.pointerId;
-  grip.setPointerCapture(event.pointerId);
+  touchedPart.setPointerCapture(event.pointerId);
   document.activeElement?.blur?.(); // closes the keyboard so the sheet doesn't jump
 
   latestFingerY = event.clientY;
@@ -125,17 +143,20 @@ function startDrag(event) {
 }
 
 function moveDrag(event) {
+  if (heldRow?.pointerId === event.pointerId && Math.hypot(event.clientX - heldRow.startX, event.clientY - heldRow.startY) > MOVEMENT_THAT_ENDS_A_HOLD) forgetHeldRow();
   if (!draggedCard || event.pointerId !== dragPointerId) return;
   latestFingerY = event.clientY;
   placeDraggedCard();
 }
 
 function finishDrag(event) {
+  forgetHeldRow();
   if (!draggedCard || event.pointerId !== dragPointerId) return;
   cancelAnimationFrame(autoScrollFrame);
   const droppedCard = draggedCard;
   draggedCard = null;
   dragPointerId = null;
+  ignoreClicksUntil = event.timeStamp + 60; // letting go of a row is not a tap on it
 
   // Settle into its new spot.
   const currentLift = new DOMMatrixReadOnly(getComputedStyle(droppedCard).transform).m42;
@@ -149,7 +170,17 @@ function finishDrag(event) {
   announceNewOrder(droppedCard);
 }
 
-document.addEventListener("pointerdown", startDrag);
+let ignoreClicksUntil = 0;
+window.addEventListener("click", (event) => {
+  if (event.timeStamp > ignoreClicksUntil) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, { capture: true });
+
+// Once a row is picked up, the finger moves the row and not the page.
+document.addEventListener("touchmove", (event) => { if (draggedCard) event.preventDefault(); }, { passive: false });
+
+document.addEventListener("pointerdown", pressCard);
 document.addEventListener("pointermove", moveDrag);
 document.addEventListener("pointerup", finishDrag);
 document.addEventListener("pointercancel", finishDrag);

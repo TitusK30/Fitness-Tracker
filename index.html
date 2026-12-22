@@ -74,7 +74,30 @@
     </div>
   </div>
 
-  <!-- Log sheet: slides up to log a workout, or to build a saved workout -->
+  <!-- Workout builder: name, type and exercises of a saved workout (filled in by workout-builder.js) -->
+  <div id="builder-sheet" hidden>
+    <header class="sheet-header">
+      <label class="builder-name">
+        <input id="builder-name-input" class="display-title" type="text" maxlength="40" placeholder="New workout" autocomplete="off" enterkeyhint="done" aria-label="Workout name" data-has-clear-button="true">
+        <i data-icon="edit"></i>
+      </label>
+      <button type="button" id="builder-close-button" class="close-button" aria-label="Close"><i data-icon="close"></i></button>
+    </header>
+    <div class="sheet-body">
+      <div id="builder-facts"></div>
+      <div id="builder-types"><div id="builder-type-strip"></div></div>
+      <div id="builder-body"></div>
+    </div>
+    <div class="popup-bar">
+      <p id="builder-message" class="error"></p>
+      <div class="builder-bar-buttons">
+        <button type="button" id="builder-add-button" data-build="add"><i data-icon="plus"></i>Exercise</button>
+        <button type="button" id="builder-save-button" class="primary-button">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log sheet: slides up to log a workout -->
   <div id="log-sheet" hidden>
     <form id="log-form">
       <header class="sheet-header">
@@ -84,7 +107,6 @@
 
       <div class="sheet-body">
         <div id="todays-plan-chips" hidden></div>
-        <input id="saved-workout-name-input" placeholder="Workout name, like Push Day" maxlength="40" hidden>
 
         <div id="type-chips" class="chips"></div>
         <div id="new-type-row" class="card" hidden>
@@ -122,11 +144,6 @@
           <div id="race-check-fields" hidden></div>
 
           <input id="note-input" placeholder="Note (optional)" maxlength="200">
-        </div>
-
-        <div id="builder-links" class="session-sheet-links" hidden>
-          <button type="button" id="duplicate-workout-button" class="quiet-button accent">Duplicate</button>
-          <button type="button" id="delete-workout-button" class="quiet-button danger">Delete</button>
         </div>
       </div>
       <div class="popup-bar">
