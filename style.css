@@ -138,29 +138,76 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #tab-bar button.selected { color: var(--blue); }
 #tab-bar button.selected .tab-icon { background: color-mix(in srgb, var(--blue) 18%, transparent); }
 
-/* ---------- Side menu (three-bar button) ---------- */
+/* ---------- Side menu (three-bar button): you on top, the tabs, then the quiet rest ---------- */
 #side-menu {
   position: fixed; inset: 0; z-index: 30;
   background: rgba(0, 0, 0, 0.55);
-  transition: background 0.25s, visibility 0.25s;
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  transition: background 0.3s, backdrop-filter 0.3s, visibility 0.3s;
 }
-#side-menu.side-menu-closed { background: transparent; visibility: hidden; }
+#side-menu, #side-menu * { touch-action: pan-y; } /* sideways is ours: push the menu away with a finger */
+#side-menu.side-menu-closed { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; visibility: hidden; }
 #side-menu-panel {
-  position: absolute; top: 0; bottom: 0; left: 0; width: min(78vw, 300px);
-  display: flex; flex-direction: column; gap: 4px;
-  padding: calc(env(safe-area-inset-top) + 24px) 12px calc(env(safe-area-inset-bottom) + 24px);
+  position: absolute; top: 0; bottom: 0; left: 0; width: min(82vw, 320px);
+  display: flex; flex-direction: column;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
   overflow-y: auto;
-  background: var(--card); border-right: 1px solid var(--card-edge);
-  transition: transform 0.25s ease-out;
+  background: var(--card); border-radius: 0 28px 28px 0;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.45);
+  transition: transform 0.34s var(--ease-out);
 }
-#side-menu.side-menu-closed #side-menu-panel { transform: translateX(-100%); }
-#side-menu-panel button {
-  display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 10px; border-radius: 14px;
-  font-size: calc(19px * var(--text-scale)); font-weight: 600; color: var(--muted); text-align: left;
+#side-menu.side-menu-closed #side-menu-panel { transform: translateX(-100%); box-shadow: none; }
+
+#side-menu-me {
+  flex: none; color: #fff;
+  padding: calc(env(safe-area-inset-top) + 18px) 18px 18px;
+  border-radius: 0 0 28px 0;
+  background:
+    radial-gradient(110% 90% at 100% 40%, color-mix(in srgb, var(--header-band-light) 88%, white), transparent 65%),
+    linear-gradient(170deg, var(--header-band-light), var(--header-band));
 }
-#side-menu-panel button.selected { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); }
-#side-menu-panel .tab-icon { width: 40px; }
-#side-menu-panel .tab-icon svg { width: 25px; height: 25px; }
+.side-menu-me-row { display: flex; align-items: center; gap: 6px; }
+.side-menu-name { flex: 1; min-width: 0; min-height: 60px; display: flex; align-items: center; gap: 12px; text-align: left; }
+.side-menu-name > span:last-child { flex: 1; min-width: 0; }
+.side-menu-name strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 calc(23px * var(--text-scale))/1.15 "Barlow Semi Condensed", "Barlow", sans-serif; }
+.side-menu-name small { display: block; margin-top: 2px; font-size: calc(14px * var(--text-scale)); color: rgba(255, 255, 255, 0.78); }
+#side-menu-me .avatar-ring-fill { stroke: #fff; filter: none; }
+#side-menu-me .avatar-badge { border-color: var(--header-band-light); }
+.side-menu-flame { flex: none; width: 48px; height: 52px; margin-right: -6px; display: grid; place-items: center; }
+#side-menu-me .week-dots { margin-top: 14px; }
+#side-menu-me .week-dots i:not(.on, .today) { background: rgba(255, 255, 255, 0.24); opacity: 1; }
+#side-menu-me .week-dots i.today:not(.on) { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75); }
+
+#side-menu-tabs { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 10px; }
+.side-menu-row {
+  position: relative; width: 100%; min-height: 54px; padding: 6px 10px; border-radius: 18px;
+  display: flex; align-items: center; gap: 14px; text-align: left;
+  font-size: calc(18px * var(--text-scale)); font-weight: 600;
+  transition: transform 0.35s var(--spring), background-color 0.2s;
+}
+.side-menu-row:active, .side-menu-name:active, .side-menu-flame:active { transform: scale(0.97); transition-duration: 0.08s; }
+.side-menu-row .tab-icon { flex: none; width: 40px; height: 40px; border-radius: 13px; color: var(--row-color); background: color-mix(in srgb, var(--row-color) 16%, transparent); }
+.side-menu-row .tab-icon svg { width: 23px; height: 23px; }
+/* The tab you are on: its row glows in its own color and its icon fills in */
+.side-menu-row.selected { background: color-mix(in srgb, var(--row-color) 15%, transparent); }
+.side-menu-row.selected .tab-icon { color: var(--card); background: var(--row-color); }
+
+#side-menu-more { margin: auto 12px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+#side-menu-more .side-menu-row { min-height: 46px; font-size: calc(16px * var(--text-scale)); color: var(--muted); }
+#side-menu-more .icon { flex: none; width: 22px; height: 22px; margin: 0 9px; }
+#side-menu-trash-count { margin-left: auto; }
+
+#side-menu.is-opening #side-menu-tabs > * { animation: side-menu-row-in 0.42s var(--ease-out) both; }
+#side-menu.is-opening #side-menu-tabs > :nth-child(2) { animation-delay: 0.03s; }
+#side-menu.is-opening #side-menu-tabs > :nth-child(3) { animation-delay: 0.06s; }
+#side-menu.is-opening #side-menu-tabs > :nth-child(4) { animation-delay: 0.09s; }
+#side-menu.is-opening #side-menu-tabs > :nth-child(5) { animation-delay: 0.12s; }
+#side-menu.is-opening #side-menu-tabs > :nth-child(6) { animation-delay: 0.15s; }
+@keyframes side-menu-row-in { from { opacity: 0; transform: translateX(-22px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #side-menu, #side-menu-panel { transition: none; }
+  #side-menu.is-opening #side-menu-tabs > * { animation: none; }
+}
 
 /* ---------- Cards ---------- */
 .card {
@@ -1237,12 +1284,12 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
   .goal-details, .goal-details-inner { transition: none; }
 }
 
-/* ---------- Backup box (bottom of the side menu) ---------- */
-#side-menu-tabs { display: flex; flex-direction: column; gap: 4px; }
-#backup-box { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--card-edge); display: flex; flex-direction: column; gap: 6px; }
-#backup-box h3 { margin: 0 10px; font-size: calc(14px * var(--text-scale)); color: var(--muted); text-transform: uppercase; }
-#side-menu-panel #backup-box button { min-height: 44px; font-size: calc(17px * var(--text-scale)); }
-#backup-message, #backup-box small { margin: 0 10px; font-size: calc(14px * var(--text-scale)); color: var(--muted); }
+/* ---------- Backup sheet (side menu) ---------- */
+.backup-sheet { display: flex; flex-direction: column; gap: 8px; }
+.backup-sheet p { margin: 4px 0 8px; }
+.backup-sheet .primary-button { margin: 0; }
+#backup-message { text-align: center; }
+#backup-message:empty { display: none; }
 #backup-confirm-buttons { display: flex; flex-direction: column; gap: 4px; }
 
 /* Saved workout (KOT Hard, Strength …) attached to a race D#: tap to fold open its moves */
@@ -1471,8 +1518,6 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .trash-list { margin-top: 8px; }
 .trash-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .trash-empty { padding: 28px 0; text-align: center; color: var(--muted); }
-#side-menu-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--card-edge); display: flex; flex-direction: column; }
-#side-menu-panel #side-menu-more button { min-height: 46px; font-size: calc(17px * var(--text-scale)); }
 
 /* ============================================================
    Building workouts
