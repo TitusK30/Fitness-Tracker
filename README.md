@@ -21,7 +21,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size
 - **Moves:** animated stick figures for each exercise. Tap any exercise to watch it, pause, or slow it down
 - **Streak:** a flame on Today with your streak in weeks. Tap it to set days a week, mark "out this week", and see milestones (4, 8, 12, 26, 52 weeks)
-- **Crew:** friends with one shared flame. Rings fill toward each person's goal, Mon-Sun dots, 👊 nudges, 🔥 💪 reactions, a monthly 🛟 grace pass, and a "share workout details" toggle
+- **Crew:** friends with one shared flame that fills as the week gets done. One screen: who worked out today and who hasn't, rings toward each person's goal, Mon-Sun dots, one-tap 👊 nudges, 🔥 💪 reactions, a monthly 🛟 grace pass, and a "share workout details" toggle
 
 ## Files
 | File | What it does |
