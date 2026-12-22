@@ -45,16 +45,3 @@ export function toShownSwimRep(yards) {
 export function toShownSwimPace(minutesPer100Yards) {
   return isMetricSwim() ? minutesPer100Yards * YARDS_PER_METER : minutesPer100Yards;
 }
-
-// A number box that shows one unit and saves another. The saved number is remembered with the box,
-// so opening and saving a workout without touching the box never nudges it by a rounding.
-export function fillUnitInput(input, storedValue, toShown) {
-  input.value = storedValue == null ? "" : toShown(storedValue);
-  input.dataset.storedValue = storedValue ?? "";
-  input.dataset.shownValue = input.value;
-}
-export function readUnitInput(input, toStored) {
-  if (!input.value) return null;
-  if (input.dataset.storedValue && input.value === input.dataset.shownValue) return Number(input.dataset.storedValue);
-  return toStored(Number(input.value)) || null;
-}

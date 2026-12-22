@@ -12,7 +12,8 @@ import {
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
 } from "./plan-progression.js";
 import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
-import { buildFigureStageHtml, redrawCurrentTab, openLogSheetPrefilled, logAsPlanned } from "./app.js";
+import { buildFigureStageHtml, redrawCurrentTab } from "./app.js";
+import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { buildFoldHtml, toggleFold } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);

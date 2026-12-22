@@ -1,5 +1,6 @@
 // All goal, award and personal-record math lives here, so every screen shows the same numbers.
 // Nothing in this file draws anything; goal-screens.js does the drawing.
+import { listEverySet } from "./set-by-set.js";
 import { data, findActivityType, getSwimYards, isSwimType, POOL_LAP_YARDS, SPORT_COLORS } from "./store.js";
 import { getCentralDate, getTodayCentralDate, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
 import { getMondayOfDate, computePersonalStreak } from "./streaks.js";
@@ -178,9 +179,11 @@ export function measureGoal(goal, workouts = data.workouts) {
     // With "3 sets", a workout's number is its 3rd best qualifying set (lines can repeat a set: "3 × 5").
     const bestPerWorkout = workouts.map((workout) => {
       const qualifyingValues = (workout.details?.exercise_sets ?? [])
-        .filter((exerciseSet) => exerciseSet[fieldName] && isSameExercise(exerciseSet.exercise_name, goal.exerciseName) && meetsSetConditions(goal, exerciseSet))
+        .filter((exerciseSet) => isSameExercise(exerciseSet.exercise_name, goal.exerciseName))
         // A line of "3 × 5 @ 185" is three sets.
-        .flatMap((exerciseSet) => Array(Math.max(exerciseSet.sets ?? 1, 1)).fill(exerciseSet[fieldName]))
+        .flatMap(listEverySet)
+        .filter((eachSet) => eachSet[fieldName] && meetsSetConditions(goal, eachSet))
+        .map((eachSet) => eachSet[fieldName])
         .sort((first, second) => second - first);
       return qualifyingValues[setsNeeded - 1] ?? null;
     });
