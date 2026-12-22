@@ -17,6 +17,11 @@ function slideFromOldSpot(card, oldTop) {
   );
 }
 
+// Tells the workout sheet the order changed (supersets are checked again).
+function announceNewOrder(card) {
+  card.dispatchEvent(new CustomEvent("lines-reordered", { bubbles: true }));
+}
+
 // ---------- ▲ ▼ buttons ----------
 
 document.addEventListener("click", (event) => {
@@ -34,6 +39,7 @@ document.addEventListener("click", (event) => {
   slideFromOldSpot(card, cardOldTop);
   slideFromOldSpot(neighborCard, neighborOldTop);
   navigator.vibrate?.(8);
+  announceNewOrder(card);
 });
 
 // ---------- Drag by the grip ----------
@@ -140,6 +146,7 @@ function finishDrag(event) {
     [{ transform: `translateY(${currentLift}px) scale(1.02)` }, { transform: "translateY(0) scale(1)" }],
     { duration: SLIDE_MILLISECONDS, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
   );
+  announceNewOrder(droppedCard);
 }
 
 document.addEventListener("pointerdown", startDrag);

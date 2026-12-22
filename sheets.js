@@ -15,6 +15,8 @@ const POPUPS = [
   { overlayId: "log-sheet",    movingPartSelector: null, closeButtonSelector: "#cancel-log-button",           dragBarParentSelector: ".sheet-header" },
   { overlayId: "goal-sheet",   movingPartSelector: null, closeButtonSelector: "[data-goal-action='cancel-goal']", dragBarParentSelector: ".sheet-header" },
   { overlayId: "race-sheet",   movingPartSelector: null, closeButtonSelector: "[data-race-action='cancel-setup']", dragBarParentSelector: ".sheet-header" },
+  { overlayId: "plan-sheet",   movingPartSelector: null, closeButtonSelector: "[data-builder-action='cancel']", dragBarParentSelector: ".sheet-header" },
+  { overlayId: "settings-sheet", movingPartSelector: null, closeButtonSelector: "[data-setting='close']", dragBarParentSelector: ".sheet-header" },
 ];
 
 const DRAG_DISTANCE_THAT_CLOSES = 110;   // pixels pulled down

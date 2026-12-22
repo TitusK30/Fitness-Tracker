@@ -3,28 +3,29 @@
 // All the math is in race-plan.js; rows, rings and the details sheet are in session-list.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, SPORT_COLORS } from "./store.js";
+import { getSwimUnit, toShownSwim, toStoredSwim, toShownSwimPace } from "./units.js";
 import { getTodayCentralDate, getCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 import {
   RACE_TYPES, getEffectiveWeeks, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace,
   undoChange, reviewFinishedWeeks, projectFinish, getGoalSplits, makeRacePlanDraft,
-  saveRacePlan, removeRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
+  saveRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
   getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession,
 } from "./race-plan.js";
 import { redrawCurrentTab, openLogSheetPrefilled, logAsPlanned, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
-import { buildRingAttributes } from "./ring-animation.js";
-import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
+import { deleteWithUndo } from "./trash.js";
+import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, buildWeekLinkHtml, toggleFold, rememberSessionItem } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
 
 const SPORT_LOOKS = {
-  swim:     { label: "Swim",     color: SPORT_COLORS.swim, moveId: "swim" },
-  bike:     { label: "Bike",     color: SPORT_COLORS.bike, moveId: "bike" },
-  run:      { label: "Run",      color: SPORT_COLORS.run, moveId: "run" },
-  strength: { label: "Strength", color: SPORT_COLORS.strength, moveId: null },
-  saved:    { label: "KOT",      color: SPORT_COLORS.kot, moveId: null },
+  swim:     { label: "Swim",     get color() { return SPORT_COLORS.swim; }, moveId: "swim" },
+  bike:     { label: "Bike",     get color() { return SPORT_COLORS.bike; }, moveId: "bike" },
+  run:      { label: "Run",      get color() { return SPORT_COLORS.run; }, moveId: "run" },
+  strength: { label: "Strength", get color() { return SPORT_COLORS.strength; }, moveId: null },
+  saved:    { label: "KOT",      get color() { return SPORT_COLORS.kot; }, moveId: null },
 };
 const PACE_LABELS = { on: "On track", ahead: "Ahead" };
 
@@ -106,6 +107,7 @@ function makeRaceSessionItem(session, weekProgress, { canLog }) {
     detail: [describeSessionSize(session), goal?.lowMinutes && formatMinutesRange(goal.lowMinutes, goal.highMinutes), session.isOptional && "optional"].filter(Boolean).join(" · "),
     color: look.color,
     moveId: getMoveIdForSession(session),
+    savedWorkoutId: findSavedWorkoutOfSession(session)?.id ?? null,
     doneWorkout: session.workout,
     logAttributes: canLog && !session.workout ? `data-race-action="log-session" data-week="${weekNumber}" data-session-key="${session.key}"` : "",
     buildSheetHtml: () => buildRaceSheetHtml(session, goal),
@@ -132,9 +134,11 @@ function buildRaceSheetHtml(session, goal) {
 function buildSessionGoalHtml(session, goal) {
   const paceText = session.sport === "bike"
     ? `${(60 / goal.highMinutesPerUnit).toFixed(1)}–${(60 / goal.lowMinutesPerUnit).toFixed(1)} mph`
-    : `${formatRaceClock(goal.lowMinutesPerUnit)}–${formatRaceClock(goal.highMinutesPerUnit)} /${session.sport === "swim" ? "100yd" : "mi"}`;
+    : session.sport === "swim" ? `${formatRaceClock(toShownSwimPace(goal.lowMinutesPerUnit))}–${formatRaceClock(toShownSwimPace(goal.highMinutesPerUnit))} /100${getSwimUnit()}`
+    : `${formatRaceClock(goal.lowMinutesPerUnit)}–${formatRaceClock(goal.highMinutesPerUnit)} /mi`;
   const lastPaceText = goal.comparedPace == null ? ""
-    : session.sport === "bike" ? `${(60 / goal.comparedPace).toFixed(1)} mph` : formatRaceClock(goal.comparedPace);
+    : session.sport === "bike" ? `${(60 / goal.comparedPace).toFixed(1)} mph`
+    : formatRaceClock(session.sport === "swim" ? toShownSwimPace(goal.comparedPace) : goal.comparedPace);
   return `
     <div class="session-goal">
       <span>Aim for <b>${paceText}</b></span>
@@ -228,7 +232,7 @@ function buildKindRowHtml(category, weekProgress, { canLog }) {
 
   return `
     <div class="kind-group ${isOpen ? "is-expanded" : ""}">
-      <div class="session-row ${nextSession ? "" : "is-done"}" style="--type-color:${look.color}">
+      <div class="session-row ${nextSession ? "" : "is-done"}" data-row-id="${ringItem.id}" style="--type-color:${look.color}">
         <button class="session-row-main" ${hasOneSession ? `data-open-session="${items[0].id}"` : `data-race-action="toggle-kind" data-kind="${category}" aria-expanded="${isOpen}"`}>
           ${buildSoftFigureHtml(getMoveIdForSession(nextSession ?? sessions[0]), look.color)}
           <span class="session-row-text">
@@ -309,7 +313,8 @@ function buildProjectionHtml(racePlan) {
 
   const neededTexts = projection.warnings.map(({ sport, now, needed }) => {
     if (sport === "bike") return `bike ${needed.toFixed(1)} mph, now ${now.toFixed(1)}`;
-    return `${sport} ${formatRaceClock(needed)} /${sport === "swim" ? "100yd" : "mi"}, now ${formatRaceClock(now)}${sport === "run" && projection.speeds.isRunPaceGuessed ? " (a guess)" : ""}`;
+    if (sport === "swim") return `swim ${formatRaceClock(toShownSwimPace(needed))} /100${getSwimUnit()}, now ${formatRaceClock(toShownSwimPace(now))}`;
+    return `${sport} ${formatRaceClock(needed)} /mi, now ${formatRaceClock(now)}${sport === "run" && projection.speeds.isRunPaceGuessed ? " (a guess)" : ""}`;
   });
 
   return `
@@ -347,13 +352,7 @@ export function getRaceToday() {
     items: [...usualToday, ...doneToday].map(makeItem),
     nextItem: nextSession ? makeItem(nextSession) : null,
     isWeekDone,
-    weekLinkHtml: `
-      <button class="week-link" data-action="go-tab" data-tab="week">
-        <span>This week</span>
-        <span class="week-link-bar"><span ${buildRingAttributes("week-link", weekProgress.doneSessionCount / weekProgress.requiredSessionCount)} style="width:${(weekProgress.doneSessionCount / weekProgress.requiredSessionCount) * 100}%"></span></span>
-        <span class="week-link-count"><b>${weekProgress.doneSessionCount}</b> of ${weekProgress.requiredSessionCount}</span>
-        <span class="chevron">›</span>
-      </button>`,
+    weekLinkHtml: buildWeekLinkHtml(weekProgress.doneSessionCount, weekProgress.requiredSessionCount),
   };
 }
 
@@ -489,7 +488,7 @@ function drawRaceSetup() {
   const startingPointHtml = `
     <div class="race-start-row" style="--sport-color:${SPORT_LOOKS.swim.color}">
       <span class="race-leg-figure">${buildFigureSvg("swim", { isStill: true })}</span>
-      ${buildSmallStepperHtml("baseline.swimYards", baseline.swimYards, "yd", 100)}
+      ${buildSmallStepperHtml("baseline.swimYards", toShownSwim(baseline.swimYards), getSwimUnit(), 100)}
       ${buildSmallStepperHtml("baseline.swimMinutes", baseline.swimMinutes, "min", 1)}
     </div>
     <div class="race-start-row" style="--sport-color:${SPORT_LOOKS.bike.color}">
@@ -556,14 +555,16 @@ function stepDraftField(field, step) {
   const holder = second ? raceDraft[first] : raceDraft;
   const key = second ?? first;
   const startValue = holder[key] ?? (key === "runMinutesPerMile" ? 12 - step : 0);
-  setDraftField(field, startValue + step);
+  if (field === "baseline.swimYards") setDraftField(field, toStoredSwim(toShownSwim(startValue) + step));
+  else setDraftField(field, startValue + step);
 }
 
 // A typed number or time on the setup sheet.
 element("race-sheet-body").addEventListener("number-typed", (event) => {
   const { key, value, isDone } = event.detail;
   if (!raceDraft || !key.startsWith("race:")) return;
-  setDraftField(key.slice("race:".length), value);
+  const field = key.slice("race:".length);
+  setDraftField(field, field === "baseline.swimYards" ? toStoredSwim(value) : value);
   if (isDone) drawRaceSetup();
 });
 
@@ -643,10 +644,8 @@ document.addEventListener("click", (event) => {
     if (raceAction === "pick-goal") raceDraft.goalMinutes = actionButton.dataset.goal === "time" ? (raceDraft.goalMinutes ?? Math.round(projectFinish(raceDraft).totalMinutes * 0.85 / 5) * 5) : null;
     if (raceAction === "step") { stepDraftField(actionButton.dataset.field, Number(actionButton.dataset.step)); navigator.vibrate?.(8); }
     if (raceAction === "remove-plan") {
-      if (!confirm("Remove the race plan? Your logged workouts stay.")) return;
-      removeRacePlan();
       closeRaceSetup();
-      redrawCurrentTab();
+      deleteWithUndo("race-plan");
       return;
     }
     drawRaceSetup();
@@ -662,10 +661,7 @@ document.addEventListener("click", (event) => {
   if (raceAction === "toggle-race-day") { isRaceDayOpen = !isRaceDayOpen; toggleFold(actionButton, isRaceDayOpen); return; }
   if (raceAction === "move-log") moveWorkoutToNextSession(Number(actionButton.dataset.week), actionButton.dataset.sessionKey);
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);
-  if (raceAction === "remove-plan") {
-    if (!confirm("Remove the race plan? Your logged workouts stay.")) return;
-    removeRacePlan();
-  }
+  if (raceAction === "remove-plan") { deleteWithUndo("race-plan"); return; }
   redrawCurrentTab();
 });
 

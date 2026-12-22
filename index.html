@@ -26,6 +26,10 @@
   <div id="side-menu" class="side-menu-closed" aria-hidden="true">
     <div id="side-menu-panel">
       <nav id="side-menu-tabs"></nav>
+      <div id="side-menu-more">
+        <button data-more="settings">Settings</button>
+        <button data-more="trash">Recently deleted</button>
+      </div>
       <div id="backup-box">
         <h3>Backup</h3>
         <button data-backup-action="save">Save my data</button>
@@ -53,6 +57,7 @@
       <p id="move-sheet-muscles" class="muted"></p>
       <p id="move-sheet-target" class="move-target" hidden></p>
       <button type="button" id="mark-done-button" class="primary-button" hidden>Mark as done</button>
+      <button type="button" id="swap-move-button" class="quiet-button accent" hidden></button>
     </div>
   </div>
 
@@ -115,8 +120,15 @@
           <input id="note-input" placeholder="Note (optional)" maxlength="200">
         </div>
 
+        <div id="builder-links" class="session-sheet-links" hidden>
+          <button type="button" id="duplicate-workout-button" class="quiet-button accent">Duplicate</button>
+          <button type="button" id="delete-workout-button" class="quiet-button danger">Delete</button>
+        </div>
+
         <p id="log-message" class="error"></p>
       </div>
+      <!-- Building a saved workout: Save stays at the bottom of the screen -->
+      <div id="builder-bar" class="builder-bar" hidden><button type="submit" class="primary-button">Save workout</button></div>
     </form>
   </div>
 
@@ -140,11 +152,31 @@
     <div id="race-sheet-body" class="sheet-body"></div>
   </div>
 
+  <!-- Plan builder: a week grid or a workout list (filled in by plan-builder.js) -->
+  <div id="plan-sheet" hidden>
+    <header class="sheet-header">
+      <button type="button" class="text-button" data-builder-action="cancel">Cancel</button>
+      <h2>Plan</h2>
+      <span class="sheet-header-space"></span>
+    </header>
+    <div id="plan-sheet-body" class="sheet-body"></div>
+  </div>
+
+  <!-- Settings: colors, Today cards, units, text size (filled in by settings-screens.js) -->
+  <div id="settings-sheet" hidden>
+    <header class="sheet-header">
+      <span class="sheet-header-space"></span>
+      <h2>Settings</h2>
+      <button type="button" class="text-button strong" data-setting="close">Done</button>
+    </header>
+    <div id="settings-sheet-body" class="sheet-body"></div>
+  </div>
+
   <!-- Move picker: every move with its stick figure, narrowed by search and the filter sheet (move-picker.js) -->
   <div id="move-picker" hidden>
     <div class="picker-panel">
       <header class="picker-header">
-        <h2 class="display-title">Pick an exercise</h2>
+        <h2 id="move-picker-title" class="display-title">Pick an exercise</h2>
         <button type="button" class="close-button" data-picker-close aria-label="Close">✕</button>
       </header>
       <div class="search-row">
@@ -152,6 +184,7 @@
         <span id="move-picker-filter-slot"></span>
       </div>
       <div id="move-picker-list"></div>
+      <button type="button" id="move-picker-done" class="primary-button" data-picker-close hidden>Done</button>
     </div>
   </div>
 

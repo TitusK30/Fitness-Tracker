@@ -1,0 +1,217 @@
+// Settings (side menu): colors, what Today shows, units, text size. Saved in data.settings, applied right away.
+import { data, saveData, SPORT_COLORS, DEFAULT_SPORT_COLORS } from "./store.js";
+import { getWeightUnit, getSwimUnit } from "./units.js";
+import { redrawCurrentTab, closeSideMenu } from "./app.js";
+import { openTrashSheet } from "./trash.js";
+import { buzz } from "./haptics.js";
+
+const settingsSheet = document.getElementById("settings-sheet");
+const settingsBody = document.getElementById("settings-sheet-body");
+const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+
+
+// ============================================================
+// The app's accent color and text size
+// ============================================================
+
+// band = the header (dark enough for white text), light = buttons and links on the dark background.
+const ACCENTS = [
+  { id: "blue",   name: "Blue",   light: "#3d9be9", band: "#0d407a", bandLight: "#1559a3" },
+  { id: "teal",   name: "Teal",   light: "#2fb5aa", band: "#0a4a47", bandLight: "#0f6b65" },
+  { id: "green",  name: "Green",  light: "#3dbb74", band: "#0d4a2a", bandLight: "#14693c" },
+  { id: "purple", name: "Purple", light: "#9a83f7", band: "#352480", bandLight: "#4b34ad" },
+  { id: "pink",   name: "Pink",   light: "#ee7ebb", band: "#6b1f4c", bandLight: "#922b68" },
+  { id: "orange", name: "Orange", light: "#f59a3c", band: "#71370a", bandLight: "#964a10" },
+  { id: "gray",   name: "Gray",   light: "#9fb2c1", band: "#23313c", bandLight: "#364855" },
+];
+
+const SMALLEST_TEXT_PERCENT = 90;
+const LARGEST_TEXT_PERCENT = 130;
+
+const getAccent = () => ACCENTS.find((accent) => accent.id === data.settings.accentId) ?? ACCENTS[0];
+const getTextPercent = () => data.settings.textPercent ?? 100;
+
+export function applyLook() {
+  const accent = getAccent();
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--blue", accent.light);
+  rootStyle.setProperty("--header-band", accent.band);
+  rootStyle.setProperty("--header-band-light", accent.bandLight);
+  rootStyle.setProperty("--text-scale", getTextPercent() / 100);
+  document.querySelector('meta[name="theme-color"]').content = accent.bandLight;
+}
+applyLook();
+
+
+// ============================================================
+// What Today shows, in your order
+// ============================================================
+
+const TODAY_CARDS = [
+  { id: "plan", name: "Today's workouts" },
+  { id: "recap", name: "Weekly recap" },
+  { id: "totals", name: "This week's totals" },
+  { id: "goals", name: "Goals" },
+];
+
+// [{ id, name, isHidden }]. A card added in a later version shows up at the end.
+function getTodayCards() {
+  const savedCards = (data.settings.todayCards ?? []).filter((saved) => TODAY_CARDS.some((card) => card.id === saved.id));
+  const missingCards = TODAY_CARDS.filter((card) => !savedCards.some((saved) => saved.id === card.id));
+  return [...savedCards, ...missingCards].map(({ id, isHidden = false }) => ({ ...TODAY_CARDS.find((card) => card.id === id), isHidden }));
+}
+
+export function getShownTodayCardIds() {
+  return getTodayCards().filter((card) => !card.isHidden).map((card) => card.id);
+}
+
+function saveTodayCards(cards) {
+  data.settings.todayCards = cards.map(({ id, isHidden }) => ({ id, isHidden }));
+}
+
+
+// ============================================================
+// Drawing
+// ============================================================
+
+const SPORT_NAMES = { strength: "Lift", run: "Run", bike: "Bike", swim: "Swim", kot: "KOT", basketball: "Basketball", other: "Other" };
+const SWATCHES = ["#2382e0", "#159c92", "#1fa35b", "#7a9e1f", "#c99a12", "#ee8a1f", "#d4572b", "#e0457b", "#c84f94", "#6c4ee6", "#6f8596"];
+let openSectionId = null;   // one section open at a time
+let openColorKey = null;    // the sport whose swatches are showing
+
+// Built-in sports, then any types you added yourself.
+function getColorRows() {
+  return [
+    ...Object.keys(SPORT_NAMES).map((key) => ({ key, name: SPORT_NAMES[key], color: SPORT_COLORS[key] })),
+    ...data.customActivityTypes.map((activityType) => ({ key: activityType.id, name: activityType.name, color: activityType.color })),
+  ];
+}
+
+function buildSwatchesHtml(action, pickedColor) {
+  return `<div class="settings-swatches">${SWATCHES.map((color) => `
+    <button type="button" class="${color === pickedColor ? "is-picked" : ""}" style="--swatch:${color}" data-setting="${action}" data-color="${color}" aria-label="${color}"></button>`).join("")}</div>`;
+}
+
+function buildColorsHtml() {
+  return `
+    <p class="sheet-label">App</p>
+    <div class="settings-swatches">${ACCENTS.map((accent) => `
+      <button type="button" class="${accent === getAccent() ? "is-picked" : ""}" style="--swatch:${accent.light}" data-setting="accent" data-accent="${accent.id}" aria-label="${accent.name}"></button>`).join("")}</div>
+    <p class="sheet-label">Sports</p>
+    ${getColorRows().map((row) => `
+      <button type="button" class="settings-row" data-setting="open-color" data-key="${row.key}" aria-expanded="${row.key === openColorKey}">
+        <span class="settings-dot" style="background:${row.color}"></span><span class="settings-row-name">${escapeHtml(row.name)}</span>
+      </button>
+      ${row.key === openColorKey ? buildSwatchesHtml("sport-color", row.color) : ""}`).join("")}
+    <button type="button" class="quiet-button accent" data-setting="reset-colors">Back to the usual colors</button>`;
+}
+
+function buildTodayCardsHtml() {
+  const cards = getTodayCards();
+  return cards.map((card, cardIndex) => `
+    <div class="settings-row">
+      <span class="settings-row-name">${card.name}</span>
+      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="-1" ${cardIndex === 0 ? "disabled" : ""} aria-label="Move ${card.name} up">▲</button>
+      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="1" ${cardIndex === cards.length - 1 ? "disabled" : ""} aria-label="Move ${card.name} down">▼</button>
+      <button type="button" class="settings-switch" role="switch" aria-checked="${!card.isHidden}" data-setting="toggle-card" data-index="${cardIndex}" aria-label="Show ${card.name}"><span class="switch ${card.isHidden ? "" : "on"}"></span></button>
+    </div>`).join("");
+}
+
+function buildUnitsHtml() {
+  const choice = (settingName, unit, label, current) => `<button type="button" class="${unit === current ? "selected" : ""}" data-setting="unit" data-name="${settingName}" data-unit="${unit}">${label}</button>`;
+  return `
+    <p class="sheet-label">Weights</p>
+    <div class="segmented">${choice("weightUnit", "lb", "Pounds", getWeightUnit())}${choice("weightUnit", "kg", "Kilograms", getWeightUnit())}</div>
+    <p class="sheet-label">Swims</p>
+    <div class="segmented">${choice("swimUnit", "yd", "Yards", getSwimUnit())}${choice("swimUnit", "m", "Meters", getSwimUnit())}</div>
+    <p class="muted">Past workouts switch over too. Nothing is lost if you switch back.</p>`;
+}
+
+function buildTextSizeHtml() {
+  return `
+    <div class="text-size-row">
+      <span class="text-size-small">A</span>
+      <input id="text-size-slider" type="range" min="${SMALLEST_TEXT_PERCENT}" max="${LARGEST_TEXT_PERCENT}" step="5" value="${getTextPercent()}" aria-label="Text size">
+      <span class="text-size-large">A</span>
+    </div>`;
+}
+
+const SECTIONS = [
+  { id: "colors", label: "Colors", describe: () => getAccent().name, buildHtml: buildColorsHtml },
+  { id: "today", label: "Today screen", describe: () => `${getShownTodayCardIds().length} of ${TODAY_CARDS.length} cards`, buildHtml: buildTodayCardsHtml },
+  { id: "units", label: "Units", describe: () => `${getWeightUnit()}, ${getSwimUnit()}`, buildHtml: buildUnitsHtml },
+  { id: "text", label: "Text size", describe: () => `${getTextPercent()}%`, buildHtml: buildTextSizeHtml },
+];
+
+function drawSettings() {
+  settingsBody.innerHTML = `
+    <div class="card fold-card">${SECTIONS.map((section) => `
+      <div class="fold ${section.id === openSectionId ? "is-expanded" : ""}">
+        <button type="button" class="fold-toggle" data-setting="open-section" data-section="${section.id}" aria-expanded="${section.id === openSectionId}">
+          <span class="fold-label">${section.label}</span><span class="fold-value" data-value-of="${section.id}">${section.describe()}</span><span class="chevron">›</span>
+        </button>
+        ${section.id === openSectionId ? `<div class="settings-section">${section.buildHtml()}</div>` : ""}
+      </div>`).join("")}
+    </div>`;
+}
+
+
+// ============================================================
+// Taps
+// ============================================================
+
+document.getElementById("side-menu-more").addEventListener("click", (event) => {
+  const moreButton = event.target.closest("[data-more]");
+  if (!moreButton) return;
+  closeSideMenu();
+  if (moreButton.dataset.more === "trash") { openTrashSheet(); return; }
+  openSectionId = null;
+  drawSettings();
+  settingsSheet.hidden = false;
+  settingsSheet.scrollTop = 0;
+});
+
+settingsSheet.addEventListener("click", (event) => {
+  const settingButton = event.target.closest("[data-setting]");
+  if (!settingButton) return;
+  const { setting, index, step, color, key } = settingButton.dataset;
+
+  if (setting === "close") { settingsSheet.hidden = true; return; }
+  if (setting === "open-section") { openSectionId = openSectionId === settingButton.dataset.section ? null : settingButton.dataset.section; openColorKey = null; }
+  if (setting === "open-color") openColorKey = openColorKey === key ? null : key;
+  if (setting === "accent") data.settings.accentId = settingButton.dataset.accent;
+  if (setting === "sport-color") {
+    const customType = data.customActivityTypes.find((activityType) => activityType.id === openColorKey);
+    if (customType) customType.color = color;
+    else {
+      SPORT_COLORS[openColorKey] = color;
+      data.settings.sportColors = { ...data.settings.sportColors, [openColorKey]: color };
+    }
+  }
+  if (setting === "reset-colors") {
+    delete data.settings.accentId;
+    delete data.settings.sportColors;
+    Object.assign(SPORT_COLORS, DEFAULT_SPORT_COLORS);
+  }
+  if (setting === "unit") data.settings[settingButton.dataset.name] = settingButton.dataset.unit;
+  if (setting === "toggle-card" || setting === "move-card") {
+    const cards = getTodayCards();
+    if (setting === "toggle-card") cards[index].isHidden = !cards[index].isHidden;
+    else cards.splice(Number(index) + Number(step), 0, ...cards.splice(Number(index), 1));
+    saveTodayCards(cards);
+  }
+  saveData();
+  applyLook();
+  buzz();
+  drawSettings();
+  redrawCurrentTab();
+});
+
+// The slider changes the text live while you drag it.
+settingsSheet.addEventListener("input", (event) => {
+  if (event.target.id !== "text-size-slider") return;
+  data.settings.textPercent = Number(event.target.value);
+  saveData();
+  applyLook();
+  settingsSheet.querySelector('[data-value-of="text"]').textContent = `${getTextPercent()}%`;
+});

@@ -5,6 +5,7 @@ import { data, saveData, getAllActivityTypes, getSwimYards } from "./store.js";
 import { buildTools, describeCrewsForModel, findNextOpenRaceSession as findNextOpenSessionIn } from "./chat-tools.js";
 import { getTodayCentralDate, getCentralDate, getTodayCentralDayOfWeek } from "./dates.js";
 import { MOVES } from "./figures.js";
+import { isListPlan, getListIds } from "./plan-schedule.js";
 import {
   RACE_TYPES, getCurrentWeekNumber, getWeekProgress, getEffectiveWeeks, getOverallPace, getWeekPace,
   projectFinish, getRaceLegs, describeSessionAmount,
@@ -96,7 +97,9 @@ export function buildAppSnapshot() {
     today: todayDate, weekday: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][getTodayCentralDayOfWeek() - 1],
     activityTypes: getAllActivityTypes().map((type) => ({ id: type.id, name: type.name })),
     savedWorkouts: data.savedWorkouts.map((savedWorkout) => ({ name: savedWorkout.name, type: savedWorkout.activityTypeId, exercises: savedWorkout.targetDetails?.exercise_sets?.map((set) => set.exercise_name) })),
-    weeklyPlan: Object.fromEntries(Object.entries(data.plan?.days ?? {}).map(([dayOfWeek, ids]) => [dayOfWeek, [].concat(ids).map((id) => data.savedWorkouts.find((each) => each.id === id)?.name)])),
+    planKind: isListPlan() ? "list, any order" : "week grid",
+    planList: getListIds().map((id) => data.savedWorkouts.find((each) => each.id === id)?.name),
+    weeklyPlan: isListPlan() ? {} : Object.fromEntries(Object.entries(data.plan?.days ?? {}).map(([dayOfWeek, ids]) => [dayOfWeek, [].concat(ids).map((id) => data.savedWorkouts.find((each) => each.id === id)?.name)])),
     goals: (data.goals ?? []).map((goal) => ({ id: goal.id, kind: goal.kind, exercise: goal.exerciseName, activity: goal.activityTypeId, target: goal.target, deadline: goal.deadlineDate })),
     crews: describeCrewsForModel(),
     last12Workouts: [...data.workouts].sort((a, b) => b.performedAt.localeCompare(a.performedAt)).slice(0, 12).map(describeWorkoutForModel),
@@ -118,6 +121,7 @@ Allowed actions (each is one object in the list; use only these, and only what t
 ${Object.values(tools).map((tool) => "- " + tool.help).join("\n")}
 Prefer these exercise names when they fit: ${KNOWN_LIFT_NAMES().join(", ")}.
 For questions about race progress or how much to improve, use racePlan: compare projected speeds to goal leg minutes, say the gap in plain units (minutes per mile, mph, minutes per 100 yd) and whether the pace is on track. Mon to Sun weeks only. If there is no racePlan say so.
+Weights in the data and in actions are always pounds, and swims are always yards. The person reads ${data.settings.weightUnit === "kg" ? "kilograms" : "pounds"} and ${data.settings.swimUnit === "m" ? "meters" : "yards"}: convert when you talk to them and when you fill in an action.
 You may also answer general fitness questions (what is a good mile time, how to train) from general knowledge, briefly, with no actions block. When asked what pace to hit in N weeks, give a realistic target: today's speed improved by about 1% per week (never more than 15% in total), next to the speed the goal needs, and say plainly if the goal speed is out of reach by then. When the person says not to do operations, leave the block out.
 If a request is unclear, ask one short question and use no actions. Do not give medical advice.
 APP DATA: ${JSON.stringify(buildAppSnapshot())}`;

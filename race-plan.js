@@ -13,6 +13,7 @@
 //     with Undo. Weeks after a change grow back toward the plan no faster than a safe weekly cap
 //     (running is the most careful). The plan never goes ABOVE the original numbers.
 import { data, saveData, newId, getSwimYards } from "./store.js";
+import { formatSwim, getSwimUnit, toShownSwimRep, toStoredSwim } from "./units.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 
 
@@ -361,10 +362,10 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
 export function describeSessionAmount(session) {
   if (session.sport === "saved") return session.savedWorkoutName;
   const formatNumber = (value) => Number(value).toLocaleString("en-US", { maximumFractionDigits: 1 });
-  if (session.reps && session.repYards) return `${session.reps} × ${session.repYards} yd`;
+  if (session.reps && session.repYards) return `${session.reps} × ${toShownSwimRep(session.repYards)} ${getSwimUnit()}`;
   if (session.reps && session.repMinutes) return `${session.reps} × ${session.repMinutes} min`;
   const upToText = (value) => (session.upTo ? `–${formatNumber(session.upTo)}` : "") + "";
-  if (session.yards) return `${formatNumber(session.yards)} yd`;
+  if (session.yards) return formatSwim(session.yards);
   if (session.miles) return `${formatNumber(session.miles)}${upToText()} mi`;
   if (session.minutes) return `${formatNumber(session.minutes)}${upToText()} min`;
   return "";
@@ -375,7 +376,7 @@ export function buildSessionLogDetails(session) {
   if (session.sport === "saved") return structuredClone(data.savedWorkouts.find((savedWorkout) => savedWorkout.id === session.savedWorkoutId)?.targetDetails ?? {});
   if (session.sport === "strength") return { exercise_sets: session.exercises.map((exercise) => ({ ...exercise })) };
   if (session.sport === "swim") {
-    const totalYards = session.yards ?? session.reps * session.repYards;
+    const totalYards = session.yards ?? toStoredSwim(session.reps * toShownSwimRep(session.repYards));
     return { yards: totalYards, stroke: "Freestyle" };
   }
   return { distance_miles: session.miles ?? null };
@@ -840,7 +841,7 @@ export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePl
     const gain = getWeeklyGain(racePlan, "bike", nowMinutesPerMile, goalMinutesPerMile, peakWeekNumber - currentWeekNumber);
     centerMinutesPerUnit = nowMinutesPerMile * Math.pow(1 - gain, weeksAhead) / 0.92; // long ride: conversational, ~92% of race speed
     windowShare = 0.06;
-    reason = gain > 0 ? `+${(gain * 100).toFixed(1)}%/wk toward ${(race.bikeMiles / (goalSplits.bike / 60)).toFixed(1)} mph` : "Conversational, don't chase speed";
+    reason = gain > 0 && goalSplits ? `+${(gain * 100).toFixed(1)}%/wk toward ${(race.bikeMiles / (goalSplits.bike / 60)).toFixed(1)} mph` : "Conversational, don't chase speed";
   } else {
     // Easy, long and brick runs: a conversational window from your own runs. No speed push.
     centerMinutesPerUnit = speeds.runMinutesPerMile + 0.5;
@@ -917,11 +918,6 @@ export function saveRacePlan(draft) {
   // Weeks that ended before the plan was set up aren't judged.
   const currentWeekNumber = getCurrentWeekNumber(data.racePlan);
   if (!isSameShape) for (let weekNumber = 1; weekNumber < currentWeekNumber; weekNumber += 1) data.racePlan.reviewedWeekNumbers.push(weekNumber);
-  saveData();
-}
-
-export function removeRacePlan() {
-  data.racePlan = null;
   saveData();
 }
 

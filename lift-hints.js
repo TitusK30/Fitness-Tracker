@@ -1,12 +1,14 @@
 // Two soft hints under each lift's numbers: what you did last time (tap to fill it in)
 // and the plates to load on each side of the bar for the weight typed.
 import { data } from "./store.js";
+import { isMetricWeight, formatWeight, toShownWeight, fillUnitInput } from "./units.js";
 
-const BAR_STORAGE_NAME = "fitness-bar-weight";
-const BAR_WEIGHTS = [45, 35, 25];
-const PLATE_WEIGHTS = [45, 35, 25, 10, 5, 2.5];
+// Bars and plates come in pounds or kilograms, whichever you train in.
+const POUND_GYM = { barStorageName: "fitness-bar-weight", bars: [45, 35, 25], plates: [45, 35, 25, 10, 5, 2.5] };
+const KILOGRAM_GYM = { barStorageName: "fitness-bar-weight-kg", bars: [20, 15, 10], plates: [25, 20, 15, 10, 5, 2.5, 1.25] };
+const getGym = () => (isMetricWeight() ? KILOGRAM_GYM : POUND_GYM);
 
-const getBarWeight = () => Number(localStorage.getItem(BAR_STORAGE_NAME)) || 45;
+const getBarWeight = () => Number(localStorage.getItem(getGym().barStorageName)) || getGym().bars[0];
 const escapeText = (text) => String(text).replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
 // The newest logged set for this exercise, or null.
@@ -20,9 +22,20 @@ export function findLastTimeSet(exerciseName) {
   return null;
 }
 
+// Every exercise you've logged with its newest set, newest first: Map(name -> set). For the exercise picker.
+export function listLastTimeSets() {
+  const lastSets = new Map();
+  for (const workout of [...data.workouts].sort((a, b) => b.performedAt.localeCompare(a.performedAt))) {
+    for (const exerciseSet of workout.details?.exercise_sets ?? []) {
+      if (!lastSets.has(exerciseSet.exercise_name)) lastSets.set(exerciseSet.exercise_name, exerciseSet);
+    }
+  }
+  return lastSets;
+}
+
 export function describeLastTime(exerciseSet) {
   const setsAndReps = exerciseSet.sets && exerciseSet.reps ? `${exerciseSet.sets} × ${exerciseSet.reps}` : exerciseSet.sets ? `${exerciseSet.sets} sets` : exerciseSet.reps ? `${exerciseSet.reps} reps` : "";
-  return [setsAndReps, exerciseSet.weight_lbs ? `${exerciseSet.weight_lbs} lb` : ""].filter(Boolean).join(" · ");
+  return [setsAndReps, exerciseSet.weight_lbs ? formatWeight(exerciseSet.weight_lbs) : ""].filter(Boolean).join(" · ");
 }
 
 // Plates for ONE side, biggest first. Returns null when the weight is under the bar or can't be made.
@@ -30,7 +43,7 @@ export function listPlatesPerSide(totalWeight, barWeight) {
   let weightPerSide = (totalWeight - barWeight) / 2;
   if (!(weightPerSide > 0)) return null;
   const plates = [];
-  for (const plate of PLATE_WEIGHTS) {
+  for (const plate of getGym().plates) {
     while (weightPerSide >= plate - 1e-9) { plates.push(plate); weightPerSide -= plate; }
   }
   return weightPerSide < 1e-9 ? plates : null;
@@ -41,7 +54,7 @@ export function refreshLiftHints(liftLine) {
   if (!hints) return;
   const lastSet = findLastTimeSet(liftLine.querySelector(".exercise-name-input").value);
   const lastButton = hints.querySelector(".last-time-button");
-  lastButton.hidden = !lastSet;
+  lastButton.hidden = !lastSet || !describeLastTime(lastSet);
   if (lastSet) { lastButton.textContent = `Last ${describeLastTime(lastSet)}`; lastButton._lastSet = lastSet; }
 
   const plates = listPlatesPerSide(Number(liftLine.querySelector(".weight-input").value), getBarWeight());
@@ -63,14 +76,15 @@ export function attachLiftHints(liftLine) {
     const { sets, reps, weight_lbs: weight } = event.currentTarget._lastSet;
     liftLine.querySelector(".sets-input").value = sets ?? "";
     liftLine.querySelector(".reps-input").value = reps ?? "";
-    liftLine.querySelector(".weight-input").value = weight ?? "";
+    fillUnitInput(liftLine.querySelector(".weight-input"), weight, toShownWeight);
     refreshLiftHints(liftLine);
     navigator.vibrate?.(8);
   });
   // Tap the plates to switch the bar (45 → 35 → 25 → 45).
   liftLine.querySelector(".plate-button").addEventListener("click", () => {
-    const nextBar = BAR_WEIGHTS[(BAR_WEIGHTS.indexOf(getBarWeight()) + 1) % BAR_WEIGHTS.length];
-    localStorage.setItem(BAR_STORAGE_NAME, String(nextBar));
+    const { bars, barStorageName } = getGym();
+    const nextBar = bars[(bars.indexOf(getBarWeight()) + 1) % bars.length];
+    localStorage.setItem(barStorageName, String(nextBar));
     refreshLiftHints(liftLine);
   });
 }
@@ -78,5 +92,5 @@ export function attachLiftHints(liftLine) {
 // For saved-workout cards: one soft line, or "".
 export function buildLastTimeLineHtml(exerciseName) {
   const lastSet = findLastTimeSet(exerciseName);
-  return lastSet ? `<span class="last-time-line">Last ${escapeText(describeLastTime(lastSet))}</span>` : "";
+  return lastSet && describeLastTime(lastSet) ? `<span class="last-time-line">Last ${escapeText(describeLastTime(lastSet))}</span>` : "";
 }

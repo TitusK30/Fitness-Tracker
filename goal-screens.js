@@ -7,13 +7,16 @@ import {
   GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalColor, getGoalUnit, getGoalSubjectName, measureGoal, measureGoalStart,
   hasStartingPoint, findStartFromLogs, getGoalStart, getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
   computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal, getSwimGoalUnit,
+  getGoalUnitLabel, toShownGoalValue, toStoredGoalValue,
 } from "./goals.js";
+import { formatWeight, isMetricWeight, getWeightUnit, getSwimUnitName, toShownWeight, toStoredWeight } from "./units.js";
 import { openMovePicker } from "./move-picker.js";
 import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart } from "./plan-progression.js";
 import { buildStartingPointHtml, readStartingPointTap, readStartingPointTyped } from "./starting-point.js";
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { popConfetti, showCheerWord } from "./crew-screens.js";
+import { deleteWithUndo } from "./trash.js";
 import { buildBestsViewHtml, buildBodyViewHtml, buildRaceForecastHtml, takeNewBestCheer } from "./insights-screens.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -63,7 +66,7 @@ export function describeGoalTarget(goal) {
   }
   const conditionsText = describeGoalConditions(goal).map((conditionText) => ` ${conditionText}`).join("");
   if (goal.kind === "showup" && goal.scope === "week") return `${goal.perWeek}×/wk${conditionsText}`;
-  return `${formatGoalValue(goal, goal.target)} ${getGoalUnit(goal)}${conditionsText}`;
+  return `${formatGoalValue(goal, goal.target)} ${getGoalUnitLabel(goal)}${conditionsText}`;
 }
 
 // The goal's extra conditions, short: "× 5 reps", "@ 135 lb", "× 3 sets", "in 24:00", "30+ min".
@@ -72,7 +75,7 @@ function describeGoalConditions(goal) {
   return (goal.conditions ?? []).filter((condition) => allowedIds.includes(condition.id)).map((condition) => {
     const value = formatNumber(condition.value);
     if (condition.id === "reps") return `× ${value} reps`;
-    if (condition.id === "weight") return `@ ${value} lb`;
+    if (condition.id === "weight") return `@ ${formatWeight(condition.value)}`;
     if (condition.id === "sets") return `× ${value} sets`;
     if (condition.id === "underMinutes") return `in ${formatMinutesAsClock(condition.value)}`;
     if (condition.id === "minMiles") return `${value}+ mi`;
@@ -212,10 +215,7 @@ export function buildGoalTrackHtml(progress, isCompleted) {
 }
 
 function deleteGoal(goalId) {
-  if (!confirm("Delete this goal?")) return;
-  data.goals = getGoals().filter((goal) => goal.id !== goalId);
-  saveData();
-  redrawCurrentTab();
+  deleteWithUndo("goal", goalId);
 }
 
 
@@ -259,10 +259,13 @@ export function buildGoalStripHtml() {
 // Awards and records
 // ============================================================
 
+// A medal's number, in kilograms for the weight ladder when you picked them.
+const formatStep = (ladder, step) => formatNumber(ladder.unit === "lb" ? Math.round(toShownWeight(step)) : step);
+
 function buildAwardsHtml() {
   const laddersHtml = computeAwardLadders().map((ladder) => {
     const medalsHtml = ladder.steps.map((step, stepIndex) => {
-      const label = ladder.stepLabels?.[stepIndex] ?? formatNumber(step);
+      const label = ladder.stepLabels?.[stepIndex] ?? formatStep(ladder, step);
       if (stepIndex < ladder.earnedStepCount) return `<span class="medal earned">${label}</span>`;
       if (stepIndex === ladder.earnedStepCount) {
         const previousStep = ladder.steps[stepIndex - 1] ?? 0;
@@ -271,12 +274,12 @@ function buildAwardsHtml() {
       }
       return `<span class="medal">${label}</span>`;
     }).join("");
-    const valueText = `${formatNumber(ladder.value)}${ladder.unit ? ` ${ladder.unit}` : ""}`;
+    const valueText = ladder.unit === "lb" ? formatWeight(ladder.value) : `${formatNumber(ladder.value)}${ladder.unit ? ` ${ladder.unit}` : ""}`;
     // Folded: figure, name, your number, and a ring filling toward the next medal. Open: the whole ladder.
     const nextStep = ladder.steps[ladder.earnedStepCount];
     const previousStep = ladder.steps[ladder.earnedStepCount - 1] ?? 0;
     const shareToNext = nextStep == null ? 1 : Math.min(Math.max((ladder.value - previousStep) / (nextStep - previousStep), 0), 1);
-    const nextLabel = nextStep == null ? "★" : ladder.stepLabels?.[ladder.earnedStepCount] ?? formatNumber(nextStep);
+    const nextLabel = nextStep == null ? "★" : ladder.stepLabels?.[ladder.earnedStepCount] ?? formatStep(ladder, nextStep);
     const isOpen = openAwardNames.has(ladder.name);
     return `
       <div class="card award-card ${isOpen ? "is-expanded" : ""}" style="--medal-color:${ladder.color}">
@@ -427,10 +430,10 @@ function buildDraftStartingPointHtml(draftGoal) {
     <p class="sheet-label">▶ Start</p>
     ${buildStartingPointHtml({
       key: "goal-start",
-      value: getGoalStart(draftGoal),
-      unit: getGoalUnit(draftGoal),
+      value: toShownGoalValue(draftGoal, getGoalStart(draftGoal)),
+      unit: getGoalUnitLabel(draftGoal),
       steps: getTargetStepSizes(),
-      fromLogsValue: findStartFromLogs(draftGoal),
+      fromLogsValue: findStartFromLogs(draftGoal) == null ? null : toShownGoalValue(draftGoal, findStartFromLogs(draftGoal)),
       isClock: draftGoal.kind === "faster",
     })}`;
 }
@@ -458,12 +461,12 @@ function suggestTarget() {
   return 50; // show up, total
 }
 
-// [small step, big step] for the target stepper.
+// [small step, big step] for the target stepper, in the unit on screen.
 function getTargetStepSizes() {
   const unit = getGoalUnit(goalDraft);
   const isTotal = goalDraft.scope === "total";
   if (goalDraft.kind === "faster") return [0.25, 1];
-  if (unit === "lb") return [5, 25];
+  if (unit === "lb") return isMetricWeight() ? [2.5, 10] : [5, 25];
   if (unit === "mi") return isTotal ? [10, 50] : [0.5, 1];
   if (unit === "yd") return isTotal ? [1000, 5000] : [50, 100];
   if (unit === "laps") return isTotal ? [50, 250] : [5, 25];
@@ -567,7 +570,7 @@ function drawGoalBuilder() {
 
   // Swim distance: yards unless you pick laps.
   const swimUnitHtml = goalDraft.kind === "farther" && isSwimType(goalDraft.activityTypeId) ? `
-    <div class="segmented">${[["yd", "Yards"], ["laps", "Laps"]].map(([swimUnit, label]) => `
+    <div class="segmented">${[["yd", getSwimUnitName()], ["laps", "Laps"]].map(([swimUnit, label]) => `
       <button type="button" class="${swimUnit === getSwimGoalUnit(goalDraft) ? "selected" : ""}" data-goal-action="pick-swim-unit" data-unit="${swimUnit}">${label}</button>`).join("")}
     </div>` : "";
 
@@ -638,12 +641,17 @@ function buildTargetPickerHtml(draftGoal) {
     <div class="big-stepper">
       <button type="button" data-goal-action="step-target" data-step="${-bigStep}">−${stepLabel(bigStep)}</button>
       <button type="button" data-goal-action="step-target" data-step="${-smallStep}">−${stepLabel(smallStep)}</button>
-      <div class="big-stepper-middle">${valueHtml}<small>${isClock ? "" : getGoalUnit(goalDraft)}</small></div>
+      <div class="big-stepper-middle">${valueHtml}<small>${isClock ? "" : getGoalUnitLabel(goalDraft)}</small></div>
       <button type="button" data-goal-action="step-target" data-step="${smallStep}">+${stepLabel(smallStep)}</button>
       <button type="button" data-goal-action="step-target" data-step="${bigStep}">+${stepLabel(bigStep)}</button>
     </div>
     ${bestSoFar != null ? `<p class="target-hint ${isAlreadyThere ? "already" : ""}">Best ${formatGoalValue(draftGoal, bestSoFar)}${isAlreadyThere ? " ✓" : ""}</p>` : ""}`;
 }
+
+// The "at this weight" condition is saved in pounds and shown in your unit.
+const toShownCondition = (conditionId, value) => (conditionId === "weight" ? toShownWeight(value) : value);
+const toStoredCondition = (conditionId, shownValue) => (conditionId === "weight" ? toStoredWeight(shownValue) : shownValue);
+const getConditionSteps = (conditionType) => (conditionType.id === "weight" && isMetricWeight() ? [2.5, 10] : conditionType.steps);
 
 // Each added condition is a small stepper with an ✕; the "+" chips add the ones not used yet.
 function buildConditionsHtml() {
@@ -654,17 +662,17 @@ function buildConditionsHtml() {
   const rowsHtml = goalDraft.conditions.map((condition) => {
     const conditionType = findGoalCondition(condition.id);
     const stepLabel = (step) => (conditionType.isClock ? (step < 1 ? `${step * 60}s` : `${step}m`) : formatNumber(step));
-    const stepButtons = (sign) => (sign < 0 ? [...conditionType.steps].reverse() : conditionType.steps).map((step) => `
+    const stepButtons = (sign) => (sign < 0 ? [...getConditionSteps(conditionType)].reverse() : getConditionSteps(conditionType)).map((step) => `
       <button type="button" data-goal-action="step-condition" data-condition-id="${condition.id}" data-step="${sign * step}">${sign < 0 ? "−" : "+"}${stepLabel(step)}</button>`).join("");
     // A single − / + sits next to the number, with an empty slot outside it, so every row lines up.
     const emptySlot = conditionType.steps.length === 1 ? "<span></span>" : "";
     const typedKey = `goal-condition:${condition.id}`;
-    const valueHtml = conditionType.isClock ? buildTypedClockHtml(typedKey, condition.value) : buildTypedNumberHtml(typedKey, condition.value);
+    const valueHtml = conditionType.isClock ? buildTypedClockHtml(typedKey, condition.value) : buildTypedNumberHtml(typedKey, toShownCondition(condition.id, condition.value));
     return `
       <div class="condition-row">
         <span class="condition-name">${conditionType.label}</span>
         ${emptySlot}${stepButtons(-1)}
-        <span class="condition-value"><b>${valueHtml}</b><small>${conditionType.isClock || conditionType.unit === conditionType.label.toLowerCase() ? "" : conditionType.unit}</small></span>
+        <span class="condition-value"><b>${valueHtml}</b><small>${conditionType.isClock || conditionType.unit === conditionType.label.toLowerCase() ? "" : condition.id === "weight" ? getWeightUnit() : conditionType.unit}</small></span>
         ${stepButtons(1)}${emptySlot}
         <button type="button" class="condition-remove" data-goal-action="remove-condition" data-condition-id="${condition.id}" aria-label="Remove">✕</button>
       </div>`;
@@ -802,8 +810,8 @@ document.addEventListener("click", (event) => {
   }
   if (goalAction === "step-target") {
     const stepSize = Number(actionButton.dataset.step);
-    const steppedValue = Math.round((goalDraft.target + stepSize) * 100) / 100;
-    goalDraft.target = Math.max(steppedValue, Math.abs(stepSize) < 1 ? Math.abs(stepSize) : 1);
+    const steppedValue = Math.round((toShownGoalValue(goalDraft, goalDraft.target) + stepSize) * 100) / 100;
+    goalDraft.target = toStoredGoalValue(goalDraft, Math.max(steppedValue, Math.abs(stepSize) < 1 ? Math.abs(stepSize) : 1));
   }
   if (goalAction === "pick-deadline") {
     const days = actionButton.dataset.days;
@@ -818,8 +826,8 @@ document.addEventListener("click", (event) => {
   }
   if (goalAction === "step-condition") {
     const condition = goalDraft.conditions.find((eachCondition) => eachCondition.id === actionButton.dataset.conditionId);
-    const smallestStep = findGoalCondition(condition.id).steps[0];
-    condition.value = Math.max(Math.round((condition.value + Number(actionButton.dataset.step)) * 100) / 100, smallestStep);
+    const smallestStep = getConditionSteps(findGoalCondition(condition.id))[0];
+    condition.value = toStoredCondition(condition.id, Math.max(Math.round((toShownCondition(condition.id, condition.value) + Number(actionButton.dataset.step)) * 100) / 100, smallestStep));
   }
   // Drop conditions that don't fit a newly picked kind or scope.
   const allowedConditionIds = getConditionsForGoal(goalDraft).map((condition) => condition.id);
@@ -833,7 +841,7 @@ document.addEventListener("click", (event) => {
   const startTap = readStartingPointTap(event);
   if (!startTap || startTap.key !== "goal-start" || !goalDraft) return;
   navigator.vibrate?.(8);
-  setDraftStartByHand(startTap.value);
+  setDraftStartByHand(toStoredGoalValue(goalDraft, startTap.value));
 });
 
 // A typed time (target, start, "Under") or a typed condition number, read when you leave its boxes.
@@ -844,7 +852,7 @@ document.addEventListener("number-typed", (event) => {
   if (key === "goal-start") { goalDraft.startValue = value; goalDraft.isStartSetByYou = true; }
   if (key.startsWith("goal-condition:")) {
     const condition = goalDraft.conditions.find((eachCondition) => eachCondition.id === key.split(":")[1]);
-    if (condition) condition.value = Math.max(value, findGoalCondition(condition.id).steps[0]);
+    if (condition) condition.value = toStoredCondition(condition.id, Math.max(value, getConditionSteps(findGoalCondition(condition.id))[0]));
   }
   if (isDone) drawGoalBuilder();
 });
@@ -852,10 +860,10 @@ document.addEventListener("number-typed", (event) => {
 // Typing a target is optional; the number is read when you leave the box.
 document.addEventListener("change", (event) => {
   const startTyped = readStartingPointTyped(event);
-  if (startTyped?.key === "goal-start" && goalDraft) { setDraftStartByHand(startTyped.value); return; }
+  if (startTyped?.key === "goal-start" && goalDraft) { setDraftStartByHand(toStoredGoalValue(goalDraft, startTyped.value)); return; }
   if (event.target.id === "goal-target-input") {
     const typedNumber = Number(event.target.value);
-    if (typedNumber > 0) goalDraft.target = typedNumber;
+    if (typedNumber > 0) goalDraft.target = toStoredGoalValue(goalDraft, typedNumber);
     drawGoalBuilder();
   }
   if (event.target.id === "goal-deadline-input" && event.target.value) {

@@ -15,7 +15,8 @@
 import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { ensurePlan } from "./plan-schedule.js";
-import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart } from "./goals.js";
+import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart, getGoalUnitLabel } from "./goals.js";
+import { isMetricWeight, getWeightUnit, toStoredWeight, toStoredSwim, formatWeight } from "./units.js";
 
 // Goals whose numbers climb session by session. Totals and "show up" goals are split evenly instead.
 export function isRampGoal(goal) {
@@ -51,9 +52,9 @@ function isBetterThan(goal, firstValue, secondValue) {
 // The smallest change the plan makes: 5 lb, 1 rep, 0.1 mi, 25 yd, 15 seconds, 1 lap, 1 minute.
 export function getStepSize(goal) {
   const unit = getGoalUnit(goal);
-  if (unit === "lb") return 5;
+  if (unit === "lb") return isMetricWeight() ? toStoredWeight(2.5) : 5;
   if (unit === "mi") return 0.1;
-  if (unit === "yd") return 25;
+  if (unit === "yd") return toStoredSwim(25);
   if (goal.kind === "faster") return 0.25;
   return 1;
 }
@@ -319,13 +320,13 @@ export function describeSessionTarget(goal, sessionValue) {
   const setsText = `${getConditionValue(goal, "sets") ?? 3} × `; // 3 sets unless the goal says otherwise, like the log form
   if (goal.kind === "heavier") {
     const reps = getConditionValue(goal, "reps");
-    return `${setsText}${reps ?? 5} @ ${formatGoalValue(goal, sessionValue)} lb`;
+    return `${setsText}${reps ?? 5} @ ${formatGoalValue(goal, sessionValue)} ${getWeightUnit()}`;
   }
   if (goal.kind === "reps") {
     const weight = getConditionValue(goal, "weight");
-    return `${setsText}${formatGoalValue(goal, sessionValue)} reps${weight ? ` @ ${weight} lb` : ""}`;
+    return `${setsText}${formatGoalValue(goal, sessionValue)} reps${weight ? ` @ ${formatWeight(weight)}` : ""}`;
   }
   if (goal.kind === "faster") return `${goal.distanceMiles} mi in ${formatGoalValue(goal, sessionValue)}`;
   if (goal.kind === "showup") return "Show up";
-  return `${formatGoalValue(goal, sessionValue)} ${getGoalUnit(goal)}`;
+  return `${formatGoalValue(goal, sessionValue)} ${getGoalUnitLabel(goal)}`;
 }

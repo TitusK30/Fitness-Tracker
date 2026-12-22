@@ -14,6 +14,7 @@ import {
 import { getSharedWorkoutsFrom, loadCrewSharedWorkouts, copySharedWorkoutToMine } from "./shared-workouts.js";
 import { buildRingAttributes } from "./ring-animation.js";
 import "./week-share.js";
+import { buzz } from "./haptics.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -555,8 +556,8 @@ export function showCheerWord(text) {
 export function celebrateLoggedWorkout(doneDaysBefore, doneDaysAfter, isRaceWeekJustDone = false) {
   const weeklyGoal = getMyWeeklyGoal();
   const middleOfScreen = { left: innerWidth / 2, top: innerHeight * 0.55, width: 0, height: 0 };
-  navigator.vibrate?.(15);
   const isWeeklyGoalJustHit = doneDaysBefore < weeklyGoal && doneDaysAfter >= weeklyGoal;
+  buzz(isWeeklyGoalJustHit || isRaceWeekJustDone ? [15, 60, 40] : 15); // a bigger bump when the week's ring fills
   if (isWeeklyGoalJustHit || isRaceWeekJustDone) {
     popConfetti({ ...middleOfScreen, left: innerWidth * 0.25 }, 24);
     popConfetti({ ...middleOfScreen, left: innerWidth * 0.75 }, 24);
