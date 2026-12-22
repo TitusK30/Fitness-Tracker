@@ -1,21 +1,27 @@
 // Everything lives on this phone, in localStorage (like the Bible app).
 // Delete the app or clear its data and it is gone. That is by design.
 
+import { formatSwim } from "./units.js";
+
 const STORAGE_KEY = "fitness-tracker-data";
 
 // One color per sport, the same on every screen. KOT workouts are lifts with their own color.
-export const SPORT_COLORS = { swim: "#2382e0", bike: "#1fa35b", run: "#ee8a1f", strength: "#6c4ee6", kot: "#159c92" };
+// SPORT_COLORS holds the ones in use: these defaults, plus any you picked in Settings.
+export const DEFAULT_SPORT_COLORS = {
+  swim: "#2382e0", bike: "#1fa35b", run: "#ee8a1f", strength: "#6c4ee6", kot: "#159c92", basketball: "#d4572b", other: "#6f8596",
+};
+export const SPORT_COLORS = { ...DEFAULT_SPORT_COLORS };
 const NO_TYPE_COLOR = "#5b6b78";
 
 // Activity types are a list, not hardcoded in the screens. "fields" says which extra inputs
 // the log form shows: exercise_sets, distance_miles, yards (swim: yards, or laps if you pick it), stroke, activity_name.
 export const BUILT_IN_ACTIVITY_TYPES = [
-  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  color: SPORT_COLORS.strength },
-  { id: "run",        name: "Run",        fields: ["distance_miles"], color: SPORT_COLORS.run },
-  { id: "bike",       name: "Bike",       fields: ["distance_miles"], color: SPORT_COLORS.bike },
-  { id: "swim",       name: "Swim",       fields: ["yards", "stroke"], color: SPORT_COLORS.swim },
-  { id: "basketball", name: "Basketball", fields: [],                 color: "#d4572b" },
-  { id: "other",      name: "Other",      fields: ["activity_name"],  color: "#6f8596" },
+  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  get color() { return SPORT_COLORS.strength; } },
+  { id: "run",        name: "Run",        fields: ["distance_miles"], get color() { return SPORT_COLORS.run; } },
+  { id: "bike",       name: "Bike",       fields: ["distance_miles"], get color() { return SPORT_COLORS.bike; } },
+  { id: "swim",       name: "Swim",       fields: ["yards", "stroke"], get color() { return SPORT_COLORS.swim; } },
+  { id: "basketball", name: "Basketball", fields: [],                 get color() { return SPORT_COLORS.basketball; } },
+  { id: "other",      name: "Other",      fields: ["activity_name"],  get color() { return SPORT_COLORS.other; } },
 ];
 
 export const BUILT_IN_EXERCISES = [
@@ -29,9 +35,9 @@ export function getSwimYards(details) {
   return details?.yards ?? (details?.laps ?? 0) * POOL_LAP_YARDS;
 }
 
-// "1,000 yd", or "40 laps" for older swims logged only in laps.
+// "1,000 yd" (or meters), or "40 laps" for older swims logged only in laps.
 export function describeSwimDistance(details) {
-  if (details?.yards) return `${details.yards.toLocaleString("en-US")} yd`;
+  if (details?.yards) return formatSwim(details.yards);
   if (details?.laps) return `${details.laps} laps`;
   return null;
 }
@@ -53,6 +59,8 @@ function loadSavedData() {
 }
 
 export const data = loadSavedData();
+data.settings ??= {}; // colors, units, text size and Today's cards (settings-screens.js)
+Object.assign(SPORT_COLORS, data.settings.sportColors);
 
 export function saveData() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));

@@ -1,6 +1,7 @@
 // Small totals and pictures for a set of workouts: big-number tiles and a Mon-Sun activity grid.
 // Used by Today ("This week") and History (each week's totals, the 12-week grid on top).
 import { getWorkoutLook, getSwimYards } from "./store.js";
+import { getSwimUnitName, toShownSwim } from "./units.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 
 // The Monday (Central time) of the week a "YYYY-MM-DD" date falls in.
@@ -35,7 +36,7 @@ export function buildTotalsTilesHtml(totals, { isCompact = false } = {}) {
     { value: totals.workoutCount, unit: totals.workoutCount === 1 ? "workout" : "workouts" },
     totals.minutes && { value: formatMinutesShort(totals.minutes), unit: "time" },
     totals.miles && { value: Math.round(totals.miles * 10) / 10, unit: "miles" },
-    totals.swimYards && { value: totals.swimYards.toLocaleString("en-US"), unit: "yards" },
+    totals.swimYards && { value: toShownSwim(totals.swimYards).toLocaleString("en-US"), unit: getSwimUnitName().toLowerCase() },
   ].filter(Boolean);
   return `
     <div class="totals-tiles ${isCompact ? "is-compact" : ""}">

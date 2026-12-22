@@ -1,6 +1,7 @@
 // The quiet extras: new-bests feed and body log (views on the Goals tab), the race forecast line (Goals tab),
 // and the weekly recap card (Today). All soft, folded or small; none of it asks for attention.
 import { findActivityType } from "./store.js";
+import { getWeightUnit, toShownWeight, toStoredWeight } from "./units.js";
 import { getTodayCentralDate, getMondayOfThisCentralWeek } from "./dates.js";
 import { buildTotalsTilesHtml } from "./week-stats.js";
 import { formatRaceClock } from "./race-plan-screens.js";
@@ -13,6 +14,10 @@ import {
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const formatShortDate = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
 const MAX_BESTS_SHOWN = 40;
+
+// Body weight follows the lb / kg setting; tape measurements stay in inches.
+const getMeasureUnit = (measure) => (measure.unit === "lb" ? getWeightUnit() : measure.unit);
+const toShownMeasure = (measure, value) => (measure.unit === "lb" ? toShownWeight(value) : value);
 
 let selectedBodyMeasureId = "weightLbs";
 let isBodyFormOpen = false;
@@ -76,7 +81,7 @@ export function buildBodyViewHtml() {
   const measure = BODY_MEASURES.find((eachMeasure) => eachMeasure.id === selectedBodyMeasureId);
   const series = getBodySeries(measure.id);
   const latest = series.at(-1);
-  const change = series.length > 1 ? Math.round((latest.value - series[0].value) * 10) / 10 : 0;
+  const change = series.length > 1 ? Math.round((toShownMeasure(measure, latest.value) - toShownMeasure(measure, series[0].value)) * 10) / 10 : 0;
 
   const chipsHtml = measuresWithNumbers.length < 2 ? "" : `
     <div class="body-chips">
@@ -85,7 +90,7 @@ export function buildBodyViewHtml() {
   const summaryHtml = latest ? `
     ${chipsHtml}
     <div class="body-summary">
-      <b>${latest.value}</b><span>${measure.unit}</span>
+      <b>${toShownMeasure(measure, latest.value)}</b><span>${getMeasureUnit(measure)}</span>
       ${change ? `<small>${change > 0 ? "+" : "−"}${Math.abs(change)} since ${formatShortDate(series[0].date)}</small>` : ""}
     </div>
     ${buildBodyChartHtml(series, measure)}` : `<div class="insight-empty">⚖️</div>`;
@@ -95,7 +100,7 @@ export function buildBodyViewHtml() {
     <div class="body-form">
       ${BODY_MEASURES.map((eachMeasure) => `
         <label><span>${eachMeasure.label}</span>
-          <input class="body-input" data-measure="${eachMeasure.id}" type="text" inputmode="decimal" placeholder="${latestEntry?.[eachMeasure.id] ?? eachMeasure.unit}" autocomplete="off">
+          <input class="body-input" data-measure="${eachMeasure.id}" type="text" inputmode="decimal" placeholder="${latestEntry?.[eachMeasure.id] ? toShownMeasure(eachMeasure, latestEntry[eachMeasure.id]) : getMeasureUnit(eachMeasure)}" autocomplete="off">
         </label>`).join("")}
       <button class="primary-button" data-insight-action="save-body">Save</button>
     </div>` : "";
@@ -164,6 +169,7 @@ document.addEventListener("click", (event) => {
       const typedText = inputElement.value.trim();
       if (typedText) numbersByMeasureId[inputElement.dataset.measure] = Number(typedText.replace(",", "."));
     }
+    if (numbersByMeasureId.weightLbs) numbersByMeasureId.weightLbs = toStoredWeight(numbersByMeasureId.weightLbs);
     const validNumbers = Object.fromEntries(Object.entries(numbersByMeasureId).filter(([, number]) => number > 0));
     if (Object.keys(validNumbers).length) saveBodyEntry(getTodayCentralDate(), validNumbers);
     isBodyFormOpen = false;

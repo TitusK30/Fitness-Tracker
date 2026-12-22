@@ -15,6 +15,7 @@
 import { getCentralDate, getTodayCentralDate } from "./dates.js";
 import { buildFigureSvg } from "./figures.js";
 import { buildRingAttributes } from "./ring-animation.js";
+import { HAPTIC_TAP_HTML } from "./haptics.js";
 import { buildDoneAndEditButtonsHtml } from "./app.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -60,7 +61,7 @@ export function buildRingButtonHtml(item, { shareDone = item.doneWorkout ? 1 : 0
   if (item.doneWorkout) return `<button class="ring-button" data-open-session="${item.id}" aria-label="${escapeHtml(item.name)}, done">${buildCheckRingHtml(1)}</button>`;
   if (!item.logAttributes) return `<span class="ring-button is-quiet">${buildCheckRingHtml(shareDone, ringId)}</span>`;
   return `<button class="ring-button" ${item.logAttributes} data-quick="1" data-ring-id="${ringId}" data-label="${escapeHtml(item.name)}" data-color="${item.color}"
-    aria-label="Done: ${escapeHtml(item.name)}">${buildCheckRingHtml(shareDone, ringId)}</button>`;
+    aria-label="Done: ${escapeHtml(item.name)}">${buildCheckRingHtml(shareDone, ringId)}${HAPTIC_TAP_HTML}</button>`;
 }
 
 // "Today · 45 min" or "Mon · 45 min" for a finished item.
@@ -82,10 +83,14 @@ export function rememberSessionItem(item) {
   return item;
 }
 
+export function getSessionItem(itemId) {
+  return itemsById.get(itemId);
+}
+
 export function buildSessionRowHtml(item, { hasFigure = true } = {}) {
   rememberSessionItem(item);
   return `
-    <div class="session-row ${item.doneWorkout ? "is-done" : ""}" style="--type-color:${item.color}">
+    <div class="session-row ${item.doneWorkout ? "is-done" : ""}" data-row-id="${item.id}" style="--type-color:${item.color}">
       <button class="session-row-main" data-open-session="${item.id}">
         ${hasFigure ? buildSoftFigureHtml(item.moveId, item.color) : ""}
         <span class="session-row-text">
@@ -101,7 +106,7 @@ export function buildSessionRowHtml(item, { hasFigure = true } = {}) {
 export function buildFocusCardHtml(item, label) {
   rememberSessionItem(item);
   return `
-    <div class="focus-card" style="--type-color:${item.color}">
+    <div class="focus-card" data-row-id="${item.id}" style="--type-color:${item.color}">
       <button class="focus-card-main" data-open-session="${item.id}">
         <span class="focus-card-text">
           <small>${escapeHtml(label)}</small>
@@ -112,6 +117,18 @@ export function buildFocusCardHtml(item, label) {
       </button>
       ${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}
     </div>`;
+}
+
+// "This week 4 of 11 ›": opens the Plan tab.
+export function buildWeekLinkHtml(doneCount, totalCount) {
+  const shareDone = doneCount / totalCount;
+  return `
+    <button class="week-link" data-action="go-tab" data-tab="week">
+      <span>This week</span>
+      <span class="week-link-bar"><span ${buildRingAttributes("week-link", shareDone)} style="width:${shareDone * 100}%"></span></span>
+      <span class="week-link-count"><b>${doneCount}</b> of ${totalCount}</span>
+      <span class="chevron">›</span>
+    </button>`;
 }
 
 // A quiet line that folds open: icon, label, a short value, ›. toggleAttributes says which click handler opens it.

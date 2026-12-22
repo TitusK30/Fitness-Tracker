@@ -4,6 +4,10 @@ import {
   getAllExerciseNames, rememberExerciseNames,
 } from "./store.js";
 import {
+  getWeightUnit, getSwimUnitName, isMetricWeight, formatWeight,
+  toShownWeight, toStoredWeight, toShownSwim, toStoredSwim, fillUnitInput, readUnitInput,
+} from "./units.js";
+import {
   getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, getMondayOfThisCentralWeek,
   countDaysBetween, formatCentralDay, formatCentralTime, toDateTimeLocalValue, addDaysToDate,
 } from "./dates.js";
@@ -13,29 +17,40 @@ import {
 } from "./crew-screens.js";
 import { drawGoalsTab, buildGoalStripHtml, celebrateNewGoalsAndAwards } from "./goal-screens.js";
 import {
-  buildPlanGoalSectionHtml, getGoalSessionItems, findGoalTargetTextForExercise, applyGoalTargetsToDetails, getNextDateOfWeekday,
+  buildPlanGoalSectionHtml, getGoalSessionItems, findGoalTargetTextForExercise, applyGoalTargetsToDetails,
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import {
-  ensurePlan, removeDayOneToNOnce, getPlanDayIds, setPlanDayIds, removeSavedWorkoutFromPlan, describeWhereInPlan,
-  wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
+  ensurePlan, isListPlan, hasOwnWeekVersion, removeDayOneToNOnce, forgetPastWeekVersions, getPlanDayIds, setPlanDayIds,
+  getListIds, setListIds, getListProgress, isPlanEmpty, describeWhereInPlan, wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
 } from "./plan-schedule.js";
 import "./clear-buttons.js";
 import "./sheets.js";
 import "./exercise-reorder.js";
-import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml } from "./lift-hints.js";
+import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml, findLastTimeSet } from "./lift-hints.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 import {
   isRacePlanActive, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getRaceStartText,
   countSavedWorkoutInRaceWeek, resetRaceCheckFields, readRaceCheck,
 } from "./race-plan-screens.js";
 import { getRaceHintOnDate } from "./race-plan.js";
-import { buildSessionRowHtml, buildFocusCardHtml, buildFoldHtml, buildSoftFigureHtml, buildBigNumbersHtml, toggleFold, redrawOpenSessionSheet } from "./session-list.js";
+import {
+  buildSessionRowHtml, buildFocusCardHtml, buildFoldHtml, buildSoftFigureHtml, buildBigNumbersHtml, buildWeekLinkHtml, toggleFold,
+  redrawOpenSessionSheet, getSessionItem,
+} from "./session-list.js";
 import { buildRingAttributes, startRingsFromEmpty, animateRings } from "./ring-animation.js";
 import { drawChatTab } from "./chat-screens.js";
 import { buildRecapCardHtml } from "./insights-screens.js";
 import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
 import { getMondayOfDate, addUpWorkouts, buildTotalsTilesHtml, buildActivityGridHtml } from "./week-stats.js";
+import { showToast } from "./undo-toast.js";
+import { deleteWithUndo } from "./trash.js";
+import { HAPTIC_TAP_HTML, buzz } from "./haptics.js";
+import { openActionMenu } from "./action-menu.js";
+import { setRowActionsFinder } from "./row-gestures.js";
+import { cleanSupersets, getSupersetClasses, listSupersetIndexes } from "./supersets.js";
+import { openPlanBuilder } from "./plan-builder.js";
+import { getShownTodayCardIds } from "./settings-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
 const BACKFILL_WINDOW_HOURS = 24;
@@ -43,6 +58,7 @@ const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "F
 
 let currentTab = "today";
 let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built on the Plan tab
+let viewedPlanMonday = null;             // the week on the Plan tab (null = this week)
 let expandedSavedWorkoutIds = new Set(); // Workouts tab cards opened by a tap (all closed again when you switch tabs)
 let expandedHistoryWorkoutIds = new Set(); // History cards opened by a tap (same idea)
 let historyTypeFilter = "all";            // History: "all" or one activity type id
@@ -54,7 +70,7 @@ let startedFromSavedWorkoutId = null;   // set when logging a saved workout via 
 let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, sessionKey })
 let editingWorkoutId = null;            // set when ✎ editing a workout already logged (saves over it, same id)
 let startedGoalSessionGoalId = null;    // set when logging a plan goal's session for today
-let isTodayLaterOpen = false;           // the "Later" fold on Today
+const openTodayFolds = new Set();       // the folds opened on Today ("Totals and goals")
 let stayOnTodayAfterSave = false;       // a one-tap ✓ Done stays on Today instead of jumping to History
 let selectedActivityTypeId = null;
 let selectedHowItFelt = null;
@@ -94,7 +110,7 @@ function openSideMenu() {
   element("side-menu").classList.remove("side-menu-closed");
   element("side-menu").setAttribute("aria-hidden", "false");
 }
-function closeSideMenu() {
+export function closeSideMenu() {
   element("side-menu").classList.add("side-menu-closed");
   element("side-menu").setAttribute("aria-hidden", "true");
 }
@@ -127,6 +143,7 @@ function goToTab(tabName) {
   expandedHistoryWorkoutIds.clear();
   if (tabName !== "history") historyTypeFilter = "all";
   showCurrentRaceWeek();
+  viewedPlanMonday = null;
   startRingsFromEmpty();
   drawCurrentTab();
   playTabEnterAnimation();
@@ -158,11 +175,14 @@ document.addEventListener("click", (event) => {
   }
   if (action === "new-saved-workout") openSheet({ mode: "saved-workout" });
   if (action === "edit-saved-workout") openSheet({ mode: "saved-workout", savedWorkoutToEdit: findSavedWorkout(id) });
-  if (action === "delete-saved-workout") deleteSavedWorkout(id);
+  if (action === "delete-saved-workout") deleteWithUndo("saved-workout", id);
   if (action === "toggle-saved-workout") toggleSavedWorkoutCard(actionButton);
-  if (action === "delete-workout") deleteWorkout(id);
+  if (action === "delete-workout") deleteWithUndo("workout", id);
+  if (action === "save-as-template") saveAsTemplate(id);
   if (action === "edit-logged-workout") openEditWorkoutSheet(id);
-  if (action === "delete-plan") deletePlan();
+  if (action === "start-plan") openPlanBuilder({ layout: actionButton.dataset.layout, showTemplates: Boolean(actionButton.dataset.templates) });
+  if (action === "edit-plan") openPlanBuilder({ mondayDate: getViewedPlanMonday() });
+  if (action === "show-plan-week") { viewedPlanMonday = actionButton.dataset.monday; isCopyingPlanDay = false; drawCurrentTab(); }
   if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); isCopyingPlanDay = false; drawCurrentTab(); }
   if (action === "toggle-weekday-workouts") { areWeekdayWorkoutsOpen = !areWeekdayWorkoutsOpen; toggleFold(actionButton, areWeekdayWorkoutsOpen); }
   if (action === "show-saved-workout") showSavedWorkoutOnItsTab(id);
@@ -170,9 +190,11 @@ document.addEventListener("click", (event) => {
   if (action === "copy-plan-day") copyPlanDayTo(Number(actionButton.dataset.day));
   if (action === "open-plan-workout-picker") openPlanWorkoutPicker();
   if (action === "close-plan-workout-picker") closePlanWorkoutPicker();
-  if (action === "add-to-day") { closePlanWorkoutPicker(); addWorkoutToPlanDay(id); }
-  if (action === "remove-from-day") removeWorkoutFromPlanDay(Number(actionButton.dataset.index));
-  if (action === "move-up-in-day") moveWorkoutUpInPlanDay(Number(actionButton.dataset.index));
+  if (action === "add-to-day") { closePlanWorkoutPicker(); addWorkoutToPlan(id); }
+  if (action === "move-in-plan" || action === "take-off-plan") {
+    const rowActions = findSessionRowActions(id);
+    rowActions.actions.find((each) => each.id === (action === "move-in-plan" ? "move" : "delete")).run();
+  }
   if (action === "toggle-check") {
     const checkKey = actionButton.dataset.checkKey;
     toggleCheckedItem(checkKey);
@@ -181,14 +203,16 @@ document.addEventListener("click", (event) => {
     document.querySelector(`.check-circle[data-check-key="${checkKey}"]`)?.classList.add("just-tapped"); // a little pop
   }
   if (action === "toggle-today-later") {
-    isTodayLaterOpen = !isTodayLaterOpen;
-    actionButton.closest(".today-later").classList.toggle("is-expanded", isTodayLaterOpen);
-    actionButton.setAttribute("aria-expanded", isTodayLaterOpen);
+    const { fold } = actionButton.dataset;
+    const isNowOpen = !openTodayFolds.delete(fold);
+    if (isNowOpen) openTodayFolds.add(fold);
+    actionButton.closest(".today-later").classList.toggle("is-expanded", isNowOpen);
+    actionButton.setAttribute("aria-expanded", isNowOpen);
   }
   if (action === "toggle-history-card") toggleHistoryCard(actionButton);
   if (action === "filter-history") { historyTypeFilter = actionButton.dataset.type; expandedHistoryWorkoutIds.clear(); drawCurrentTab(); }
   if (action === "log-again") logWorkoutAgain(id);
-  if (action === "copy-saved-workout") copySavedWorkout(id);
+  if (action === "copy-saved-workout") duplicateSavedWorkout(id);
   if (action === "share-saved-workout") {
     const savedWorkout = findSavedWorkout(id);
     setWorkoutShared(savedWorkout, !isWorkoutShared(id)).catch(() => {}).finally(drawCurrentTab);
@@ -197,7 +221,6 @@ document.addEventListener("click", (event) => {
   if (action === "close-move") closeMoveSheet();
   if (action === "open-moves-filter") openMovesTabFilter();
   if (action === "repeat-plan") repeatPlan();
-  if (action === "undo-quick-log") undoQuickLog();
   if (action === "toggle-day-done") { toggleDateMarkedDone(actionButton.dataset.date); drawCurrentTab(); }
 });
 
@@ -241,16 +264,16 @@ function describeExerciseTarget(exerciseSet) {
   const setsAndReps = exerciseSet.sets && exerciseSet.reps ? `${exerciseSet.sets} × ${exerciseSet.reps}`
     : exerciseSet.sets ? `${exerciseSet.sets} sets`
     : exerciseSet.reps ? `${exerciseSet.reps} reps` : "";
-  const weight = exerciseSet.weight_lbs ? `${exerciseSet.weight_lbs} lb` : "";
+  const weight = exerciseSet.weight_lbs ? formatWeight(exerciseSet.weight_lbs) : "";
   return [setsAndReps, weight].filter(Boolean).join(" · ");
 }
 
 // One exercise line: figure, name, sets x reps. Tap to watch the move.
-export function buildExerciseRowHtml(exerciseSet) {
+export function buildExerciseRowHtml(exerciseSet, setIndex = 0, exerciseSets = [exerciseSet]) {
   const moveId = findMoveIdForExercise(exerciseSet.exercise_name);
   const target = describeExerciseTarget(exerciseSet);
   return `
-    <button class="exercise-row" data-action="open-move" data-move="${moveId}">
+    <button class="exercise-row ${getSupersetClasses(exerciseSets, setIndex)}" data-action="open-move" data-move="${moveId}">
       ${buildFigureStageHtml(moveId)}
       <span class="exercise-row-text">
         <strong>${escapeHtml(exerciseSet.exercise_name)}</strong>
@@ -301,26 +324,54 @@ function drawTodayTab() {
       }).join("")}
     </div>`;
 
-  const { todayHtml, hasFocus } = buildTodayFocusHtml();
+  // The cards you picked in Settings, in your order. Totals and goals next to each other share one fold.
+  const shownCardIds = getShownTodayCardIds();
+  const areTotalsAndGoalsTogether = Math.abs(shownCardIds.indexOf("totals") - shownCardIds.indexOf("goals")) === 1
+    && shownCardIds.includes("totals") && shownCardIds.includes("goals");
+  const cardBuilders = {
+    plan: () => {
+      const { todayHtml, hasFocus } = buildTodayFocusHtml();
+      return todayHtml + (hasFocus ? `<button class="add-workout-button" data-action="log-workout">+ Log something else</button>` : LOG_WORKOUT_BUTTON_HTML);
+    },
+    recap: () => buildRecapCardHtml(findNextPlannedDayText()),
+    totals: () => buildThisWeekTotalsHtml(thisWeekDates),
+    goals: () => buildGoalStripHtml(),
+  };
+  let cardsHtml = shownCardIds.includes("plan") ? "" : LOG_WORKOUT_BUTTON_HTML;
+  shownCardIds.forEach((cardId, cardIndex) => {
+    if (["plan", "recap"].includes(cardId)) { cardsHtml += cardBuilders[cardId](); return; }
+    if (!areTotalsAndGoalsTogether) { cardsHtml += buildTodayFoldHtml(cardId === "goals" ? "Goals" : "This week's totals", cardBuilders[cardId]()); return; }
+    const otherId = shownCardIds[cardIndex + 1];
+    if (["totals", "goals"].includes(otherId)) cardsHtml += buildTodayFoldHtml("Totals and goals", cardBuilders[cardId]() + cardBuilders[otherId]());
+  });
+
   return `
     ${buildHeaderBandHtml("Today", formatCentralDay(new Date()),
       `<div class="header-right">${buildTodayStreakButtonHtml()}${buildProgressRingHtml("days", activeDaysThisWeek, getMyWeeklyGoal())}</div>`, weekStripHtml)}
     <div class="tab-body">
-      ${todayHtml}
-      ${hasFocus ? `<button class="add-workout-button" data-action="log-workout">+ Log something else</button>`
-        : `<button class="primary-button" data-action="log-workout">+ Log workout</button>`}
-      ${buildRecapCardHtml(findNextPlannedDayText())}
-      <div class="today-later ${isTodayLaterOpen ? "is-expanded" : ""}">
-        <button class="today-later-toggle" data-action="toggle-today-later" aria-expanded="${isTodayLaterOpen}">
-          <span>Totals and goals</span><span class="today-later-chevron">›</span>
-        </button>
-        <div class="goal-details"><div class="goal-details-inner">${buildThisWeekTotalsHtml(thisWeekDates)}${buildGoalStripHtml()}</div></div>
-      </div>
+      ${cardsHtml}
     </div>`;
 }
 
+const LOG_WORKOUT_BUTTON_HTML = `<button class="primary-button" data-action="log-workout">+ Log workout</button>`;
+
+function buildTodayFoldHtml(label, bodyHtml) {
+  if (!bodyHtml) return "";
+  const isOpen = openTodayFolds.has(label);
+  return `
+    <div class="today-later ${isOpen ? "is-expanded" : ""}">
+      <button class="today-later-toggle" data-action="toggle-today-later" data-fold="${label}" aria-expanded="${isOpen}">
+        <span>${label}</span><span class="today-later-chevron">›</span>
+      </button>
+      <div class="goal-details"><div class="goal-details-inner">${bodyHtml}</div></div>
+    </div>`;
+}
+
+const MOST_LIST_ROWS_ON_TODAY = 3;
+
 // Today in one card: the one thing to do now, then today's other sessions as quiet rows, then a line to the whole week.
 // Everything planned for today counts the same: race sessions, plan goals, and the workouts you put on this weekday.
+// A workout list has no "today": its open workouts are offered for any day, and one done today is enough for today.
 function buildTodayFocusHtml() {
   const todayDate = getTodayCentralDate();
   const raceToday = getRaceToday();
@@ -329,24 +380,32 @@ function buildTodayFocusHtml() {
   const todaysItems = [
     ...(raceToday?.items ?? []),
     ...getGoalSessionItems(todayDate, plannedWorkouts, { canLog: true }),
-    ...plannedWorkouts.map((savedWorkout) => makeSavedWorkoutItem(savedWorkout, todayDate, { canLog: true })),
+    ...plannedWorkouts.map((savedWorkout, index) => makeSavedWorkoutItem(savedWorkout, todayDate, {
+      canLog: true, planSpot: { mondayDate: getMondayOfThisCentralWeek(), dayOfWeek: getTodayCentralDayOfWeek(), index },
+    })),
   ];
+  const listItems = isPlanOver ? [] : getListItems();
+  const openListItems = listItems.filter((item) => !item.doneWorkout);
+  const isListDone = listItems.length > 0 && openListItems.length === 0;
+  const isWeekDone = raceToday ? raceToday.isWeekDone : isListDone;
+
   const openItems = todaysItems.filter((item) => !item.doneWorkout);
-  const doneItems = todaysItems.filter((item) => item.doneWorkout);
+  const doneItems = [...todaysItems, ...listItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
   const nextItem = raceToday?.nextItem;
-  const focusItem = openItems[0] ?? (doneItems.length ? null : nextItem);
+  const focusItem = openItems[0] ?? (doneItems.length ? null : openListItems[0] ?? nextItem);
 
   let topHtml = "";
-  let rowItems = [...openItems.slice(1), ...doneItems];
+  const moreListItems = openListItems.filter((item) => item !== focusItem).slice(0, MOST_LIST_ROWS_ON_TODAY);
+  let rowItems = [...openItems.slice(1), ...moreListItems, ...doneItems];
   if (focusItem) {
-    topHtml = buildFocusCardHtml(focusItem, openItems.length ? "Today" : "Next up");
-  } else if (doneItems.length || raceToday?.isWeekDone) {
+    topHtml = buildFocusCardHtml(focusItem, openItems.length ? "Today" : focusItem === nextItem ? "Next up" : "Any day this week");
+  } else if (doneItems.length || isWeekDone) {
     topHtml = `
       <div class="all-set">
         <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 21l6 6 12-13"/></svg>
-        <h2 class="display-title">${raceToday?.isWeekDone ? "Week done" : "Done for today"}</h2>
+        <h2 class="display-title">${isWeekDone ? "Week done" : "Done for today"}</h2>
       </div>`;
-    if (nextItem) rowItems = [...doneItems, { ...nextItem, detail: `Next up · ${nextItem.detail}` }];
+    if (nextItem) rowItems = [...doneItems, ...moreListItems, { ...nextItem, detail: `Next up · ${nextItem.detail}` }];
   } else {
     return { todayHtml: buildEmptyTodayHtml(isPlanOver), hasFocus: false };
   }
@@ -357,7 +416,7 @@ function buildTodayFocusHtml() {
       <div class="card today-card">
         ${topHtml}
         ${rowItems.length ? `<div class="today-rows">${rowItems.map((item) => buildSessionRowHtml(item)).join("")}</div>` : ""}
-        ${raceToday?.weekLinkHtml ?? ""}
+        ${raceToday?.weekLinkHtml ?? (listItems.length ? buildWeekLinkHtml(listItems.length - openListItems.length, listItems.length) : "")}
       </div>`,
   };
 }
@@ -373,7 +432,7 @@ function buildEmptyTodayHtml(isPlanOver) {
       </div>`;
   }
   if (raceStartText) return buildTodayHeroHtml("sun", `Starts ${raceStartText}`, `<button class="pill-button" data-action="go-tab" data-tab="week">See week 1</button>`);
-  if (!data.plan) return buildTodayHeroHtml("sun", "Free day", `<button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>`);
+  if (isPlanEmpty()) return buildTodayHeroHtml("sun", "Free day", `<button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>`);
   return buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
 }
 
@@ -400,7 +459,7 @@ function getPlannedLookOnDate(centralDate) {
     return { tag: raceHint.isRaceDay ? "🏁" : "", isSoft: true };
   }
   const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
-  const firstPlanned = getPlannedSavedWorkouts(sundayIsZero === 0 ? 7 : sundayIsZero)[0];
+  const firstPlanned = getPlannedSavedWorkouts(sundayIsZero === 0 ? 7 : sundayIsZero, getMondayOfDate(centralDate))[0];
   return firstPlanned ? { tag: "" } : null;
 }
 
@@ -469,7 +528,7 @@ function buildNextPlannedDayHtml() {
   const todayDayOfWeek = getTodayCentralDayOfWeek();
   for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
     const dayOfWeek = ((todayDayOfWeek - 1 + daysAhead) % 7) + 1;
-    const nextSavedWorkout = getPlannedSavedWorkouts(dayOfWeek)[0];
+    const nextSavedWorkout = getPlannedSavedWorkouts(dayOfWeek, getMondayOfDate(addDaysToDate(getTodayCentralDate(), daysAhead)))[0];
     if (!nextSavedWorkout) continue;
     const dayLabel = daysAhead === 1 ? "Tomorrow" : DAY_NAMES_MONDAY_FIRST[dayOfWeek - 1].slice(0, 3);
     const typeColor = getTrainingLook(nextSavedWorkout.activityTypeId, nextSavedWorkout.name).color;
@@ -491,7 +550,7 @@ export function buildDoneAndEditButtonsHtml(actionAttributes, label, color = "#5
   const sharedAttributes = `${actionAttributes} data-label="${escapeHtml(label)}" data-color="${color}"`;
   return `
     <div class="done-edit-row">
-      <button class="done-button" ${sharedAttributes} data-quick="1">✓ Done</button>
+      <button class="done-button" ${sharedAttributes} data-quick="1">✓ Done${HAPTIC_TAP_HTML}</button>
       <button class="edit-done-button" ${sharedAttributes} aria-label="Change what you did">✎</button>
     </div>`;
 }
@@ -503,56 +562,51 @@ export function logAsPlanned(openTheFilledSheet) {
   openTheFilledSheet();
   if (!element("log-form").checkValidity()) return;
   stayOnTodayAfterSave = true;
-  quickLogUndo = { workoutCountBefore: data.workouts.length, savedBefore: JSON.stringify({ plan: data.plan, goals: data.goals, racePlan: data.racePlan }) };
+  const workoutCountBefore = data.workouts.length;
+  const savedBefore = JSON.stringify({ plan: data.plan, goals: data.goals, racePlan: data.racePlan });
   element("log-form").requestSubmit();
-  if (data.workouts.length > quickLogUndo.workoutCountBefore) showUndoToast(); else quickLogUndo = null;
-}
-
-// Undo a one-tap ✓ Done: remove only that workout and put the plan, goals and race plan back how they were.
-let quickLogUndo = null;
-let undoToastTimer = null;
-
-function showUndoToast() {
-  let toast = document.getElementById("undo-toast");
-  if (!toast) {
-    toast = document.createElement("div");
-    toast.id = "undo-toast";
-    toast.innerHTML = `<span>✓ Logged</span><button data-action="undo-quick-log">↶ Undo</button>`;
-    document.body.append(toast);
-  }
-  toast.hidden = false;
-  clearTimeout(undoToastTimer);
-  undoToastTimer = setTimeout(hideUndoToast, 8000);
-}
-
-function hideUndoToast() {
-  document.getElementById("undo-toast")?.setAttribute("hidden", "");
-  quickLogUndo = null;
-}
-
-function undoQuickLog() {
-  document.getElementById("undo-toast").hidden = true;
-  if (!quickLogUndo) return;
-  const loggedWorkout = data.workouts[quickLogUndo.workoutCountBefore];
-  data.workouts = data.workouts.filter((workout) => workout !== loggedWorkout);
-  Object.assign(data, JSON.parse(quickLogUndo.savedBefore));
-  quickLogUndo = null;
-  saveData();
-  drawCurrentTab();
+  const loggedWorkout = data.workouts[workoutCountBefore];
+  if (!loggedWorkout) return;
+  // Undo removes only that workout, and puts the plan, goals and race plan back how they were.
+  showToast("✓ Logged", { onTap: () => {
+    data.workouts = data.workouts.filter((workout) => workout !== loggedWorkout);
+    Object.assign(data, JSON.parse(savedBefore));
+    saveData();
+    drawCurrentTab();
+  } });
 }
 
 
 // ---------- A saved workout as a session item, and its moves with circles to check off ----------
 
+// "Swap" on a move changes it for today only: { date, swaps: { "savedWorkoutId:index": { from, to } } }. The saved workout stays as it is.
+function getTodaysSwap(savedWorkoutId, itemIndex, exerciseName) {
+  if (data.moveSwaps?.date !== getTodayCentralDate()) return null;
+  const swap = data.moveSwaps.swaps[makeCheckKey(savedWorkoutId, itemIndex)];
+  return swap?.from === exerciseName ? swap : null;
+}
+
+function applyTodaysSwaps(savedWorkoutId, targetDetails = {}) {
+  if (!targetDetails.exercise_sets) return targetDetails;
+  return {
+    ...targetDetails,
+    exercise_sets: targetDetails.exercise_sets.map((exerciseSet, itemIndex) => {
+      const swap = getTodaysSwap(savedWorkoutId, itemIndex, exerciseSet.exercise_name);
+      return swap ? { ...exerciseSet, exercise_name: swap.to, weight_lbs: findLastTimeSet(swap.to)?.weight_lbs ?? null, swappedFrom: swap.from } : exerciseSet;
+    }),
+  };
+}
+
 // The rows of a saved workout: one per exercise for lifts, or one row for a run, swim, ride...
 // With a sessionDate, a lift that a plan goal trains that day shows the goal's target instead.
-function getSavedWorkoutItems(savedWorkout, sessionDate = null) {
-  const targetDetails = savedWorkout.targetDetails ?? {};
+function getSavedWorkoutItems(savedWorkout, sessionDate = null, { isForToday = false } = {}) {
+  const targetDetails = isForToday ? applyTodaysSwaps(savedWorkout.id, savedWorkout.targetDetails) : savedWorkout.targetDetails ?? {};
   const exerciseSets = targetDetails.exercise_sets ?? [];
   if (exerciseSets.length) {
-    return exerciseSets.map((exerciseSet) => ({
+    return exerciseSets.map((exerciseSet, setIndex) => ({
       name: exerciseSet.exercise_name,
-      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeExerciseTarget(exerciseSet), exerciseSet.exercise_note].filter(Boolean).join(" · "),
+      supersetClasses: getSupersetClasses(exerciseSets, setIndex),
+      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeExerciseTarget(exerciseSet), exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
       moveId: findMoveIdForExercise(exerciseSet.exercise_name),
     }));
   }
@@ -577,11 +631,14 @@ function getTodaysCheckedKeys() {
   return data.checkedItems?.[getTodayCentralDate()] ?? [];
 }
 
+// Exercises in a superset check off together.
 function toggleCheckedItem(checkKey) {
   const checkedKeys = getTodaysCheckedKeys();
-  const updatedKeys = checkedKeys.includes(checkKey)
-    ? checkedKeys.filter((eachKey) => eachKey !== checkKey)
-    : [...checkedKeys, checkKey];
+  const [savedWorkoutId, itemIndex] = checkKey.split(":");
+  const exerciseSets = findSavedWorkout(savedWorkoutId)?.targetDetails?.exercise_sets ?? [];
+  const tappedKeys = listSupersetIndexes(exerciseSets, Number(itemIndex)).map((index) => makeCheckKey(savedWorkoutId, index));
+  const updatedKeys = checkedKeys.filter((eachKey) => !tappedKeys.includes(eachKey));
+  if (!checkedKeys.includes(checkKey)) updatedKeys.push(...tappedKeys);
   data.checkedItems = { [getTodayCentralDate()]: updatedKeys };
   saveData();
 }
@@ -589,11 +646,11 @@ function toggleCheckedItem(checkKey) {
 // The moves of a saved workout: figure, name, target, and (today) a circle to check each one off as you go.
 export function buildMoveChecklistHtml(savedWorkout, { isCheckable = false, sessionDate = null } = {}) {
   const checkedKeys = getTodaysCheckedKeys();
-  const rowsHtml = getSavedWorkoutItems(savedWorkout, sessionDate).map((item, itemIndex) => {
+  const rowsHtml = getSavedWorkoutItems(savedWorkout, sessionDate, { isForToday: isCheckable }).map((item, itemIndex) => {
     const checkKey = makeCheckKey(savedWorkout.id, itemIndex);
     const isChecked = isCheckable && checkedKeys.includes(checkKey);
     return `
-      <div class="plan-row ${isChecked ? "is-checked" : ""}">
+      <div class="plan-row ${isChecked ? "is-checked" : ""} ${item.supersetClasses ?? ""}">
         <button class="exercise-row" data-action="open-move" data-move="${item.moveId}" data-target="${escapeHtml(item.target)}" ${isCheckable ? `data-check-key="${checkKey}"` : ""}>
           ${buildFigureStageHtml(item.moveId)}
           <span class="exercise-row-text">
@@ -601,14 +658,14 @@ export function buildMoveChecklistHtml(savedWorkout, { isCheckable = false, sess
             ${item.target ? `<span class="muted">${escapeHtml(item.target)}</span>` : ""}
           </span>
         </button>
-        ${isCheckable ? `<button class="check-circle" data-action="toggle-check" data-check-key="${checkKey}" aria-label="Check off">${isChecked ? "✓" : ""}</button>` : ""}
+        ${isCheckable ? `<button class="check-circle" data-action="toggle-check" data-check-key="${checkKey}" aria-label="Check off">${isChecked ? "✓" : ""}${HAPTIC_TAP_HTML}</button>` : ""}
       </div>`;
   }).join("");
   return `<div class="exercise-list">${rowsHtml}</div>`;
 }
 
 // "4 moves · 20 min", or "6 mi · 30 min" for a run, ride or swim.
-function describeSavedWorkoutSize(savedWorkout) {
+export function describeSavedWorkoutSize(savedWorkout) {
   const moveCount = savedWorkout.targetDetails?.exercise_sets?.length ?? 0;
   return [
     moveCount ? `${moveCount} ${moveCount === 1 ? "move" : "moves"}` : getSavedWorkoutItems(savedWorkout)[0].target,
@@ -616,16 +673,19 @@ function describeSavedWorkoutSize(savedWorkout) {
   ].filter(Boolean).join(" · ");
 }
 
-function getMoveIdForSavedWorkout(savedWorkout) {
+export function getMoveIdForSavedWorkout(savedWorkout) {
   return getSavedWorkoutItems(savedWorkout)[0].moveId;
 }
 
 // A saved workout planned for a date, in the shape session-list.js draws.
-function makeSavedWorkoutItem(savedWorkout, sessionDate, { canLog = false, idSuffix = "", sheetButtonsHtml = "" } = {}) {
-  const doneWorkout = data.workouts.find((workout) => workout.savedWorkoutId === savedWorkout.id && getCentralDate(workout.performedAt) === sessionDate) ?? null;
+// planSpot says where it sits on the plan (see "Moving workouts around the plan"). A list hands over its own doneWorkout: any day this week counts.
+function makeSavedWorkoutItem(savedWorkout, sessionDate, { canLog = false, planSpot, doneWorkout = findSavedWorkoutLogOnDate(savedWorkout.id, sessionDate) }) {
   const isToday = sessionDate === getTodayCentralDate();
+  const itemId = `saved:${savedWorkout.id}:${sessionDate}:${planSpot.listIndex ?? planSpot.index}`;
   return {
-    id: `saved:${savedWorkout.id}:${sessionDate}${idSuffix}`,
+    id: itemId,
+    savedWorkoutId: savedWorkout.id,
+    planSpot,
     name: savedWorkout.name,
     detail: describeSavedWorkoutSize(savedWorkout),
     color: getTrainingLook(savedWorkout.activityTypeId, savedWorkout.name).color,
@@ -633,8 +693,16 @@ function makeSavedWorkoutItem(savedWorkout, sessionDate, { canLog = false, idSuf
     doneWorkout,
     logAttributes: canLog && !doneWorkout ? `data-action="start-saved-workout" data-id="${savedWorkout.id}"` : "",
     buildSheetHtml: () => (savedWorkout.targetDetails?.exercise_sets?.length ? buildMoveChecklistHtml(savedWorkout, { isCheckable: isToday && !doneWorkout, sessionDate }) : ""),
-    sheetButtonsHtml: `${sheetButtonsHtml}<button class="quiet-button accent" data-action="show-saved-workout" data-id="${savedWorkout.id}" data-closes-sheet>Open in Workouts ›</button>`,
+    sheetButtonsHtml: `
+      ${currentTab === "week" && !doneWorkout ? `
+        <button class="quiet-button accent" data-action="move-in-plan" data-id="${itemId}" data-closes-sheet>Move</button>
+        <button class="quiet-button accent" data-action="take-off-plan" data-id="${itemId}" data-closes-sheet>Take off</button>` : ""}
+      <button class="quiet-button accent" data-action="show-saved-workout" data-id="${savedWorkout.id}" data-closes-sheet>Open in Workouts ›</button>`,
   };
+}
+
+function findSavedWorkoutLogOnDate(savedWorkoutId, centralDate) {
+  return data.workouts.find((workout) => workout.savedWorkoutId === savedWorkoutId && getCentralDate(workout.performedAt) === centralDate) ?? null;
 }
 
 
@@ -705,7 +773,11 @@ function describeWeek(mondayDate, thisMonday) {
   return `${formatShort(mondayDate)} – ${formatShort(addDaysToDate(mondayDate, 6))}`;
 }
 
-// Closed: figure, title, time, stats, and tiny figures for a lift's moves. Tap to open the moves, ↻ Again and ✕.
+function getWorkoutTitle(workout) {
+  return workout.details?.activity_name || findSavedWorkout(workout.savedWorkoutId)?.name || findActivityType(workout.activityTypeId)?.name || "Workout";
+}
+
+// Closed: figure, title, time, stats. Tap to open the moves and the buttons.
 function buildWorkoutCardHtml(workout) {
   const activityType = findActivityType(workout.activityTypeId);
   const typeName = activityType?.name ?? "Workout";
@@ -715,7 +787,7 @@ function buildWorkoutCardHtml(workout) {
   const exerciseSets = details.exercise_sets ?? [];
   const isExpanded = expandedHistoryWorkoutIds.has(workout.id);
 
-  const workoutTitle = details.activity_name || findSavedWorkout(workout.savedWorkoutId)?.name || typeName;
+  const workoutTitle = getWorkoutTitle(workout);
   const paceOrSpeed = describePaceOrSpeed(typeName, details.distance_miles, workout.durationMinutes);
   const statsHtml = buildBigNumbersHtml([
     details.distance_miles && `${details.distance_miles} mi`,
@@ -730,7 +802,7 @@ function buildWorkoutCardHtml(workout) {
     : "";
 
   return `
-    <div class="card workout-card ${isExpanded ? "is-expanded" : ""}" style="--type-color:${typeColor}">
+    <div class="card workout-card ${isExpanded ? "is-expanded" : ""}" data-row-id="log:${workout.id}" style="--type-color:${typeColor}">
       <div class="workout-card-top" data-action="toggle-history-card" data-id="${workout.id}" role="button" tabindex="0" aria-expanded="${isExpanded}">
         ${buildFigureStageHtml(getMoveIdForType(activityType))}
         <div class="workout-card-body">
@@ -748,8 +820,9 @@ function buildWorkoutCardHtml(workout) {
           ${buildExerciseSetsHtml(exerciseSets)}
           ${workout.skippedExerciseNames?.length ? `<div class="workout-note">Skipped: ${escapeHtml(workout.skippedExerciseNames.join(", "))}</div>` : ""}
           <div class="card-actions">
-            <button class="pill-button" data-action="edit-logged-workout" data-id="${workout.id}">✎ Edit</button>
-            <button class="pill-button" data-action="log-again" data-id="${workout.id}">↻ Again</button>
+            <button class="pill-button" data-action="edit-logged-workout" data-id="${workout.id}">Edit</button>
+            <button class="pill-button" data-action="log-again" data-id="${workout.id}">Duplicate</button>
+            <button class="pill-button" data-action="save-as-template" data-id="${workout.id}">Template</button>
             <button class="icon-button" data-action="delete-workout" data-id="${workout.id}" aria-label="Delete workout">✕</button>
           </div>
         </div>
@@ -766,13 +839,13 @@ function toggleHistoryCard(summaryElement) {
   summaryElement.setAttribute("aria-expanded", isNowExpanded);
 }
 
-// ↻ Again: the log sheet, filled in with exactly what you did that time, ready to save for now.
+// Duplicate: the log sheet, filled in with exactly what you did that time, ready to save for now.
 function logWorkoutAgain(workoutId) {
   const pastWorkout = data.workouts.find((workout) => workout.id === workoutId);
   if (!pastWorkout) return;
   const savedWorkout = findSavedWorkout(pastWorkout.savedWorkoutId);
   openSheet({
-    mode: "log",
+    mode: "log", isExactCopy: true,
     startingSavedWorkout: {
       id: savedWorkout?.id ?? null,
       name: savedWorkout?.name ?? pastWorkout.details?.activity_name ?? findActivityType(pastWorkout.activityTypeId)?.name ?? "Workout",
@@ -812,7 +885,7 @@ export function openEditWorkoutSheet(workoutId) {
 
 function buildExerciseSetsHtml(exerciseSets = []) {
   if (exerciseSets.length === 0) return "";
-  return `<div class="exercise-list">${exerciseSets.map(buildExerciseRowHtml).join("")}</div>`;
+  return `<div class="exercise-list">${exerciseSets.map((exerciseSet, setIndex) => buildExerciseRowHtml(exerciseSet, setIndex, exerciseSets)).join("")}</div>`;
 }
 
 // Pace (min per mile) for runs and distance types, speed (mph) for bike rides.
@@ -825,12 +898,27 @@ function describePaceOrSpeed(typeName, distanceMiles, durationMinutes) {
   return `${wholeMinutes}:${leftoverSeconds} /mi`;
 }
 
-function deleteWorkout(workoutId) {
-  if (!confirm("Delete this workout?")) return;
-  data.workouts = data.workouts.filter((workout) => workout.id !== workoutId);
-  hideUndoToast(); // its Undo was for the list before this
+// One tap: a logged workout becomes a saved one you can start or plan again.
+function saveAsTemplate(workoutId) {
+  const workout = data.workouts.find((eachWorkout) => eachWorkout.id === workoutId);
+  const newSavedWorkout = {
+    id: newId(), name: findFreeWorkoutName(getWorkoutTitle(workout)), activityTypeId: workout.activityTypeId,
+    targetDurationMinutes: workout.durationMinutes ?? null, targetDetails: structuredClone(workout.details ?? {}),
+  };
+  data.savedWorkouts.push(newSavedWorkout);
   saveData();
   drawCurrentTab();
+  showToast(`Saved "${newSavedWorkout.name}" to Workouts`, { buttonLabel: "Rename", onTap: () => openSheet({ mode: "saved-workout", savedWorkoutToEdit: newSavedWorkout }) });
+}
+
+// "Push Day", or "Push Day 2" when that name is taken.
+function findFreeWorkoutName(wantedName) {
+  const takenNames = new Set(data.savedWorkouts.map((savedWorkout) => savedWorkout.name));
+  const baseName = wantedName.replace(/ \d+$/, "");
+  if (!takenNames.has(wantedName)) return wantedName;
+  let copyNumber = 2;
+  while (takenNames.has(`${baseName} ${copyNumber}`)) copyNumber += 1;
+  return `${baseName} ${copyNumber}`;
 }
 
 
@@ -866,7 +954,7 @@ function describeWhereOnPlan(savedWorkoutId) {
   return [raceCount && `${raceCount.done} of ${raceCount.total} this week`, describeWhereInPlan(savedWorkoutId)].filter(Boolean).join(" · ");
 }
 
-// Closed: figure, name, one line, ▶. Open: the moves, where it is on the plan, and Edit / Copy / Share / ✕.
+// Closed: figure, name, one line, ▶. Open: the moves, where it is on the plan, and Edit / Duplicate / Share / ✕.
 function buildSavedWorkoutRowHtml(savedWorkout) {
   const isExpanded = expandedSavedWorkoutIds.has(savedWorkout.id);
   const typeColor = getTrainingLook(savedWorkout.activityTypeId, savedWorkout.name).color;
@@ -874,7 +962,7 @@ function buildSavedWorkoutRowHtml(savedWorkout) {
   const lastDoneText = describeLastDone(savedWorkout.id);
   return `
     <div class="saved-workout-card ${isExpanded ? "is-expanded" : ""}" id="saved-workout-${savedWorkout.id}" style="--type-color:${typeColor}">
-      <div class="session-row">
+      <div class="session-row" data-row-id="saved-card:${savedWorkout.id}">
         <button class="session-row-main" data-action="toggle-saved-workout" data-id="${savedWorkout.id}" aria-expanded="${isExpanded}">
           ${buildSoftFigureHtml(getMoveIdForSavedWorkout(savedWorkout), typeColor)}
           <span class="session-row-text">
@@ -895,7 +983,7 @@ function buildSavedWorkoutRowHtml(savedWorkout) {
         ${savedWorkout.targetDetails?.exercise_sets?.length ? buildMoveChecklistHtml(savedWorkout) : ""}
         <div class="card-actions">
           <button class="pill-button" data-action="edit-saved-workout" data-id="${savedWorkout.id}">Edit</button>
-          <button class="pill-button" data-action="copy-saved-workout" data-id="${savedWorkout.id}">Copy</button>
+          <button class="pill-button" data-action="copy-saved-workout" data-id="${savedWorkout.id}">Duplicate</button>
           ${canShareWorkouts() ? `<button class="pill-button ${isWorkoutShared(savedWorkout.id) ? "is-shared" : ""}" data-action="share-saved-workout" data-id="${savedWorkout.id}">${isWorkoutShared(savedWorkout.id) ? "✓ Shared" : "Share"}</button>` : ""}
           <button class="icon-button" data-action="delete-saved-workout" data-id="${savedWorkout.id}" aria-label="Delete workout">✕</button>
         </div>
@@ -933,43 +1021,25 @@ function describeLastDone(savedWorkoutId) {
   return daysAgo < 14 ? `${daysAgo}d ago` : `${Math.floor(daysAgo / 7)}w ago`;
 }
 
-// ⧉ Copy: a new saved workout with the same moves, named "Push Day 2". Opens it so you can tweak it.
-function copySavedWorkout(savedWorkoutId) {
+// Duplicate: the builder opens on a copy named "Push Day 2". Nothing is added until you tap Save.
+function duplicateSavedWorkout(savedWorkoutId) {
   const originalWorkout = findSavedWorkout(savedWorkoutId);
-  if (!originalWorkout) return;
-  const takenNames = new Set(data.savedWorkouts.map((savedWorkout) => savedWorkout.name));
-  let copyNumber = 2;
-  while (takenNames.has(`${originalWorkout.name} ${copyNumber}`)) copyNumber += 1;
-  const copiedWorkout = { ...structuredClone(originalWorkout), id: newId(), name: `${originalWorkout.name} ${copyNumber}` };
-  data.savedWorkouts.push(copiedWorkout);
-  saveData();
-  expandedSavedWorkoutIds.add(copiedWorkout.id);
-  drawCurrentTab();
-  openSheet({ mode: "saved-workout", savedWorkoutToEdit: copiedWorkout });
-}
-
-function deleteSavedWorkout(savedWorkoutId) {
-  const savedWorkout = findSavedWorkout(savedWorkoutId);
-  if (!confirm(`Delete "${savedWorkout.name}"? It comes off your plan. Logged history stays.`)) return;
-  data.savedWorkouts = data.savedWorkouts.filter((eachSavedWorkout) => eachSavedWorkout.id !== savedWorkoutId);
-  removeSavedWorkoutFromPlan(savedWorkoutId);
-  saveData();
-  drawCurrentTab();
+  openSheet({ mode: "saved-workout", workoutToCopy: { ...structuredClone(originalWorkout), name: findFreeWorkoutName(originalWorkout.name) } });
 }
 
 
 // ============================================================
-// Week tab (saved workouts arranged Mon-Sun; a blank day is a rest day)
+// Plan tab: a Mon-Sun week grid (a blank day is a rest day), or just a list of workouts
 // ============================================================
 
-let areWeekdayWorkoutsOpen = false; // with a race plan on, the Mon-Sun workouts fold away
+let areWeekdayWorkoutsOpen = false; // with a race plan on, your own workouts fold away
 
-// With a race plan: this week's race sessions, one row per kind. Without one: the Mon-Sun plan itself.
-// Everything else (race day, goals, extra weekday workouts) is one quiet folded line each.
+// With a race plan: this week's race sessions, one row per kind. Without one: your own plan.
+// Everything else (race day, goals, extra workouts) is one quiet folded line each.
 function drawWeekTab() {
   if (isRacePlanActive()) {
     const { subtitle, doneCount, totalCount } = getRaceHeader();
-    const weekdayWorkoutCount = countPlannedWeekdayWorkouts();
+    const extraWorkoutCount = countPlannedWorkouts();
     return `
       ${buildHeaderBandHtml("Plan", subtitle, buildProgressRingHtml("race-week", doneCount, totalCount))}
       <div class="tab-body">
@@ -979,41 +1049,99 @@ function drawWeekTab() {
           ${buildPlanGoalSectionHtml()}
           ${data.savedWorkouts.length ? buildFoldHtml({
             iconPath: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>`,
-            label: "Extra workouts", value: weekdayWorkoutCount ? String(weekdayWorkoutCount) : "", isOpen: areWeekdayWorkoutsOpen,
-            toggleAttributes: `data-action="toggle-weekday-workouts"`, bodyHtml: buildWeekdayPickerHtml() + buildPickedDayHtml(),
+            label: "Extra workouts", value: extraWorkoutCount ? String(extraWorkoutCount) : "", isOpen: areWeekdayWorkoutsOpen,
+            toggleAttributes: `data-action="toggle-weekday-workouts"`, bodyHtml: isListPlan() ? buildPlanListHtml() : buildWeekdayPickerHtml() + buildPickedDayHtml(),
           }) : ""}
         </div>
       </div>`;
   }
 
-  const trainingDayCount = DAY_NAMES_MONDAY_FIRST.filter((dayName, dayIndex) => getPlannedSavedWorkouts(dayIndex + 1).length > 0).length;
-  const hasSavedWorkouts = data.savedWorkouts.length > 0;
+  const foldsHtml = `
+    <div class="card fold-card">
+      ${buildPlanGoalSectionHtml()}
+      ${buildRaceDayFoldHtml()}
+    </div>`;
+  if (isPlanEmpty()) return `${buildHeaderBandHtml("Plan")}<div class="tab-body">${buildStartPlanHtml()}${foldsHtml}</div>`;
+  if (isListPlan()) {
+    const listProgress = getListProgress();
+    const doneCount = listProgress.filter((entry) => entry.doneWorkout).length;
+    return `
+      ${buildHeaderBandHtml("Plan", "Any order, any day", buildProgressRingHtml("plan-list", doneCount, listProgress.length))}
+      <div class="tab-body">${buildPlanListHtml()}${foldsHtml}</div>`;
+  }
+  const trainingDayCount = DAY_NAMES_MONDAY_FIRST.filter((dayName, dayIndex) => getPlannedSavedWorkouts(dayIndex + 1, getViewedPlanMonday()).length > 0).length;
   return `
-    ${hasSavedWorkouts ? buildHeaderBandHtml("Plan", "", buildProgressRingHtml("training-days", trainingDayCount, 7), buildWeekdayPickerHtml()) : buildHeaderBandHtml("Plan")}
-    <div class="tab-body">
-      ${hasSavedWorkouts ? buildPickedDayHtml() : `
-        <div class="empty-state">${buildFigureStageHtml("overhead", "medium")}
-          <p>Build a workout first</p>
-          <button class="pill-button" data-action="go-tab" data-tab="workouts">Go to Workouts</button></div>`}
-      <div class="card fold-card">
-        ${buildPlanGoalSectionHtml()}
-        ${buildRaceDayFoldHtml()}
-      </div>
+    ${buildHeaderBandHtml("Plan", "", buildProgressRingHtml("training-days", trainingDayCount, 7), buildPlanWeekNavHtml() + buildWeekdayPickerHtml())}
+    <div class="tab-body">${buildPickedDayHtml()}${foldsHtml}</div>`;
+}
+
+// No plan yet: the ways to start one.
+function buildStartPlanHtml() {
+  const choices = [
+    { attributes: `data-layout="week"`, name: "Week grid", detail: "Workouts on set days", iconPath: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M9.5 10v9.5M14.5 10v9.5"/>` },
+    { attributes: `data-layout="list"`, name: "Workout list", detail: "Any order, any day", iconPath: `<path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01"/>` },
+    { attributes: `data-layout="week" data-templates="1"`, name: "Use a template", detail: "Strength, 5K, triathlon", iconPath: `<path d="M6 4h12v16l-6-4-6 4z"/>` },
+  ];
+  return `
+    <div class="card session-card">
+      ${choices.map((choice) => `
+        <button class="plan-start-choice" data-action="start-plan" ${choice.attributes}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">${choice.iconPath}</svg>
+          <span class="session-row-text"><strong>${choice.name}</strong><small>${choice.detail}</small></span>
+          <span class="chevron">›</span>
+        </button>`).join("")}
     </div>`;
 }
 
-function countPlannedWeekdayWorkouts() {
+function countPlannedWorkouts() {
+  if (isListPlan()) return getListProgress().length;
   return DAY_NAMES_MONDAY_FIRST.reduce((count, dayName, dayIndex) => count + getPlannedSavedWorkouts(dayIndex + 1).length, 0);
+}
+
+// ---------- Workout list ----------
+
+function getListItems() {
+  return getListProgress().map(({ savedWorkout, listIndex, doneWorkout }) =>
+    makeSavedWorkoutItem(savedWorkout, getTodayCentralDate(), { canLog: true, doneWorkout, planSpot: { listIndex } }));
+}
+
+function buildPlanListHtml() {
+  const items = getListItems();
+  const openFirst = [...items.filter((item) => !item.doneWorkout), ...items.filter((item) => item.doneWorkout)];
+  return `
+    ${items.length ? `<div class="card session-card">${openFirst.map((item) => buildSessionRowHtml(item)).join("")}</div>` : ""}
+    <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
+    <div class="day-buttons"><button class="quiet-button accent" data-action="edit-plan">Edit plan</button></div>`;
+}
+
+// ---------- Week grid ----------
+
+const getViewedPlanMonday = () => viewedPlanMonday ?? getMondayOfThisCentralWeek();
+const PLAN_WEEKS_AHEAD = 8;
+
+// ‹ This week › in the blue band, to look at (or change) a week ahead.
+function buildPlanWeekNavHtml() {
+  const mondayDate = getViewedPlanMonday();
+  const thisMonday = getMondayOfThisCentralWeek();
+  const weeksAhead = countDaysBetween(thisMonday, mondayDate) / 7;
+  const arrow = (weeks, sign, label, isOff) => `<button class="week-nav-arrow" data-action="show-plan-week" data-monday="${addDaysToDate(mondayDate, weeks * 7)}" ${isOff ? "disabled" : ""} aria-label="${label}">${sign}</button>`;
+  return `
+    <div class="week-nav band-week-nav">
+      ${arrow(-1, "‹", "Week before", weeksAhead <= 0)}
+      <span>${weeksAhead === 1 ? "Next week" : describeWeek(mondayDate, thisMonday)}</span>
+      ${arrow(1, "›", "Week after", weeksAhead >= PLAN_WEEKS_AHEAD)}
+    </div>`;
 }
 
 // Mon-Sun: ✓ on days with something done, a filled dot on days with a workout. Tap a day to see or change it.
 function buildWeekdayPickerHtml() {
+  const mondayDate = getViewedPlanMonday();
   return `
     <div class="week-strip">
       ${DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => {
         const dayOfWeek = dayIndex + 1;
-        const date = addDaysToDate(getMondayOfThisCentralWeek(), dayIndex);
-        const plannedCount = getPlannedSavedWorkouts(dayOfWeek).length;
+        const date = addDaysToDate(mondayDate, dayIndex);
+        const plannedCount = getPlannedSavedWorkouts(dayOfWeek, mondayDate).length;
         return `
           <button class="week-strip-day ${dayOfWeek === selectedPlanDayOfWeek ? "is-picked" : ""} ${plannedCount ? "is-planned" : ""} ${isDateDone(date) ? "is-logged" : ""} ${date === getTodayCentralDate() ? "is-today" : ""}"
             data-action="pick-plan-day" data-day="${dayOfWeek}" aria-label="${dayName}">
@@ -1024,20 +1152,16 @@ function buildWeekdayPickerHtml() {
     </div>`;
 }
 
-// The picked day: its workouts as rows (tap one to see it, move it up or take it off), + Add, Copy.
+// The picked day: its workouts as rows (tap one to see it, hold it to move it or take it off), + Add, Copy, Edit plan.
 function buildPickedDayHtml() {
+  const mondayDate = getViewedPlanMonday();
   const dayName = DAY_NAMES_MONDAY_FIRST[selectedPlanDayOfWeek - 1];
-  const plannedWorkouts = getPlannedSavedWorkouts(selectedPlanDayOfWeek);
-  const pickedDate = getNextDateOfWeekday(selectedPlanDayOfWeek);
+  const plannedWorkouts = getPlannedSavedWorkouts(selectedPlanDayOfWeek, mondayDate);
+  const pickedDate = addDaysToDate(mondayDate, selectedPlanDayOfWeek - 1);
   const canLog = pickedDate === getTodayCentralDate();
   const items = [
     ...getGoalSessionItems(pickedDate, plannedWorkouts, { canLog }),
-    ...plannedWorkouts.map((savedWorkout, blockIndex) => makeSavedWorkoutItem(savedWorkout, pickedDate, {
-      canLog, idSuffix: `:plan${blockIndex}`,
-      sheetButtonsHtml: `
-        ${blockIndex > 0 ? `<button class="quiet-button accent" data-action="move-up-in-day" data-index="${blockIndex}" data-closes-sheet>Move up</button>` : ""}
-        <button class="quiet-button accent" data-action="remove-from-day" data-index="${blockIndex}" data-closes-sheet>Take off ${dayName}</button>`,
-    })),
+    ...plannedWorkouts.map((savedWorkout, index) => makeSavedWorkoutItem(savedWorkout, pickedDate, { canLog, planSpot: { mondayDate, dayOfWeek: selectedPlanDayOfWeek, index } })),
   ];
   const copyRowHtml = isCopyingPlanDay && plannedWorkouts.length ? `
     <div class="copy-day-row">
@@ -1045,60 +1169,111 @@ function buildPickedDayHtml() {
       ${DAY_NAMES_MONDAY_FIRST.map((otherDayName, dayIndex) => dayIndex + 1 === selectedPlanDayOfWeek ? "" : `
         <button class="weekday-chip ${isSameAsPickedDay(dayIndex + 1) ? "on" : ""}" data-action="copy-plan-day" data-day="${dayIndex + 1}">${otherDayName.slice(0, 2)}</button>`).join("")}
     </div>` : "";
+  const isOnlyThisWeek = hasOwnWeekVersion(mondayDate) || mondayDate !== getMondayOfThisCentralWeek();
   return `
-    <h2 class="list-label">${dayName}</h2>
+    <h2 class="list-label">${dayName}${isOnlyThisWeek ? ` <small>Changes here stay in this week</small>` : ""}</h2>
     ${items.length ? `<div class="card session-card">${items.map((item) => buildSessionRowHtml(item)).join("")}</div>` : ""}
     <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
-    ${plannedWorkouts.length || data.plan ? `
-      <div class="day-buttons">
-        ${plannedWorkouts.length ? `<button class="quiet-button" data-action="toggle-copy-day">${isCopyingPlanDay ? "Done copying" : `Copy ${dayName}`}</button>` : ""}
-        ${data.plan ? `<button class="quiet-button" data-action="delete-plan">Delete plan</button>` : ""}
-      </div>` : ""}
+    <div class="day-buttons">
+      ${plannedWorkouts.length ? `<button class="quiet-button accent" data-action="toggle-copy-day">${isCopyingPlanDay ? "Done copying" : `Copy ${dayName}`}</button>` : ""}
+      <button class="quiet-button accent" data-action="edit-plan">Edit plan</button>
+    </div>
     ${copyRowHtml}`;
 }
 
 let isCopyingPlanDay = false; // Copy: tap other days to give them the same workouts
 
 function isSameAsPickedDay(dayOfWeek) {
-  const pickedIds = getPlanDayIds(selectedPlanDayOfWeek);
-  const otherIds = getPlanDayIds(dayOfWeek);
+  const pickedIds = getPlanDayIds(selectedPlanDayOfWeek, getViewedPlanMonday());
+  const otherIds = getPlanDayIds(dayOfWeek, getViewedPlanMonday());
   return pickedIds.length > 0 && pickedIds.join() === otherIds.join();
 }
 
 // Tapping a day gives it the picked day's workouts. Tapping it again (already the same) makes it a rest day.
 function copyPlanDayTo(targetDayOfWeek) {
-  ensurePlan();
-  const newIds = isSameAsPickedDay(targetDayOfWeek) ? [] : [...getPlanDayIds(selectedPlanDayOfWeek)];
-  setPlanDayIds(targetDayOfWeek, newIds);
+  const newIds = isSameAsPickedDay(targetDayOfWeek) ? [] : getPlanDayIds(selectedPlanDayOfWeek, getViewedPlanMonday());
+  setPlanDayIds(targetDayOfWeek, newIds, getViewedPlanMonday());
   saveData();
   drawCurrentTab();
 }
 
 // A day can hold several workouts in order (warm-up, swim, lift, stretch).
-function getPlannedSavedWorkouts(dayOfWeek) {
-  return getPlanDayIds(dayOfWeek).map(findSavedWorkout).filter(Boolean);
+function getPlannedSavedWorkouts(dayOfWeek, mondayDate = getMondayOfThisCentralWeek()) {
+  return getPlanDayIds(dayOfWeek, mondayDate).map(findSavedWorkout).filter(Boolean);
 }
 
-// The plan saves itself on every change. A new plan starts on Monday of this week.
-function changePlanDay(changeTheIds) {
-  ensurePlan();
-  const plannedIds = getPlanDayIds(selectedPlanDayOfWeek);
-  changeTheIds(plannedIds);
-  setPlanDayIds(selectedPlanDayOfWeek, plannedIds);
+// ---------- Moving workouts around the plan ----------
+// A spot is { mondayDate, dayOfWeek, index } on the week grid, or { listIndex } on a workout list.
+
+const getSpotIds = (spot) => (spot.listIndex != null ? getListIds() : getPlanDayIds(spot.dayOfWeek, spot.mondayDate));
+const setSpotIds = (spot, savedWorkoutIds) => (spot.listIndex != null ? setListIds(savedWorkoutIds) : setPlanDayIds(spot.dayOfWeek, savedWorkoutIds, spot.mondayDate));
+const getSpotIndex = (spot) => spot.listIndex ?? spot.index;
+
+// Every plan change can be undone from the toast.
+function changePlan(toastText, makeTheChange) {
+  const planBefore = structuredClone(data.plan);
+  makeTheChange();
   saveData();
   drawCurrentTab();
+  if (toastText) showToast(toastText, { onTap: () => { data.plan = planBefore; saveData(); drawCurrentTab(); } });
 }
 
-function addWorkoutToPlanDay(savedWorkoutId) {
-  changePlanDay((plannedIds) => plannedIds.push(savedWorkoutId));
+function takeOffPlan(spot, toastText) {
+  changePlan(toastText, () => setSpotIds(spot, getSpotIds(spot).filter((savedWorkoutId, index) => index !== getSpotIndex(spot))));
 }
 
-function removeWorkoutFromPlanDay(blockIndex) {
-  changePlanDay((plannedIds) => plannedIds.splice(blockIndex, 1));
+function moveInsideSpot(spot, newIndex) {
+  changePlan("", () => {
+    const savedWorkoutIds = getSpotIds(spot);
+    savedWorkoutIds.splice(newIndex, 0, ...savedWorkoutIds.splice(getSpotIndex(spot), 1));
+    setSpotIds(spot, savedWorkoutIds);
+  });
 }
 
-function moveWorkoutUpInPlanDay(blockIndex) {
-  changePlanDay((plannedIds) => plannedIds.splice(blockIndex - 1, 0, ...plannedIds.splice(blockIndex, 1)));
+function addToPlanDay(savedWorkoutId, dayOfWeek, mondayDate) {
+  setPlanDayIds(dayOfWeek, [...getPlanDayIds(dayOfWeek, mondayDate), savedWorkoutId], mondayDate);
+}
+
+// From the "+ Add workout" popup.
+function addWorkoutToPlan(savedWorkoutId) {
+  changePlan("", () => {
+    if (isListPlan()) setListIds([...getListIds(), savedWorkoutId]);
+    else addToPlanDay(savedWorkoutId, selectedPlanDayOfWeek, getViewedPlanMonday());
+  });
+}
+
+// Move, from a workout already on the plan: another day, or another place in line.
+function openMoveInPlanMenu(savedWorkout, spot) {
+  const spotIds = getSpotIds(spot);
+  const spotIndex = getSpotIndex(spot);
+  const orderActions = [
+    ...(spotIndex > 0 ? [{ id: "up", label: "Earlier", run: () => moveInsideSpot(spot, spotIndex - 1) }] : []),
+    ...(spotIndex < spotIds.length - 1 ? [{ id: "down", label: "Later", run: () => moveInsideSpot(spot, spotIndex + 1) }] : []),
+    ...(spot.listIndex != null && spotIndex > 1 ? [{ id: "top", label: "To the top", run: () => moveInsideSpot(spot, 0) }] : []),
+  ];
+  const dayActions = spot.listIndex != null ? [] : DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => ({
+    id: `day-${dayIndex + 1}`, label: dayName, isPicked: dayIndex + 1 === spot.dayOfWeek,
+    run: () => {
+      if (dayIndex + 1 === spot.dayOfWeek) return;
+      changePlan(`Moved to ${dayName}`, () => {
+        setSpotIds(spot, spotIds.filter((savedWorkoutId, index) => index !== spotIndex));
+        addToPlanDay(savedWorkout.id, dayIndex + 1, spot.mondayDate);
+      });
+    },
+  }));
+  openActionMenu(`Move ${savedWorkout.name}`, [...orderActions, ...dayActions]);
+}
+
+// Add to plan, from the Workouts tab.
+function openAddToPlanMenu(savedWorkout) {
+  if (isListPlan()) {
+    changePlan(`${savedWorkout.name} is on your list`, () => setListIds([...getListIds(), savedWorkout.id]));
+    return;
+  }
+  openActionMenu(`Add ${savedWorkout.name} to`, DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => ({
+    id: `day-${dayIndex + 1}`, label: dayName, isPicked: getPlanDayIds(dayIndex + 1).includes(savedWorkout.id),
+    run: () => changePlan(`Added to ${dayName}`, () => addToPlanDay(savedWorkout.id, dayIndex + 1, getMondayOfThisCentralWeek())),
+  })));
 }
 
 // The "+ Add workout" popup: every saved workout with its stick figure. Tap one to add it to the picked day.
@@ -1134,12 +1309,77 @@ function repeatPlan() {
   drawCurrentTab();
 }
 
-function deletePlan() {
-  if (!confirm("Delete this plan? Your saved workouts and history stay.")) return;
-  data.plan = null;
-  saveData();
-  drawCurrentTab();
+
+// ============================================================
+// What a swipe or a press and hold can do on each kind of row (row-gestures.js)
+// ============================================================
+
+const editSavedWorkout = (savedWorkout) => openSheet({ mode: "saved-workout", savedWorkoutToEdit: savedWorkout });
+
+function buildLoggedWorkoutActions(workout) {
+  return [
+    { id: "edit", label: "Edit", run: () => openEditWorkoutSheet(workout.id) },
+    { id: "duplicate", label: "Duplicate", run: () => logWorkoutAgain(workout.id) },
+    { id: "template", label: "Save as template", run: () => saveAsTemplate(workout.id) },
+    { id: "delete", label: "Delete", isDanger: true, run: () => deleteWithUndo("workout", workout.id) },
+  ];
 }
+
+// Today and Plan rows: a workout from your plan, a race session, or a goal session.
+function findSessionRowActions(rowId, row) {
+  const item = getSessionItem(rowId);
+  if (!item) return null;
+  if (item.doneWorkout) return { title: item.name, runDone: null, actions: buildLoggedWorkoutActions(item.doneWorkout) };
+  const runDone = item.logAttributes ? () => row.querySelector("[data-quick]").click() : null;
+  const savedWorkout = findSavedWorkout(item.savedWorkoutId);
+  const { planSpot } = item;
+  const spotName = planSpot?.listIndex != null ? "your list" : DAY_NAMES_MONDAY_FIRST[planSpot?.dayOfWeek - 1];
+  return {
+    title: item.name, runDone,
+    actions: [
+      ...(savedWorkout ? [
+        { id: "edit", label: "Edit", run: () => editSavedWorkout(savedWorkout) },
+        { id: "duplicate", label: "Duplicate", run: () => duplicateSavedWorkout(savedWorkout.id) },
+      ] : item.logAttributes ? [{ id: "edit", label: "Log with changes", run: () => pressLogButton(item) }] : []),
+      ...(planSpot ? [
+        { id: "move", label: "Move", run: () => openMoveInPlanMenu(savedWorkout, planSpot) },
+        { id: "delete", label: `Take off ${spotName}`, swipeLabel: "Take off", isDanger: true, run: () => takeOffPlan(planSpot, `Off ${spotName}: ${item.name}`) },
+      ] : []),
+    ],
+  };
+}
+
+// The same as tapping ✎ next to ✓ Done: opens the filled-in log sheet.
+function pressLogButton(item) {
+  const holder = document.createElement("div");
+  holder.hidden = true;
+  holder.innerHTML = `<button ${item.logAttributes}></button>`;
+  document.body.append(holder);
+  holder.firstElementChild.click();
+  holder.remove();
+}
+
+for (const prefix of ["saved", "race", "goal"]) setRowActionsFinder(prefix, findSessionRowActions);
+
+setRowActionsFinder("log", (rowId) => {
+  const workout = data.workouts.find((eachWorkout) => eachWorkout.id === rowId.slice("log:".length));
+  return workout ? { title: getWorkoutTitle(workout), runDone: null, actions: buildLoggedWorkoutActions(workout) } : null;
+});
+
+setRowActionsFinder("saved-card", (rowId) => {
+  const savedWorkout = findSavedWorkout(rowId.slice("saved-card:".length));
+  if (!savedWorkout) return null;
+  return {
+    title: savedWorkout.name,
+    runDone: () => logAsPlanned(() => openSheet({ mode: "log", startingSavedWorkout: savedWorkout })),
+    actions: [
+      { id: "edit", label: "Edit", run: () => editSavedWorkout(savedWorkout) },
+      { id: "duplicate", label: "Duplicate", run: () => duplicateSavedWorkout(savedWorkout.id) },
+      { id: "move", label: "Add to plan", run: () => openAddToPlanMenu(savedWorkout) },
+      { id: "delete", label: "Delete", isDanger: true, run: () => deleteWithUndo("saved-workout", savedWorkout.id) },
+    ],
+  };
+});
 
 
 // ============================================================
@@ -1207,11 +1447,42 @@ function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
   moveSheetMoveId = move.id;
   element("favorite-move-button").classList.toggle("selected", isFavoriteMove(move.id));
   element("mark-done-button").hidden = !moveSheetCheckKey;
+  drawSwapMoveButton();
   element("mark-done-button").textContent = getTodaysCheckedKeys().includes(moveSheetCheckKey) ? "✓ Done" : "Mark as done";
   element("pause-move-button").textContent = "❚❚ Pause";
   element("slow-move-button").classList.remove("selected");
   element("move-sheet").hidden = false;
 }
+
+// ⇄ Swap for today: only a move from today's session can be swapped. The saved workout stays as it is.
+function findMoveOfCheckKey(checkKey) {
+  const [savedWorkoutId, itemIndex] = (checkKey ?? "").split(":");
+  const exerciseName = findSavedWorkout(savedWorkoutId)?.targetDetails?.exercise_sets?.[Number(itemIndex)]?.exercise_name;
+  return exerciseName ? { exerciseName, swap: getTodaysSwap(savedWorkoutId, Number(itemIndex), exerciseName) } : null;
+}
+
+function drawSwapMoveButton() {
+  const plannedMove = findMoveOfCheckKey(moveSheetCheckKey);
+  element("swap-move-button").hidden = !plannedMove;
+  if (plannedMove) element("swap-move-button").textContent = plannedMove.swap ? `Back to ${plannedMove.exerciseName}` : "⇄ Swap for today";
+}
+
+function saveTodaysSwap(checkKey, swap) {
+  const todayDate = getTodayCentralDate();
+  if (data.moveSwaps?.date !== todayDate) data.moveSwaps = { date: todayDate, swaps: {} };
+  if (swap) data.moveSwaps.swaps[checkKey] = swap; else delete data.moveSwaps.swaps[checkKey];
+  saveData();
+  closeMoveSheet();
+  drawCurrentTab();
+  redrawOpenSessionSheet();
+}
+
+element("swap-move-button").addEventListener("click", () => {
+  const checkKey = moveSheetCheckKey;
+  const { exerciseName, swap } = findMoveOfCheckKey(checkKey);
+  if (swap) { saveTodaysSwap(checkKey, null); return; }
+  openMovePicker(({ name }) => saveTodaysSwap(checkKey, { from: exerciseName, to: name }), { title: "Swap for today", alternativesTo: exerciseName });
+});
 
 function closeMoveSheet() {
   element("move-sheet").hidden = true;
@@ -1260,11 +1531,12 @@ element("slow-move-button").addEventListener("click", () => {
 
 // mode "log": log a workout. Pass startingSavedWorkout to pre-fill it (Start button).
 // mode "saved-workout": build a saved workout. Pass savedWorkoutToEdit to edit one.
-function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = null }) {
+// workoutToCopy fills the builder with a copy that isn't saved yet. isExactCopy leaves out today's goal numbers and swaps.
+function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = null, workoutToCopy = null, isExactCopy = false }) {
   sheetMode = mode;
   startedFromSavedWorkoutId = startingSavedWorkout?.id ?? null;
   savedWorkoutBeingEditedId = savedWorkoutToEdit?.id ?? null;
-  const savedWorkoutToFillFrom = startingSavedWorkout ?? savedWorkoutToEdit;
+  const savedWorkoutToFillFrom = startingSavedWorkout ?? savedWorkoutToEdit ?? workoutToCopy;
   const isBuildingSavedWorkout = mode === "saved-workout";
 
   element("log-form").reset();
@@ -1277,6 +1549,9 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
   element("saved-workout-name-input").hidden = !isBuildingSavedWorkout;
   element("saved-workout-name-input").required = isBuildingSavedWorkout;
   element("log-only-fields").hidden = isBuildingSavedWorkout;
+  element("log-form").classList.toggle("is-building", isBuildingSavedWorkout);
+  element("builder-bar").hidden = !isBuildingSavedWorkout;
+  element("builder-links").hidden = !savedWorkoutToEdit;
   setWhen("now");
   setHowItFelt(null);
   resetRaceCheckFields(mode === "log"); // knee / heart / recovery taps while a race plan is on
@@ -1294,8 +1569,9 @@ function openSheet({ mode, startingSavedWorkout = null, savedWorkoutToEdit = nul
     element("saved-workout-name-input").value = savedWorkoutToFillFrom.name;
     showDurationMinutes(savedWorkoutToFillFrom.targetDurationMinutes ?? null);
     // Starting a planned workout on a goal day fills in the goal's weight and reps for today.
-    const isStartingToday = mode === "log" && startingSavedWorkout;
-    fillTypeFields(isStartingToday ? applyGoalTargetsToDetails(savedWorkoutToFillFrom.targetDetails ?? {}, getTodayCentralDate()) : savedWorkoutToFillFrom.targetDetails ?? {});
+    const targetDetails = savedWorkoutToFillFrom.targetDetails ?? {};
+    const isStartingToday = mode === "log" && !isExactCopy;
+    fillTypeFields(isStartingToday ? applyGoalTargetsToDetails(applyTodaysSwaps(startedFromSavedWorkoutId, targetDetails), getTodayCentralDate()) : targetDetails);
   }
 
   drawTodaysPlanChips(mode === "log" && !startingSavedWorkout);
@@ -1318,7 +1594,7 @@ function drawTodaysPlanChips(shouldShow) {
     const quickButton = doneButton.cloneNode(false);
     quickButton.className = "plan-quick-done";
     quickButton.type = "button";
-    quickButton.textContent = "✓";
+    quickButton.innerHTML = `✓${HAPTIC_TAP_HTML}`;
     const editButton = doneButton.cloneNode(false);
     delete editButton.dataset.quick;
     editButton.className = "plan-quick-name";
@@ -1341,6 +1617,13 @@ function closeSheet() {
 }
 
 element("cancel-log-button").addEventListener("click", closeSheet);
+
+// Editing a saved workout: Duplicate and Delete sit under its fields.
+element("duplicate-workout-button").addEventListener("click", () => duplicateSavedWorkout(savedWorkoutBeingEditedId));
+element("delete-workout-button").addEventListener("click", () => {
+  closeSheet();
+  deleteWithUndo("saved-workout", savedWorkoutBeingEditedId);
+});
 
 function drawTypeChips() {
   const typeChipsHtml = getAllActivityTypes()
@@ -1396,11 +1679,7 @@ function drawTypeFields() {
       fieldsContainer.insertAdjacentHTML("beforeend", `
         <div id="lift-lines"></div>
         <button type="button" id="add-lift-line-button" class="quiet-button accent">+ Add exercise</button>`);
-      element("add-lift-line-button").addEventListener("click", () => {
-        const newLiftLine = addLiftLine();
-        newLiftLine.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
-        pickMoveForLiftLine(newLiftLine); // a new line goes straight to the move list
-      });
+      element("add-lift-line-button").addEventListener("click", openQuickAdd);
       addLiftLine();
     }
     if (fieldName === "distance_miles") {
@@ -1412,7 +1691,7 @@ function drawTypeFields() {
       fieldsContainer.insertAdjacentHTML("beforeend", `
         ${buildStepperHtml("", "distance", 50, 500, "swim-distance-input")}
         <div class="segmented swim-unit-toggle">
-          <button type="button" class="selected" data-swim-unit="yd">Yards</button>
+          <button type="button" class="selected" data-swim-unit="yd">${getSwimUnitName()}</button>
           <button type="button" data-swim-unit="laps">Laps</button>
         </div>`);
       fieldsContainer.querySelectorAll("[data-swim-unit]").forEach((unitButton) =>
@@ -1475,6 +1754,7 @@ function showPickedMoveOnLiftLine(liftLine) {
   const moveId = findMoveIdForExercise(exerciseName);
   const moveButton = liftLine.querySelector(".lift-move-button");
   moveButton.classList.toggle("is-empty", !exerciseName);
+  liftLine.querySelector(".swap-line-button").hidden = !exerciseName;
   moveButton.innerHTML = `
     <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: !exerciseName })}</span>
     <strong>${exerciseName ? escapeHtml(exerciseName) : "Pick an exercise"}</strong>
@@ -1482,12 +1762,78 @@ function showPickedMoveOnLiftLine(liftLine) {
   refreshLiftHints(liftLine);
 }
 
+const getExerciseNameOfLine = (liftLine) => liftLine.querySelector(".exercise-name-input").value;
+
+// Puts a picked exercise on a line. Empty numbers fill with what you did last time.
+function setExerciseOfLine(liftLine, exerciseName) {
+  liftLine.querySelector(".exercise-name-input").value = exerciseName;
+  const numberInputs = [...liftLine.querySelectorAll(".numbers input")];
+  if (numberInputs.every((input) => !input.value)) fillLineNumbers(liftLine, findLastTimeSet(exerciseName) ?? {});
+  showPickedMoveOnLiftLine(liftLine);
+}
+
+function fillLineNumbers(liftLine, exerciseSet) {
+  liftLine.querySelector(".sets-input").value = exerciseSet.sets ?? "";
+  liftLine.querySelector(".reps-input").value = exerciseSet.reps ?? "";
+  fillUnitInput(liftLine.querySelector(".weight-input"), exerciseSet.weight_lbs, toShownWeight);
+}
+
 function pickMoveForLiftLine(liftLine) {
+  openMovePicker(({ name }) => setExerciseOfLine(liftLine, name));
+}
+
+// ⇄ Swap: exercises that work the same muscles, best match first. Sets and reps stay; the weight is last time's.
+function swapMoveOfLiftLine(liftLine) {
+  const oldName = getExerciseNameOfLine(liftLine);
   openMovePicker(({ name }) => {
-    liftLine.querySelector(".exercise-name-input").value = name;
-    showPickedMoveOnLiftLine(liftLine);
+    fillUnitInput(liftLine.querySelector(".weight-input"), findLastTimeSet(name)?.weight_lbs, toShownWeight);
+    setExerciseOfLine(liftLine, name);
+  }, { title: `Instead of ${oldName}`, alternativesTo: oldName });
+}
+
+// + Add exercise: the list stays open so you can tap several, one after another.
+function openQuickAdd() {
+  openMovePicker(({ name }) => {
+    const blankLine = [...document.querySelectorAll(".lift-line")].find((liftLine) => !getExerciseNameOfLine(liftLine));
+    setExerciseOfLine(blankLine ?? addLiftLine(), name);
+    refreshSupersetLines();
+  }, { title: "Add exercises", isMultiPick: true });
+}
+
+// ---------- Supersets: a bracket joins lines done back to back ----------
+
+// Checks every line again: marks the groups, and lets go of a line whose partner moved away.
+function refreshSupersetLines() {
+  const liftLines = [...document.querySelectorAll(".lift-line")];
+  const cleanedLines = cleanSupersets(liftLines.map((liftLine) => ({ superset_id: liftLine.dataset.supersetId || null })));
+  liftLines.forEach((liftLine, lineIndex) => {
+    liftLine.dataset.supersetId = cleanedLines[lineIndex].superset_id ?? "";
+    liftLine.classList.remove("in-superset", "superset-start", "superset-end");
+    liftLine.classList.add(...getSupersetClasses(cleanedLines, lineIndex).split(" ").filter(Boolean));
+    const isJoinedToNext = liftLine.dataset.supersetId && !liftLine.classList.contains("superset-end");
+    liftLine.querySelector(".superset-button").textContent = isJoinedToNext ? "Split" : "Superset";
   });
 }
+
+function toggleSupersetWithNext(liftLine) {
+  const nextLine = liftLine.nextElementSibling;
+  if (!nextLine) return;
+  const liftLines = [...document.querySelectorAll(".lift-line")];
+  const myId = liftLine.dataset.supersetId;
+  const nextId = nextLine.dataset.supersetId;
+  if (myId && myId === nextId) {
+    const splitId = newId();
+    for (const laterLine of liftLines.slice(liftLines.indexOf(nextLine))) if (laterLine.dataset.supersetId === myId) laterLine.dataset.supersetId = splitId;
+  } else {
+    const sharedId = myId || newId();
+    liftLine.dataset.supersetId = sharedId;
+    for (const eachLine of liftLines) if (eachLine === nextLine || (nextId && eachLine.dataset.supersetId === nextId)) eachLine.dataset.supersetId = sharedId;
+  }
+  buzz();
+  refreshSupersetLines();
+}
+
+element("log-form").addEventListener("lines-reordered", refreshSupersetLines);
 
 function addLiftLine(prefilledExerciseSet = {}) {
   element("lift-lines").insertAdjacentHTML("beforeend", `
@@ -1498,16 +1844,18 @@ function addLiftLine(prefilledExerciseSet = {}) {
           <svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></svg>
         </button>
         <button type="button" class="picked-move-button lift-move-button"></button>
-        ${sheetMode === "log" ? `<button type="button" class="line-done-circle" aria-label="Did it (tap if skipped)">✓</button>` : `<button type="button" class="remove-line-button" aria-label="Remove exercise">✕</button>`}
+        ${sheetMode === "log" ? `<button type="button" class="line-done-circle" aria-label="Did it (tap if skipped)">✓${HAPTIC_TAP_HTML}</button>` : `<button type="button" class="remove-line-button" aria-label="Remove exercise">✕</button>`}
       </div>
       <input class="exercise-name-input" type="hidden">
       <div class="numbers">
         ${buildStepperHtml("sets-input", "sets", 1, 3)}
         ${buildStepperHtml("reps-input", "reps", 1, 10)}
-        ${buildStepperHtml("weight-input", "lb", 5, 45)}
+        ${buildStepperHtml("weight-input", getWeightUnit(), isMetricWeight() ? 2.5 : 5, isMetricWeight() ? 20 : 45)}
       </div>
       <div class="lift-line-bottom">
         <button type="button" class="add-note-button">+ Note</button>
+        <button type="button" class="swap-line-button">Swap</button>
+        <button type="button" class="superset-button" aria-label="Do it back to back with the next exercise">Superset</button>
         <input class="exercise-note-input" maxlength="100" placeholder="Note" hidden>
         <span class="line-order-buttons">
           <button type="button" data-move-line="up" aria-label="Move up">▲</button>
@@ -1519,13 +1867,14 @@ function addLiftLine(prefilledExerciseSet = {}) {
   const newLiftLine = element("lift-lines").lastElementChild;
   attachLiftHints(newLiftLine);
   newLiftLine.querySelector(".exercise-name-input").value = prefilledExerciseSet.exercise_name ?? "";
-  newLiftLine.querySelector(".sets-input").value = prefilledExerciseSet.sets ?? "";
-  newLiftLine.querySelector(".reps-input").value = prefilledExerciseSet.reps ?? "";
-  newLiftLine.querySelector(".weight-input").value = prefilledExerciseSet.weight_lbs ?? "";
+  newLiftLine.dataset.supersetId = prefilledExerciseSet.superset_id ?? "";
+  newLiftLine.querySelector(".swap-line-button").addEventListener("click", () => swapMoveOfLiftLine(newLiftLine));
+  newLiftLine.querySelector(".superset-button").addEventListener("click", () => toggleSupersetWithNext(newLiftLine));
+  fillLineNumbers(newLiftLine, prefilledExerciseSet);
   newLiftLine.querySelector(".exercise-note-input").value = prefilledExerciseSet.exercise_note ?? "";
   newLiftLine.querySelector(".remove-line-button")?.addEventListener("click", () => {
     newLiftLine.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.96)" }], { duration: 150, easing: "ease-in" })
-      .finished.then(() => newLiftLine.remove());
+      .finished.then(() => { newLiftLine.remove(); refreshSupersetLines(); });
   });
   // Logging: the ✓ circle starts filled. Tap it if you skipped this one: it greys out and isn't counted.
   newLiftLine.querySelector(".line-done-circle")?.addEventListener("click", () => {
@@ -1560,22 +1909,24 @@ function collectTypeDetails() {
   };
 
   if (element("lift-lines")) {
-    details.exercise_sets = [...document.querySelectorAll(".lift-line:not(.is-skipped)")]
+    details.exercise_sets = cleanSupersets([...document.querySelectorAll(".lift-line:not(.is-skipped)")]
       .map((liftLine) => ({
         exercise_name: liftLine.querySelector(".exercise-name-input").value.trim(),
         sets: Number(liftLine.querySelector(".sets-input").value) || null,
         reps: Number(liftLine.querySelector(".reps-input").value) || null,
-        weight_lbs: Number(liftLine.querySelector(".weight-input").value) || null,
+        weight_lbs: readUnitInput(liftLine.querySelector(".weight-input"), toStoredWeight),
         exercise_note: liftLine.querySelector(".exercise-note-input").value.trim() || null,
+        superset_id: liftLine.dataset.supersetId || null,
       }))
-      .filter((exerciseSet) => exerciseSet.exercise_name);
+      .filter((exerciseSet) => exerciseSet.exercise_name));
   }
   if (element("distance-miles-input")) details.distance_miles = readNumber("distance-miles-input");
   if (element("swim-distance-input")) {
-    const swimNumber = readNumber("swim-distance-input");
     const isLaps = element("swim-distance-input").dataset.unit === "laps";
-    details.yards = isLaps && swimNumber != null ? swimNumber * POOL_LAP_YARDS : swimNumber;
-    details.laps = isLaps ? swimNumber : null;
+    details.laps = isLaps ? readNumber("swim-distance-input") : null;
+    // A lap is 25 yards, or 25 meters when you picked meters.
+    if (isLaps) details.yards = details.laps == null ? null : toStoredSwim(details.laps * POOL_LAP_YARDS);
+    else details.yards = readUnitInput(element("swim-distance-input"), toStoredSwim);
   }
   if (element("stroke-select")) details.stroke = element("stroke-select").value || null;
   if (element("activity-name-input")) details.activity_name = element("activity-name-input").value.trim();
@@ -1590,7 +1941,8 @@ function collectSkippedExerciseNames() {
 
 function setSwimDistanceUnit(swimUnit) {
   element("swim-distance-input").dataset.unit = swimUnit;
-  // − + move 50 yards, or 1 lap.
+  element("swim-distance-input").dataset.storedValue = "";
+  // − + move 50 yards (or meters), or 1 lap.
   const stepSize = swimUnit === "laps" ? 1 : 50;
   element("swim-distance-input").dataset.firstValue = swimUnit === "laps" ? 20 : 500;
   element("swim-distance-input").parentElement.querySelectorAll("[data-stepper-step]").forEach((stepButton) =>
@@ -1603,6 +1955,7 @@ function fillTypeFields(details) {
   if (element("lift-lines") && details.exercise_sets?.length) {
     element("lift-lines").innerHTML = "";
     for (const exerciseSet of details.exercise_sets) addLiftLine(exerciseSet);
+    refreshSupersetLines();
   }
   const fillInput = (inputId, savedValue) => {
     if (element(inputId) && savedValue != null) element(inputId).value = savedValue;
@@ -1612,7 +1965,8 @@ function fillTypeFields(details) {
     // Swims typed in laps (and older swims that only have laps) open in laps.
     const isLaps = details.laps != null;
     setSwimDistanceUnit(isLaps ? "laps" : "yd");
-    fillInput("swim-distance-input", isLaps ? details.laps : details.yards);
+    if (isLaps) fillInput("swim-distance-input", details.laps);
+    else fillUnitInput(element("swim-distance-input"), details.yards, toShownSwim);
   }
   fillInput("stroke-select", details.stroke);
   fillInput("activity-name-input", details.activity_name);
@@ -1768,7 +2122,7 @@ function saveSavedWorkout(targetDurationMinutes, targetDetails) {
   }
   saveData();
   closeSheet();
-  goToTab("workouts");
+  if (existingSavedWorkout) drawCurrentTab(); else goToTab("workouts");
 }
 
 
@@ -1783,4 +2137,5 @@ function escapeHtml(text) {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 removeDayOneToNOnce();
+forgetPastWeekVersions();
 drawCurrentTab();

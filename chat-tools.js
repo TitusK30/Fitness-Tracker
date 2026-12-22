@@ -2,11 +2,13 @@
 // work with the app's own functions and returns a short sentence (or throws Error("what went wrong")).
 // Tools marked needsConfirm talk to the crew server (cannot be undone from here), so the person taps first.
 import { data, saveData, newId, findActivityType, rememberExerciseNames } from "./store.js";
-import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
-import { ensurePlan, setPlanDayIds, removeSavedWorkoutFromPlan, toggleDateMarkedDone, isDateMarkedDone } from "./plan-schedule.js";
+import { getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
+import { ensurePlan, setListIds, toggleDateMarkedDone, isDateMarkedDone } from "./plan-schedule.js";
+import { moveToTrash } from "./trash.js";
+import { cleanSupersets } from "./supersets.js";
 import { GOAL_KINDS, findGoalKind, measureGoalStart, getGoalProgress } from "./goals.js";
 import { isRampGoal, makeStartingNextValue, stretchPlanToDate, spreadDaysOverWeek } from "./plan-progression.js";
-import { makeRacePlanDraft, saveRacePlan, removeRacePlan, RACE_TYPES } from "./race-plan.js";
+import { makeRacePlanDraft, saveRacePlan, RACE_TYPES } from "./race-plan.js";
 import { isCrewServerReady, getMyProfile, saveMyProfile, setSharingDetails, getMyCrews, createCrew, joinCrew, leaveCrew, renameCrew, useGracePass, cleanCrewCode, isValidCrewCode, PROFILE_COLORS } from "./crew.js";
 
 const positiveNumber = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null);
@@ -15,13 +17,13 @@ const sameText = (first, second) => String(first ?? "").trim().toLowerCase() ===
 const WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 function cleanExercises(exercises) {
-  return (Array.isArray(exercises) ? exercises : [])
+  return cleanSupersets((Array.isArray(exercises) ? exercises : [])
     .map((exercise) => ({
       exercise_name: String(exercise.exercise_name ?? "").trim(),
       sets: positiveNumber(exercise.sets), reps: positiveNumber(exercise.reps), weight_lbs: positiveNumber(exercise.weight_lbs),
-      exercise_note: null,
+      exercise_note: null, superset_id: exercise.superset || null,
     }))
-    .filter((exercise) => exercise.exercise_name);
+    .filter((exercise) => exercise.exercise_name));
 }
 
 function buildDetails(action, activityType) {
@@ -98,17 +100,14 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     delete_workout: {
       help: `{"do":"delete_workout","id":"<id from last workouts>"}  Removes one logged workout.`,
       run(action) {
-        const before = data.workouts.length;
-        data.workouts = data.workouts.filter((workout) => workout.id !== action.id);
-        if (data.workouts.length === before) throw new Error("I can't find that workout.");
-        saveData();
+        if (!moveToTrash("workout", action.id)) throw new Error("I can't find that workout.");
         return "Deleted that logged workout";
       },
     },
 
     create_workout: {
-      help: `{"do":"create_workout","name":"short name","type":"lift","minutes":45,"exercises":[{"exercise_name":"","sets":4,"reps":5,"weight_lbs":null}]}
-  Builds a saved workout on the Workouts tab (not logged). Lift plans: 4 to 7 exercises. Strength (not size): heavy compound lifts, 3 to 5 sets of 3 to 6 reps. Size (hypertrophy): 3 to 4 sets of 8 to 12. Never guess weights, use null. Cardio types can use miles or yards as the target.`,
+      help: `{"do":"create_workout","name":"short name","type":"lift","minutes":45,"exercises":[{"exercise_name":"","sets":4,"reps":5,"weight_lbs":null,"superset":null}]}
+  Builds a saved workout on the Workouts tab (not logged). Lift plans: 4 to 7 exercises. Strength (not size): heavy compound lifts, 3 to 5 sets of 3 to 6 reps. Size (hypertrophy): 3 to 4 sets of 8 to 12. Never guess weights, use null. Exercises done back to back (a superset) go next to each other with the same letter in "superset", like "a". Cardio types can use miles or yards as the target.`,
       run(action) {
         const activityType = findActivityType(action.type ?? "lift");
         const name = String(action.name ?? "").trim();
@@ -142,28 +141,41 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
       help: `{"do":"delete_saved_workout","name":"saved workout name"}  Removes it from the Workouts tab and from the plan.`,
       run(action) {
         const savedWorkout = findSavedWorkoutByName(action.name);
-        data.savedWorkouts = data.savedWorkouts.filter((each) => each.id !== savedWorkout.id);
-        removeSavedWorkoutFromPlan(savedWorkout.id);
-        saveData();
+        moveToTrash("saved-workout", savedWorkout.id);
         return `Deleted "${savedWorkout.name}"`;
       },
     },
 
     set_plan_day: {
-      help: `{"do":"set_plan_day","weekday":"monday..sunday","workouts":["saved workout names in order"]}  Sets what the weekly Plan holds on that weekday ([] clears the day). Saved workouts must already exist.`,
+      help: `{"do":"set_plan_day","weekday":"monday..sunday","workouts":["saved workout names in order"]}  Sets what the weekly Plan holds on that weekday ([] clears the day). Saved workouts must already exist. Turns the plan into a week grid.`,
       run(action) {
         const dayOfWeek = WEEKDAY_NAMES.indexOf(String(action.weekday).toLowerCase()) + 1;
         if (!dayOfWeek) throw new Error("Which weekday?");
         const savedWorkouts = (action.workouts ?? []).map(findSavedWorkoutByName);
-        setPlanDayIds(dayOfWeek, savedWorkouts.map((each) => each.id));
+        const plan = ensurePlan();
+        plan.layout = "week";
+        delete plan.weekVersions?.[getMondayOfThisCentralWeek()]; // the repeating week is what they asked to change, so show it
+        plan.days[dayOfWeek] = savedWorkouts.map((each) => each.id);
+        if (!savedWorkouts.length) delete plan.days[dayOfWeek];
         saveData();
         return `${WEEKDAY_NAMES[dayOfWeek - 1][0].toUpperCase()}${WEEKDAY_NAMES[dayOfWeek - 1].slice(1)}: ${savedWorkouts.map((each) => each.name).join(", ") || "rest"}`;
       },
     },
 
+    set_plan_list: {
+      help: `{"do":"set_plan_list","workouts":["saved workout names"]}  Makes the Plan a plain workout list for people who don't want set weekdays: any order, any day, checks start over each Monday. Saved workouts must already exist.`,
+      run(action) {
+        const savedWorkouts = (action.workouts ?? []).map(findSavedWorkoutByName);
+        ensurePlan().layout = "list";
+        setListIds(savedWorkouts.map((each) => each.id));
+        saveData();
+        return `Your list: ${savedWorkouts.map((each) => each.name).join(", ") || "empty"}`;
+      },
+    },
+
     clear_plan: {
       help: `{"do":"clear_plan"}  Removes the weekly Plan (saved workouts and logs stay).`,
-      run() { data.plan = null; saveData(); return "Cleared the weekly plan"; },
+      run() { moveToTrash("plan"); return "Cleared the weekly plan"; },
     },
 
     set_plan_auto_adjust: {
@@ -249,9 +261,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     delete_goal: {
       help: `{"do":"delete_goal","id":"<goal id>"}`,
       run(action) {
-        const goal = findGoalById(action.id);
-        data.goals = data.goals.filter((each) => each.id !== goal.id);
-        saveData();
+        moveToTrash("goal", findGoalById(action.id).id);
         return "Deleted that goal";
       },
     },
@@ -278,7 +288,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
 
     remove_race_plan: {
       help: `{"do":"remove_race_plan"}  Logged workouts stay.`,
-      run() { if (!data.racePlan) throw new Error("There is no race plan."); removeRacePlan(); return "Removed the race plan"; },
+      run() { if (!data.racePlan) throw new Error("There is no race plan."); moveToTrash("race-plan"); return "Removed the race plan"; },
     },
 
     set_sharing: {

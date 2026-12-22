@@ -4,6 +4,7 @@ import { data, findActivityType, getSwimYards, isSwimType, POOL_LAP_YARDS, SPORT
 import { getCentralDate, getTodayCentralDate, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
 import { getMondayOfDate, computePersonalStreak } from "./streaks.js";
 import { findMoveIdByName } from "./figures.js";
+import { isMetricWeight, isMetricSwim, getWeightUnit, getSwimUnit, toShownWeight, toStoredWeight, toShownSwim, toStoredSwim, formatWeight, formatSwim } from "./units.js";
 
 // ============================================================
 // Goals
@@ -100,7 +101,7 @@ export function getSwimGoalUnit(goal) {
 function getWorkoutDistance(goal, workout) {
   if (!isSwimType(goal.activityTypeId)) return workout.details?.distance_miles ?? 0;
   const yards = getSwimYards(workout.details);
-  return getSwimGoalUnit(goal) === "laps" ? yards / POOL_LAP_YARDS : yards;
+  return getSwimGoalUnit(goal) === "laps" ? workout.details?.laps ?? yards / POOL_LAP_YARDS : yards;
 }
 
 export function getGoalUnit(goal) {
@@ -110,6 +111,22 @@ export function getGoalUnit(goal) {
   if (goal.kind === "faster") return "";
   if (goal.kind === "time") return "min";
   return goal.scope === "week" ? "wk" : "times";
+}
+
+// The unit as you read it: "kg" for a weight goal when you picked kilograms.
+export function getGoalUnitLabel(goal) {
+  const unit = getGoalUnit(goal);
+  return { lb: getWeightUnit(), yd: getSwimUnit() }[unit] ?? unit;
+}
+
+// Goal numbers are saved in pounds and yards; these turn them into the number on screen and back.
+export function toShownGoalValue(goal, value) {
+  const unit = getGoalUnit(goal);
+  return unit === "lb" ? toShownWeight(value) : unit === "yd" ? toShownSwim(value) : value;
+}
+export function toStoredGoalValue(goal, shownValue) {
+  const unit = getGoalUnit(goal);
+  return unit === "lb" ? toStoredWeight(shownValue) : unit === "yd" ? toStoredSwim(shownValue) : shownValue;
 }
 
 // "Bench press", "Run", "Any workout"
@@ -233,9 +250,13 @@ export function getCurrentLevel(goal) {
   return goal.kind === "faster" ? Math.min(bestSinceStart, start) : Math.max(bestSinceStart, start);
 }
 
-// Checkpoints land on round numbers: 5 lb, whole reps, a tenth of a mile, a 25-yard length, 15 seconds.
+// Checkpoints land on round numbers: 5 lb (or 2.5 kg), whole reps, a tenth of a mile, a 25-yard length, 15 seconds.
 export function roundGoalValue(goal, value) {
   const unit = getGoalUnit(goal);
+  if ((unit === "lb" && isMetricWeight()) || (unit === "yd" && isMetricSwim())) {
+    const shownStep = unit === "lb" ? 2.5 : 25;
+    return toStoredGoalValue(goal, Math.round(toShownGoalValue(goal, value) / shownStep) * shownStep);
+  }
   const roundTo = unit === "lb" ? 5 : unit === "mi" ? 0.1 : unit === "yd" ? POOL_LAP_YARDS : goal.kind === "faster" ? 0.25 : 1;
   return Math.round(value / roundTo) * roundTo;
 }
@@ -245,7 +266,7 @@ export function getGoalProgress(goal) {
   const current = measureGoal(goal);
   const target = getGoalTarget(goal);
   const start = getGoalStart(goal);
-  const isReached = (value) => value != null && (isLowerBetter ? value <= target : value >= target);
+  const isReached = (value) => value != null && (isLowerBetter ? value <= target : value >= target - 0.01); // a hair of slack for kg and meters
   const isDone = isReached(current);
 
   const fullDistance = target - start;
@@ -280,7 +301,8 @@ export function getGoalProgress(goal) {
 export function formatGoalValue(goal, value) {
   if (value == null) return "–";
   if (goal.kind === "faster") return formatMinutesAsClock(value);
-  return getGoalUnit(goal) === "mi" ? String(Math.round(value * 10) / 10) : String(Math.round(value));
+  if (getGoalUnit(goal) === "lb" && isMetricWeight()) return String(toShownWeight(value));
+  return getGoalUnit(goal) === "mi" ? String(Math.round(value * 10) / 10) : String(Math.round(toShownGoalValue(goal, value)));
 }
 
 export function formatMinutesAsClock(minutes) {
@@ -322,9 +344,9 @@ export const AWARD_LADDERS = [
       workoutDates: data.workouts.map((workout) => getCentralDate(workout.performedAt)),
       weeklyGoals: data.weeklyGoals, outWeeks: data.outWeeks,
     }).longest },
-  { id: "miles", name: "Miles", moveId: "bike", color: SPORT_COLORS.bike, unit: "mi", steps: [10, 26.2, 50, 100, 250, 500, 1000],
+  { id: "miles", name: "Miles", moveId: "bike", get color() { return SPORT_COLORS.bike; }, unit: "mi", steps: [10, 26.2, 50, 100, 250, 500, 1000],
     measure: () => sumWorkoutField((workout) => workout.details?.distance_miles) },
-  { id: "longest-run", name: "Longest run", moveId: "run", color: SPORT_COLORS.run, unit: "mi",
+  { id: "longest-run", name: "Longest run", moveId: "run", get color() { return SPORT_COLORS.run; }, unit: "mi",
     steps: RACE_DISTANCES.map((raceDistance) => raceDistance.miles), stepLabels: RACE_DISTANCES.map((raceDistance) => raceDistance.label),
     measure: () => Math.max(0, ...data.workouts.filter((workout) => workout.activityTypeId === "run").map((workout) => workout.details?.distance_miles ?? 0)) },
   { id: "heaviest", name: "Heaviest lift", moveId: "deadlift", color: "#6c4ee6", unit: "lb", steps: [95, 135, 185, 225, 315, 405, 495],
@@ -347,7 +369,7 @@ export function computeAwardLadders() {
   return AWARD_LADDERS.map((ladder) => {
     const value = ladder.measure();
     const earnedStepCount = ladder.steps.filter((step) => value >= step).length;
-    return { ...ladder, value, earnedStepCount, nextStep: ladder.steps[earnedStepCount] ?? null };
+    return { ...ladder, color: ladder.color, value, earnedStepCount, nextStep: ladder.steps[earnedStepCount] ?? null };
   });
 }
 
@@ -373,7 +395,7 @@ export function findPersonalRecords() {
     if (!heaviestByExercise.has(key) || exerciseSet.weight_lbs > heaviestByExercise.get(key).weight_lbs) heaviestByExercise.set(key, exerciseSet);
   }
   for (const exerciseSet of [...heaviestByExercise.values()].sort((a, b) => b.weight_lbs - a.weight_lbs)) {
-    records.push({ name: exerciseSet.exercise_name, exerciseName: exerciseSet.exercise_name, valueText: `${exerciseSet.weight_lbs} lb` });
+    records.push({ name: exerciseSet.exercise_name, exerciseName: exerciseSet.exercise_name, valueText: formatWeight(exerciseSet.weight_lbs) });
   }
 
   // Longest and fastest for each distance type, and longest swim in yards.
@@ -386,7 +408,7 @@ export function findPersonalRecords() {
     const fastestMile = findFastestTimeForDistance(typeWorkouts, 1);
     if (fastestMile) records.push({ name: `Fastest mile pace`, activityTypeId, valueText: `${formatMinutesAsClock(fastestMile)} /mi` });
     const longestSwimYards = isSwimType(activityTypeId) ? Math.max(0, ...typeWorkouts.map((workout) => getSwimYards(workout.details))) : 0;
-    if (longestSwimYards) records.push({ name: `Longest swim`, activityTypeId, valueText: `${longestSwimYards.toLocaleString("en-US")} yd` });
+    if (longestSwimYards) records.push({ name: `Longest swim`, activityTypeId, valueText: formatSwim(longestSwimYards) });
   }
 
   const longestSession = data.workouts.reduce((longest, workout) =>

@@ -1,6 +1,7 @@
 // The numbers behind four quiet extras: the new-bests feed, the body log, the race forecast, and the weekly recap.
 // Everything is worked out from logs (nothing extra is stored except body entries and dismissed recaps).
 import { data, saveData, findActivityType, isSwimType, getSwimYards } from "./store.js";
+import { formatWeight, formatSwim } from "./units.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
 import { formatMinutesAsClock } from "./goals.js";
 import { projectFinish } from "./race-plan.js";
@@ -37,7 +38,7 @@ export function findBestsTimeline(workouts = data.workouts) {
       if (exerciseSet.weight_lbs > (heaviestInThisWorkout.get(exerciseKey)?.weight_lbs ?? 0)) heaviestInThisWorkout.set(exerciseKey, exerciseSet);
     }
     for (const [exerciseKey, exerciseSet] of heaviestInThisWorkout) {
-      noteValue(workout, `lift:${exerciseKey}`, exerciseSet.exercise_name, exerciseSet.weight_lbs, `${exerciseSet.weight_lbs} lb`);
+      noteValue(workout, `lift:${exerciseKey}`, exerciseSet.exercise_name, exerciseSet.weight_lbs, formatWeight(exerciseSet.weight_lbs));
     }
 
     const miles = Number(details.distance_miles) || 0;
@@ -48,7 +49,7 @@ export function findBestsTimeline(workouts = data.workouts) {
     }
     if (isSwimType(workout.activityTypeId) && getSwimYards(details)) {
       const yards = getSwimYards(details);
-      noteValue(workout, `yards:${workout.activityTypeId}`, "Longest swim", yards, `${yards.toLocaleString("en-US")} yd`);
+      noteValue(workout, `yards:${workout.activityTypeId}`, "Longest swim", yards, formatSwim(yards));
     }
     if (workout.durationMinutes) noteValue(workout, "session", "Longest session", workout.durationMinutes, `${workout.durationMinutes} min`);
   }

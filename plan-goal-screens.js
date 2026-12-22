@@ -3,8 +3,8 @@
 // All the math is in plan-progression.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
-import { getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, addDaysToDate } from "./dates.js";
-import { findGoalKind, getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnit } from "./goals.js";
+import { getCentralDate, getTodayCentralDate } from "./dates.js";
+import { findGoalKind, getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, toShownGoalValue, toStoredGoalValue } from "./goals.js";
 import {
   getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
@@ -27,11 +27,6 @@ function findPlanGoal(goalId) {
   return getPlanGoals().find((goal) => goal.id === goalId);
 }
 
-// The date of the next Monday, Tuesday... from today (today counts).
-export function getNextDateOfWeekday(dayOfWeek) {
-  const daysAhead = (dayOfWeek - getTodayCentralDayOfWeek() + 7) % 7;
-  return addDaysToDate(getTodayCentralDate(), daysAhead);
-}
 
 
 // ============================================================
@@ -150,7 +145,7 @@ function buildChangeLineHtml(goal) {
     return `
       <div class="change-line editing">
         <button class="round-step" data-plan-goal-action="step-inline" data-step="${-step}">−</button>
-        <span class="inline-value"><b>${goal.kind === "faster" ? buildTypedClockHtml("plan-goal-next", inlineEditValue) : buildTypedNumberHtml("plan-goal-next", inlineEditValue)}</b><small>${getGoalUnit(goal)} next</small></span>
+        <span class="inline-value"><b>${goal.kind === "faster" ? buildTypedClockHtml("plan-goal-next", inlineEditValue) : buildTypedNumberHtml("plan-goal-next", toShownGoalValue(goal, inlineEditValue))}</b><small>${getGoalUnitLabel(goal)} next</small></span>
         <button class="round-step" data-plan-goal-action="step-inline" data-step="${step}">+</button>
         <button class="small-button" data-plan-goal-action="save-inline" data-goal-id="${goal.id}">✓</button>
       </div>`;
@@ -308,7 +303,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (planGoalAction === "step-inline") {
-    inlineEditValue = Math.max(Math.round((inlineEditValue + Number(actionButton.dataset.step)) * 100) / 100, 0);
+    inlineEditValue = Math.max(Math.round((inlineEditValue + Number(actionButton.dataset.step)) * 10000) / 10000, 0);
     navigator.vibrate?.(8);
     redrawCurrentTab();
     return;
@@ -326,6 +321,6 @@ document.addEventListener("click", (event) => {
 // Typing the next target in the inline editor; ✓ still saves it.
 document.addEventListener("number-typed", (event) => {
   if (event.detail.key !== "plan-goal-next" || !goalBeingEditedInlineId) return;
-  inlineEditValue = Math.max(event.detail.value, 0);
+  inlineEditValue = Math.max(toStoredGoalValue(findPlanGoal(goalBeingEditedInlineId), event.detail.value), 0);
   if (event.detail.isDone) redrawCurrentTab();
 });

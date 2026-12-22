@@ -12,8 +12,10 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **Today:** the one thing to do now with a ✓ Done button, today's other sessions as quiet rows, and a line to the whole week
 - **Log workout:** pick a type (Lift, Run, Bike, Swim, Basketball, Other, or your own) and the fields change. Duration, how it felt (1-5), a note, and a 24-hour backfill.
 - **History:** newest first, grouped by day in Central time
-- **Workouts:** save a named workout like Push Day, with targets and notes per exercise. The ones on your plan come first
-- **Plan:** arrange saved workouts Mon-Sun. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
+- **Workouts:** save a named workout like Push Day, with targets, notes and supersets per exercise. Quick-add shows your last weights. The ones on your plan come first
+- **Plan:** a Mon-Sun week grid, or just a list of workouts for any order and any day. The plan builder has drag and drop, templates, and weeks that differ from the usual one. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
+- **Touch:** swipe a workout right for done, left for edit and delete, or press and hold for everything. Deletes have Undo and stay in Recently deleted for 30 days
+- **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size
 - **Moves:** animated stick figures for each exercise. Tap any exercise to watch it, pause, or slow it down
 - **Streak:** a flame on Today with your streak in weeks. Tap it to set days a week, mark "out this week", and see milestones (4, 8, 12, 26, 52 weeks)
 - **Crew:** friends with one shared flame. Rings fill toward each person's goal, Mon-Sun dots, 👊 nudges, 🔥 💪 reactions, a monthly 🛟 grace pass, and a "share workout details" toggle
@@ -24,6 +26,11 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `index.html` | The page shell and the log sheet |
 | `app.js` | The screens and all button logic |
 | `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
+| `plan-builder.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
+| `supersets.js` | Exercises done back to back |
+| `row-gestures.js`, `action-menu.js`, `haptics.js` | Swipes, the press and hold menu, and the tap feel |
+| `trash.js`, `undo-toast.js` | Delete with Undo, and Recently deleted |
+| `settings-screens.js`, `units.js` | Settings, and lb/kg and yards/meters |
 | `store.js` | Saved data, activity types, exercises |
 | `dates.js` | Central-time week and day helpers |
 | `figures.js` | The animated stick figures (two poses per move) |

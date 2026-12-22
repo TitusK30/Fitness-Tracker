@@ -1,6 +1,7 @@
 // "Share my week": draws one week as a picture (1080 x 1350) you can send to your crew.
 // It is made on this phone and goes nowhere until you tap Share. With "Share workout details" off,
 // it only shows which days you worked out and your streak.
+import { getSwimUnitName, toShownSwim } from "./units.js";
 import { data, getWorkoutLook } from "./store.js";
 import { getCentralDate, addDaysToDate } from "./dates.js";
 import { getMyProfile, isSharingDetails } from "./crew.js";
@@ -37,7 +38,7 @@ function gatherWeek(mondayDate) {
     bigNumbers.push({ value: String(totals.workoutCount), label: totals.workoutCount === 1 ? "workout" : "workouts" });
     if (totals.minutes) bigNumbers.push({ value: formatMinutesShort(totals.minutes), label: "time" });
     if (totals.miles) bigNumbers.push({ value: String(Math.round(totals.miles * 10) / 10), label: "miles" });
-    if (totals.swimYards) bigNumbers.push({ value: totals.swimYards.toLocaleString("en-US"), label: "yards" });
+    if (totals.swimYards) bigNumbers.push({ value: toShownSwim(totals.swimYards).toLocaleString("en-US"), label: getSwimUnitName().toLowerCase() });
   }
 
   const sportsByName = new Map();

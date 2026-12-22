@@ -1,7 +1,9 @@
 // The move picker: every move in a list with its stick figure, narrowed by search and the filter sheet.
 // Used to pick an exercise in a workout and to pick the lift for a goal. The Exercises tab uses the same filter sheet.
 import { data, saveData } from "./store.js";
-import { MOVES, buildFigureSvg, findMoveIdForExercise } from "./figures.js";
+import { MOVES, findMove, buildFigureSvg, findMoveIdForExercise } from "./figures.js";
+import { listLastTimeSets, describeLastTime } from "./lift-hints.js";
+import { buzz } from "./haptics.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
@@ -156,10 +158,20 @@ export function doesMoveMatchSearch(move, searchText) {
 
 let pickerFilters = makeEmptyFilters();
 let whenMovePicked = null; // called with { name, moveId }
+let pickerOptions = {};
+let pickedCount = 0;       // with isMultiPick: how many you've added so far
+const RECENT_EXERCISES_SHOWN = 8;
+const ALTERNATIVES_SHOWN = 15;
 
-// onPick gets { name, moveId }. The picker closes itself after a pick.
-export function openMovePicker(onPick) {
+// onPick gets { name, moveId }. The picker closes itself after a pick, unless isMultiPick (then each tap adds one more).
+// alternativesTo: an exercise name; the list starts with moves that work the same muscles.
+export function openMovePicker(onPick, { title = "Pick an exercise", isMultiPick = false, alternativesTo = null } = {}) {
   whenMovePicked = onPick;
+  pickerOptions = { isMultiPick, alternativesTo };
+  pickedCount = 0;
+  element("move-picker-title").textContent = title;
+  element("move-picker-done").hidden = !isMultiPick;
+  element("move-picker-done").textContent = "Done";
   pickerFilters = makeEmptyFilters();
   element("move-search-input").value = "";
   drawMovePicker();
@@ -178,17 +190,33 @@ function drawMovePicker() {
   const searchText = element("move-search-input").value.trim().toLowerCase();
   const matchesSearch = (text) => !searchText || text.toLowerCase().includes(searchText);
 
+  // The last time you did each exercise is its line of text: "Last 3 × 8 · 155 lb".
+  const lastSets = listLastTimeSets();
+  const buildRowHtml = (exerciseName, moveId, subtitle) => {
+    const lastTimeText = lastSets.has(exerciseName) ? describeLastTime(lastSets.get(exerciseName)) : "";
+    return buildPickerRowHtml(exerciseName, moveId, lastTimeText ? `Last ${lastTimeText}` : subtitle);
+  };
+  const buildSectionHtml = (label, rowsHtml) => (rowsHtml ? `<p class="picker-section">${label}</p>${rowsHtml}` : "");
+  const isBrowsing = !searchText && countActiveFilters(pickerFilters) === 0;
+  let topRowsHtml = "";
+  if (isBrowsing && pickerOptions.alternativesTo) {
+    topRowsHtml = buildSectionHtml("Works the same muscles", listAlternatives(pickerOptions.alternativesTo).map((move) => buildRowHtml(move.name, move.id, move.muscles)).join(""));
+  } else if (isBrowsing) {
+    topRowsHtml = buildSectionHtml("Recent", [...lastSets.keys()].slice(0, RECENT_EXERCISES_SHOWN).map((name) => buildRowHtml(name, findMoveIdForExercise(name), "")).join(""));
+  }
+
   const customExerciseNames = (data.customExercises ?? []).filter(matchesSearch);
   const showCustom = shouldShowCustomExercises(pickerFilters);
   const customRowsHtml = showCustom ? customExerciseNames.map((exerciseName) =>
-    buildPickerRowHtml(exerciseName, findMoveIdForExercise(exerciseName), "Mine")).join("") : "";
+    buildRowHtml(exerciseName, findMoveIdForExercise(exerciseName), "Mine")).join("") : "";
 
   const moveRowsHtml = MOVES
     .filter((move) => doesMovePassFilters(move, pickerFilters) && doesMoveMatchSearch(move, searchText))
-    .map((move) => buildPickerRowHtml(move.name, move.id, move.muscles)).join("");
+    .map((move) => buildRowHtml(move.name, move.id, move.muscles)).join("");
 
   element("move-picker-list").innerHTML = `
-    ${customRowsHtml}${moveRowsHtml}
+    ${topRowsHtml}
+    ${topRowsHtml ? buildSectionHtml("All exercises", customRowsHtml + moveRowsHtml) : customRowsHtml + moveRowsHtml}
     ${!customRowsHtml && !moveRowsHtml ? `<p class="muted picker-empty">No match</p>` : ""}
     <div class="picker-add-own">
       <input id="own-exercise-input" placeholder="Not here? Add your own" maxlength="40" value="${escapeHtml(element("move-search-input").value)}">
@@ -205,7 +233,25 @@ function buildPickerRowHtml(exerciseName, moveId, subtitle) {
     </button>`;
 }
 
+// Moves that work the same muscles, most muscles in common first.
+function listAlternatives(exerciseName) {
+  const oldMove = findMove(findMoveIdForExercise(exerciseName));
+  const oldMuscles = listMoveMuscleTags(oldMove);
+  const countSharedMuscles = (move) => listMoveMuscleTags(move).filter((muscle) => oldMuscles.includes(muscle)).length;
+  return MOVES
+    .filter((move) => move !== oldMove && move.name !== exerciseName && move.group === oldMove.group && countSharedMuscles(move) > 0)
+    .sort((first, second) => countSharedMuscles(second) - countSharedMuscles(first))
+    .slice(0, ALTERNATIVES_SHOWN);
+}
+
 function pickMove(name, moveId) {
+  if (pickerOptions.isMultiPick) {
+    whenMovePicked({ name, moveId });
+    pickedCount += 1;
+    element("move-picker-done").textContent = `Done · ${pickedCount} added`;
+    buzz();
+    return;
+  }
   const onPick = whenMovePicked;
   closeMovePicker();
   onPick?.({ name, moveId });
@@ -229,6 +275,8 @@ element("move-picker").addEventListener("click", (event) => {
     // A quick wiggle so you see the figure move before the sheet closes.
     pickerRow.querySelector("svg")?.removeAttribute("data-still");
     pickerRow.classList.add("is-picked");
+    pickerRow.querySelector(".picker-plus").textContent = "✓";
+    if (pickerOptions.isMultiPick) { pickMove(pickerRow.dataset.pickName, pickerRow.dataset.pickMove); return; }
     setTimeout(() => pickMove(pickerRow.dataset.pickName, pickerRow.dataset.pickMove), 260);
     return;
   }
@@ -239,6 +287,7 @@ element("move-picker").addEventListener("click", (event) => {
       .some((knownName) => knownName.toLowerCase() === ownExerciseName.toLowerCase());
     if (!isAlreadyKnown) { data.customExercises.push(ownExerciseName); saveData(); }
     pickMove(ownExerciseName, findMoveIdForExercise(ownExerciseName));
+    if (pickerOptions.isMultiPick) { element("move-search-input").value = ""; drawMovePicker(); }
   }
 });
 
