@@ -104,6 +104,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .week-strip { display: flex; justify-content: space-between; margin-top: 16px; }
 .week-strip-day { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: calc(12px * var(--text-scale)); font-weight: 600; color: #c4d6ea; }
+.week-strip-label { display: flex; flex-direction: column; align-items: center; gap: 2px; line-height: 1.15; }
+.week-strip-label b { font-size: calc(16px * var(--text-scale)); font-weight: 700; color: #fff; }
+.header-band .week-strip-day { gap: 9px; } /* room for the "today" dot under the number */
 .week-strip-dot {
   width: 36px; height: 36px; border-radius: 50%;
   display: grid; place-items: center;
@@ -1264,7 +1267,7 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 /* ---------- Plan tab ---------- */
 .week-strip-day.is-today > span:first-child { color: #fff; position: relative; }
 .week-strip-day.is-today > span:first-child::after {
-  content: ""; position: absolute; left: 50%; bottom: -3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #fff;
+  content: ""; position: absolute; left: 50%; bottom: -5px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #fff;
 }
 
 .copy-day-row {

@@ -322,6 +322,15 @@ export function buildExerciseRowHtml(exerciseSet, setIndex = 0, exerciseSets = [
     </button>`;
 }
 
+// The top of a day on a Mon-Sun strip: weekday letter with the day of the month under it.
+function buildDayLabelHtml(dayName, centralDate) {
+  return `<span class="week-strip-label">${dayName[0]}<b>${getDayOfMonth(centralDate)}</b></span>`;
+}
+
+function getDayOfMonth(centralDate) {
+  return Number(centralDate.slice(-2));
+}
+
 // A day's dot on a Mon-Sun strip: filled with the color of what you did, split evenly when you did several sports.
 function buildDayDotStyle(centralDate) {
   const colors = [...new Set(findWorkoutsOnDate(centralDate).map((workout) => getWorkoutLook(workout).color))];
@@ -391,8 +400,8 @@ function buildWeekAtAGlanceHtml(thisWeekDates, weekCounts) {
     const canMark = !firstWorkoutThatDay && date <= todayDate;
     return `
       <${canMark ? "button" : "div"} class="week-strip-day ${date === todayDate ? "is-today" : ""} ${isMarked ? "is-marked" : ""} ${isMissed ? "is-missed" : ""} ${firstWorkoutThatDay ? "is-logged" : ""}"
-        ${canMark ? `data-action="toggle-day-done" data-date="${date}" aria-label="${DAY_NAMES_MONDAY_FIRST[dayIndex]}, ${isMarked ? "undo done" : "mark done"}"` : ""}>
-        <span>${DAY_NAMES_MONDAY_FIRST[dayIndex][0]}</span>
+        ${canMark ? `data-action="toggle-day-done" data-date="${date}" aria-label="${DAY_NAMES_MONDAY_FIRST[dayIndex]} ${getDayOfMonth(date)}, ${isMarked ? "undo done" : "mark done"}"` : ""}>
+        ${buildDayLabelHtml(DAY_NAMES_MONDAY_FIRST[dayIndex], date)}
         <span class="week-strip-dot" ${buildDayDotStyle(date)}>${firstWorkoutThatDay || isMarked ? "✓" : ""}</span>
         ${planned?.tag ? `<small class="week-strip-tag">${planned.tag}</small>` : ""}
       </${canMark ? "button" : "div"}>`;
@@ -1173,8 +1182,8 @@ function buildWeekdayPickerHtml() {
         const plannedCount = getPlannedSavedWorkouts(dayOfWeek, mondayDate).length;
         return `
           <button class="week-strip-day ${dayOfWeek === selectedPlanDayOfWeek ? "is-picked" : ""} ${plannedCount ? "is-planned" : ""} ${isDateDone(date) ? "is-logged" : ""} ${date === getTodayCentralDate() ? "is-today" : ""}"
-            data-action="pick-plan-day" data-day="${dayOfWeek}" aria-label="${dayName}">
-            <span>${dayName[0]}</span>
+            data-action="pick-plan-day" data-day="${dayOfWeek}" aria-label="${dayName} ${getDayOfMonth(date)}">
+            ${buildDayLabelHtml(dayName, date)}
             <span class="week-strip-dot" ${buildDayDotStyle(date)}>${isDateDone(date) ? "✓" : plannedCount || ""}</span>
           </button>`;
       }).join("")}
