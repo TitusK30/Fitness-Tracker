@@ -11,7 +11,8 @@ import { MOVES, findMove, findMoveIdForExercise, findMoveIdForActivityType, buil
 import {
   drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrate, refreshCrewsInBackground,
 } from "./crew-screens.js";
-import { buildGoalsViewHtml, buildAwardsViewHtml, buildMedalCountHtml, buildTodayGoalsHtml, openGoalSheet } from "./goal-screens.js";
+import { buildGoalsViewHtml, buildAwardsViewHtml, buildMedalCountHtml, buildTodayGoalsHtml } from "./goal-screens.js";
+import { openGoalSheet } from "./goal-builder.js";
 import { takeProgressSnapshot, showWhatMoved } from "./what-moved.js";
 import {
   buildPlanGoalSectionHtml, getGoalSessionItems, findGoalTargetTextForExercise,

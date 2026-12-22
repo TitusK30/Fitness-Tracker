@@ -11,7 +11,8 @@ import {
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
 } from "./plan-progression.js";
-import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, openGoalSheet, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
+import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
+import { openGoalSheet } from "./goal-builder.js";
 import { buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { buildFoldHtml, toggleFold } from "./session-list.js";

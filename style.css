@@ -727,14 +727,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .picker-add-own { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
 .picker-add-own input { margin: 0; }
 
-/* A picked move: figure, name, arrow (the goal builder) */
-.picked-move-button {
-  display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; width: 100%; text-align: left;
-  padding: 6px 10px 6px 6px; border-radius: 14px; background: var(--card-inner); border: 1px solid var(--card-edge);
-}
-.picked-move-button strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.picked-move-button.is-empty { border: 2px dashed var(--blue); color: var(--blue); }
-
 .stepper { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; background: var(--card-inner); border: 1px solid var(--card-edge); border-radius: 14px; padding: 5px; }
 .stepper button { height: 38px; border-radius: 10px; background: var(--card); font-size: calc(20px * var(--text-scale)); font-weight: 600; color: var(--blue); transition: transform 0.1s; }
 .stepper button:active { transform: scale(0.88); background: #1a2c3a; }
@@ -808,8 +800,8 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 /* Goal strip on Today and Plan */
 .goal-ring-fill { stroke: var(--goal-color); stroke-linecap: round; }
 
-/* Goal builder sheet */
-#goal-sheet, #race-sheet, #plan-sheet, #settings-sheet {
+/* Full-screen sheets */
+#race-sheet, #plan-sheet, #settings-sheet {
   position: fixed; inset: 0; z-index: 35;
   background: var(--background); overflow-y: auto; overscroll-behavior: contain;
   animation: slide-up 0.22s ease-out;
@@ -818,7 +810,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .chips.three .type-tile .figure { width: 58px; height: 58px; }
 .type-tile { transition: transform 0.15s, border-color 0.15s, background 0.15s; }
 .type-tile:active { transform: scale(0.95); }
-#goal-sheet-body .segmented, #race-sheet-body .segmented { margin-top: 12px; }
+#race-sheet-body .segmented { margin-top: 12px; }
 .big-stepper { display: grid; grid-template-columns: 1fr 1fr 2fr 1fr 1fr; gap: 6px; align-items: center; }
 .big-stepper > button {
   height: 48px; border-radius: 12px; background: var(--card); border: 1px solid var(--card-edge);
@@ -831,11 +823,8 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   font: 700 calc(40px * var(--text-scale))/1.1 "Barlow Semi Condensed", sans-serif; color: var(--text);
 }
 .big-stepper-middle small { color: var(--muted); font-weight: 700; }
-.target-hint { text-align: center; color: var(--muted); font-weight: 600; margin: 8px 0 0; font-size: calc(15px * var(--text-scale)); }
-.target-hint.already { color: #43d07f; }
 .deadline-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .deadline-chips .pill-button { padding: 8px 14px; }
-.race-chips { margin-bottom: 12px; }
 .date-chip {
   position: relative; margin: 0; display: grid; place-items: center; padding: 8px 14px; border-radius: 12px;
   background: var(--card-inner); border: 1px solid var(--card-edge); font-size: calc(16px * var(--text-scale)); color: var(--text);
@@ -844,7 +833,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .date-chip input { position: absolute; inset: 0; margin: 0; padding: 0; opacity: 0; width: 100%; height: 100%; }
 .deadline-readout { display: flex; justify-content: space-between; margin: 10px 2px 0; font-weight: 700; }
 .deadline-readout span { color: var(--muted); }
-#goal-sheet-body .goal-picker button { max-width: 48px; }
 
 /* Awards */
 .medal {
@@ -859,25 +847,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .medal.next { border: 0; padding: 3px; background: conic-gradient(var(--medal-color) var(--share), var(--card-edge) 0); }
 .medal.next span { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--text); }
 
-/* Combined goals: extra conditions under the target ("× 5 reps") */
-.condition-row { display: grid; grid-template-columns: 62px 1fr 1fr 1.4fr 1fr 1fr 30px; align-items: center; gap: 6px; margin-top: 8px; }
-.condition-row > button {
-  height: 40px; padding: 0; border-radius: 10px;
-  background: var(--card); border: 1px solid var(--card-edge); font-size: calc(14px * var(--text-scale)); font-weight: 700; color: var(--blue);
-}
-.condition-row > button:active { transform: scale(0.93); background: var(--card-edge); }
-.condition-name { font-weight: 700; color: var(--muted); }
-.condition-value { display: flex; align-items: baseline; justify-content: center; gap: 3px; }
-.condition-value b { font: 700 calc(26px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
-.condition-value small { color: var(--muted); font-weight: 700; }
-.condition-row > .condition-remove { color: var(--muted); background: none; border-color: transparent; }
-.condition-add-chips { margin-top: 12px; }
 .goal-numbers { flex-wrap: wrap; }
-.goal-condition-tag {
-  align-self: center; padding: 2px 9px; border-radius: 999px; font-size: calc(14px * var(--text-scale)); font-weight: 700;
-  background: var(--goal-color); color: #fff !important;
-}
-
 /* Plan goals: pace, training days, the session ramp, and the latest change */
 .plan-goal-card .goal-numbers b { font-size: calc(34px * var(--text-scale)); }
 .pace-pill { padding: 2px 9px; border-radius: 999px; font-size: calc(13px * var(--text-scale)); font-weight: 700; white-space: nowrap; background: var(--card-inner); color: var(--muted); }
@@ -890,8 +860,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   font: 700 calc(16px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; color: var(--muted);
 }
 .weekday-chip.on { background: var(--goal-color, var(--blue)); border-color: var(--goal-color, var(--blue)); color: #fff; }
-#goal-sheet-body .weekday-chip.on { background: var(--blue); border-color: var(--blue); }
-#goal-sheet-body .weekday-chips { margin-top: 8px; }
 .session-ramp { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -2px 0; padding: 2px; }
 .session-ramp::-webkit-scrollbar { display: none; }
 .ramp-chip {
@@ -938,12 +906,6 @@ button.week-strip-day { padding: 0; background: none; border: 0; font: inherit; 
 .race-pick-warn { color: #ee8a1f; margin-left: 6px; }
 .date-pill { position: relative; overflow: hidden; }
 .date-pill input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
-
-/* Starting point row (starting-point.js): stepper plus "From your logs" chip */
-.starting-point .start-logs { text-align: center; font-weight: 600; font-size: calc(14px * var(--text-scale)); margin: 8px 0 0; }
-.starting-point .start-logs.matched { color: #43d07f; }
-.starting-point .start-logs-chip { display: block; margin: 8px auto 0; padding: 8px 14px; }
-.starting-point .start-logs-chip b { color: var(--text); }
 
 /* Race plan (race-plan-screens.js) */
 
@@ -993,19 +955,6 @@ button.week-strip-day { padding: 0; background: none; border: 0; font: inherit; 
 
 
 /* One-tap ✓ Done: a short "Logged · Undo" bar above the tab bar. */
-
-/* Goal sheet: WHAT you train (figure tiles), then one row of metrics that fit it. */
-.goal-subject-tiles { padding-bottom: 10px; }
-.goal-metric-chips { display: flex; gap: 6px; padding: 4px 0 6px; }
-.goal-metric-chips button {
-  flex: 1; min-height: 46px; padding: 8px 4px; border-radius: 23px;
-  background: var(--card); border: 2px solid var(--card-edge);
-  font-size: calc(15px * var(--text-scale)); font-weight: 700; color: var(--muted);
-  transition: transform 0.15s, background 0.15s, border-color 0.15s;
-}
-.goal-metric-chips button:active { transform: scale(0.95); }
-.goal-metric-chips button.selected { background: var(--type-color); border-color: var(--type-color); color: #fff; }
-#goal-sheet-body .goal-metric-chips + .picked-move-button { margin-top: 8px; }
 
 /* Tap-to-type numbers on steppers (typed-number.js): each box is the size of its digits,
    with a faint line under it so it reads as tappable; minutes and seconds are separate boxes. */
@@ -1536,7 +1485,6 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .icon { width: 1.25em; height: 1.25em; vertical-align: -0.25em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .edit-done-button .icon, .icon-button .icon, .settings-arrow .icon, .recap-dismiss .icon { width: 20px; height: 20px; display: block; margin: auto; }
 .start-button .icon { fill: currentColor; }
-.condition-remove .icon { width: 18px; height: 18px; }
 .track-flag .icon { width: 18px; height: 18px; display: block; }
 .sheet-label .icon { margin-right: 4px; }
 
@@ -1758,14 +1706,14 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 /* Registered as a color so picking another type glides the whole sheet to its color. */
 @property --type-color { syntax: "<color>"; inherits: true; initial-value: #5b6b78; }
 
-#builder-sheet, #log-sheet {
+#builder-sheet, #log-sheet, #goal-sheet {
   position: fixed; inset: calc(env(safe-area-inset-top) + 10px) 0 0; z-index: 30;
   background: var(--background); overflow-y: auto; overscroll-behavior: contain;
   animation: slide-up 0.32s var(--ease-out); transition: --type-color 0.45s ease;
   --soft-color: color-mix(in srgb, var(--type-color) 65%, white);
 }
-#builder-sheet .sheet-body, #log-sheet .sheet-body { padding-bottom: 24px; }
-#builder-sheet .sheet-header, #log-sheet .sheet-header { background: linear-gradient(color-mix(in srgb, var(--type-color) 26%, var(--background)), var(--background)); }
+#builder-sheet .sheet-body, #log-sheet .sheet-body, #goal-sheet .sheet-body { padding-bottom: 24px; }
+#builder-sheet .sheet-header, #log-sheet .sheet-header, #goal-sheet .sheet-header { background: linear-gradient(color-mix(in srgb, var(--type-color) 26%, var(--background)), var(--background)); }
 #builder-name-input {
   line-height: 1.3;
   flex: 1; min-width: 0; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: none;
@@ -1778,7 +1726,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .builder-name:has(:placeholder-shown:not(:focus)) .icon { display: block; }
 #builder-name-input::placeholder { color: var(--text); opacity: 0.38; }
 
-#builder-facts, #log-facts, #plan-facts { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 4px; color: var(--muted); font-size: calc(16px * var(--text-scale)); }
+#builder-facts, #log-facts, #plan-facts, #goal-facts { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 4px; color: var(--muted); font-size: calc(16px * var(--text-scale)); }
 .builder-fact { min-height: 44px; display: flex; align-items: center; gap: 6px; padding-right: 10px; font-weight: 600; }
 .builder-fact:active { opacity: 0.6; }
 .builder-fact .icon { width: 17px; height: 17px; }
@@ -1788,8 +1736,8 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .builder-set-count { margin-left: auto; white-space: nowrap; padding-right: 4px; }
 
 /* Types: they fold away once you have picked */
-#builder-types, #log-types { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.36s var(--ease-out), opacity 0.25s, visibility 0.36s; }
-#builder-types.is-open, #log-types.is-open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+#builder-types, #log-types, #goal-types { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.36s var(--ease-out), opacity 0.25s, visibility 0.36s; }
+#builder-types.is-open, #log-types.is-open, #goal-types.is-open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
 #builder-type-strip {
   min-height: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
   display: flex; gap: 4px; margin: 0 -16px; padding: 0 12px;
@@ -1927,20 +1875,20 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 /* ============================================================
    Log screen (log-screen.js): one question at a time, then one page
    ============================================================ */
-#log-title { flex: 1; min-width: 0; line-height: 1.2; font-size: min(calc(32px * var(--text-scale)), 8.6vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#log-facts { justify-content: space-between; gap: 4px; }
-#log-facts .builder-fact { padding-right: 0; white-space: nowrap; }
+#log-title, #goal-title { flex: 1; min-width: 0; line-height: 1.2; font-size: min(calc(32px * var(--text-scale)), 8.6vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#log-facts, #goal-facts { justify-content: space-between; gap: 4px; }
+#log-facts .builder-fact, #goal-facts .builder-fact { padding-right: 0; white-space: nowrap; }
 .log-type-fact { min-width: 0; }
 .log-type-fact span { overflow: hidden; text-overflow: ellipsis; }
 
 /* The types, four across. On the first page they are the main thing. */
-#log-types > .type-grid { min-height: 0; overflow: hidden; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 0; }
-#log-types .type-button { width: 100%; padding: 6px 0 8px; font-size: calc(15px * var(--text-scale)); touch-action: pan-y; }
-#log-types .type-button > span { width: 66px; height: 66px; }
-#log-types .type-button .figure { width: 48px; height: 48px; }
-#log-types .type-button .icon { width: 24px; height: 24px; }
-#log-sheet.is-asking .type-button { color: var(--text); }
-#log-sheet.is-asking .type-button:not([data-type="__new__"]) > span { background: color-mix(in srgb, var(--own-color) 34%, var(--card)); }
+#log-types > .type-grid, #goal-types > .type-grid { min-height: 0; overflow: hidden; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 0; }
+#log-types .type-button, #goal-types .type-button { width: 100%; padding: 6px 0 8px; font-size: calc(15px * var(--text-scale)); touch-action: pan-y; }
+#log-types .type-button > span, #goal-types .type-button > span { width: 66px; height: 66px; }
+#log-types .type-button .figure, #goal-types .type-button .figure { width: 48px; height: 48px; }
+#log-types .type-button .icon, #goal-types .type-button .icon { width: 24px; height: 24px; }
+#log-sheet.is-asking .type-button, #goal-sheet.is-asking .type-button { color: var(--text); }
+#log-sheet.is-asking .type-button:not([data-type="__new__"]) > span, #goal-sheet.is-asking .type-button:not([data-type="__new__"]) > span { background: color-mix(in srgb, var(--own-color) 34%, var(--card)); }
 #log-plan .list-label:first-child, #log-body .list-label:first-child { margin-top: 10px; }
 #log-plan .session-card { margin-bottom: 18px; }
 
@@ -1969,8 +1917,8 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 #undo-toast.is-over-sheet { z-index: 36; bottom: calc(env(safe-area-inset-bottom) + 84px); }
 
 @media (prefers-reduced-motion: reduce) {
-  #builder-sheet, #log-sheet { animation: none; transition: none; }
-  #builder-types, #log-types, .set-chips { transition: none; }
+  #builder-sheet, #log-sheet, #goal-sheet { animation: none; transition: none; }
+  #builder-types, #log-types, #goal-types, .set-chips { transition: none; }
 }
 
 /* ============================================================
@@ -2069,4 +2017,70 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 
 @media (prefers-reduced-motion: reduce) {
   .plan-week, .plan-week i, .plan-ghost, .pick-mark, .pick-mark .icon, .day-circle, #info-sheet, #info-sheet .move-sheet-panel { transition: none; }
+}
+
+/* ============================================================
+   Goal builder (goal-builder.js): what you measure, a climb, the wheels, a few quiet lines
+   ============================================================ */
+/* A row of choices with one highlight that glides to the picked one */
+.slide-tabs { position: relative; display: flex; }
+.slide-tabs > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 22px; background: var(--type-color); transition: transform 0.42s var(--spring), width 0.3s var(--ease-out); }
+.slide-tabs button { position: relative; flex: 1 1 auto; min-height: 44px; padding: 0 6px; border-radius: 22px; color: var(--muted); font-size: calc(16px * var(--text-scale)); font-weight: 600; white-space: nowrap; transition: color 0.25s, transform 0.35s var(--spring); }
+.slide-tabs button:active { transform: scale(0.94); }
+.slide-tabs button[aria-pressed="true"] { color: #fff; }
+#goal-metrics { margin: 2px 0 12px; }
+#goal-metrics .slide-tabs { padding: 0; border-radius: 22px; background: var(--card); }
+.goal-dials .slide-tabs { margin-bottom: 6px; border-radius: 22px; background: var(--card-inner); }
+.goal-dials .slide-tabs > i { background: color-mix(in srgb, var(--type-color) 45%, var(--card)); }
+.goal-dials .slide-tabs button { font-size: calc(15px * var(--text-scale)); }
+#goal-body .list-label:first-child { margin-top: 10px; }
+#goal-body .session-row-end .icon { width: 20px; height: 20px; color: var(--muted); }
+
+/* The climb: from now, over the checkpoints, up to the flag */
+.goal-dials { margin-top: 0; }
+.goal-climb { position: relative; display: block; width: 100%; margin: 0 0 2px; line-height: 0; }
+.goal-climb > svg { display: block; width: 100%; height: auto; overflow: visible; }
+.climb-hill { fill: url(#climb-fade); }
+#climb-fade stop { stop-color: var(--type-color); stop-opacity: 0.32; }
+#climb-fade stop + stop { stop-opacity: 0; }
+.climb-line { fill: none; stroke: var(--soft-color); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; animation: climb-up 0.9s var(--ease-out) both; }
+@keyframes climb-up { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.climb-start, .climb-stop, .climb-flag { position: absolute; width: 0; height: 0; }
+.climb-start::before, .climb-stop > *, .climb-flag .icon { position: absolute; left: 0; top: 0; translate: -50% -50%; }
+.climb-start::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--text); }
+.climb-flag .icon { width: 34px; height: 34px; padding: 8px; border-radius: 50%; background: var(--type-color); color: #fff; stroke-width: 2.2; }
+.climb-stop { opacity: 0; transition: left 0.45s var(--ease-out), top 0.45s var(--ease-out), opacity 0.25s; }
+.climb-stop.is-on { opacity: 1; }
+.climb-stop i { width: 12px; height: 12px; border-radius: 50%; background: var(--card); box-shadow: 0 0 0 3px var(--soft-color); }
+.climb-stop.is-hit i { background: var(--soft-color); }
+.climb-stop small { translate: -50% calc(-50% - 19px); color: var(--muted); font: 700 calc(14px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.has-long-numbers .wheel-number { font-size: 25px; }
+.goal-by { flex: 1; min-width: 0; display: flex; }
+.goal-date-label { position: relative; margin: 0; color: var(--soft-color) !important; }
+.goal-date-label input { position: absolute; inset: -8px 0 -4px; width: 100%; height: auto; margin: 0; padding: 0; opacity: 0; }
+.goal-date-label input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; }
+.goal-hint { min-height: 44px; margin-top: -4px; display: grid; place-items: center; text-align: center; color: var(--muted); font-weight: 600; }
+.goal-hint button { min-height: 44px; color: #ffb54d; font-weight: 600; }
+.goal-hint .is-done { color: #6fd49b; font-weight: 600; }
+
+/* The quiet lines */
+.goal-options { background: var(--card); }
+.goal-option .chevron { opacity: 0.6; color: var(--muted); }
+.fold-value.is-set { color: var(--soft-color); font-weight: 600; }
+.goal-plan .switch { margin-left: auto; }
+.goal-plan .switch.on { background: var(--type-color); }
+.goal-plan-days { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.36s var(--ease-out), opacity 0.25s, visibility 0.36s; }
+.goal-plan.is-open .goal-plan-days { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.goal-plan-days > div { min-height: 0; overflow: hidden; padding: 0 18px; }
+.goal-plan-days .day-circles { padding: 6px 0; }
+.goal-plan-line { margin: 6px 0 12px; text-align: center; color: var(--muted); font-size: calc(15px * var(--text-scale)); }
+.goal-wheel-page .wheels { width: 180px; margin: 0 auto; }
+.goal-checkpoint-list { min-height: 170px; max-width: 220px; margin: 8px auto 0; }
+.goal-checkpoint-list p { display: flex; justify-content: space-between; margin: 0; line-height: 34px; color: var(--muted); }
+.goal-checkpoint-list b { color: var(--text); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide-tabs > i, .climb-stop, .goal-plan-days { transition: none; }
+  .climb-line { animation: none; }
 }

@@ -124,16 +124,21 @@
     </div>
   </div>
 
-  <!-- Goal builder: tiles, steppers and date chips (filled in by goal-screens.js) -->
+  <!-- Goal builder: make a goal, or change one (filled in by goal-builder.js) -->
   <div id="goal-sheet" hidden>
     <header class="sheet-header">
-      <h2 id="goal-sheet-title" class="display-title">New goal</h2>
-      <button type="button" class="close-button" data-goal-action="cancel-goal" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="goal-title" class="display-title"></h2>
+      <button type="button" id="goal-close-button" class="close-button" aria-label="Close"><i data-icon="close"></i></button>
     </header>
-    <div id="goal-sheet-body" class="sheet-body"></div>
-    <div class="popup-bar">
+    <div class="sheet-body">
+      <div id="goal-facts"></div>
+      <div id="goal-types"></div>
+      <div id="goal-metrics"></div>
+      <div id="goal-body"></div>
+    </div>
+    <div id="goal-bar" class="popup-bar">
       <p id="goal-message" class="error"></p>
-      <button type="button" class="primary-button" data-goal-action="save-goal">Save</button>
+      <button type="button" id="goal-save-button" class="primary-button">Save</button>
     </div>
   </div>
 
