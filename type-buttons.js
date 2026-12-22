@@ -12,10 +12,11 @@ const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) 
 const infoSheet = document.getElementById("info-sheet");
 let whenTypeAdded = null;
 
-export function buildTypeButtonsHtml(pickedTypeId, tapAttribute) {
-  const typesHtml = getAllActivityTypes().map((activityType) => `
+// extraTypes: more buttons only one screen has, like "Any" for goals: { id, name, color, moveId }.
+export function buildTypeButtonsHtml(pickedTypeId, tapAttribute, extraTypes = []) {
+  const typesHtml = [...getAllActivityTypes(), ...extraTypes].map((activityType) => `
     <button type="button" class="type-button ${activityType.id === pickedTypeId ? "is-picked" : ""}" ${tapAttribute}="pick-type" data-type="${activityType.id}" style="--own-color:${activityType.color}">
-      <span>${buildFigureSvg(getMoveIdForType(activityType), { isStill: activityType.id !== pickedTypeId })}</span>${escapeHtml(activityType.name)}
+      <span>${buildFigureSvg(activityType.moveId ?? getMoveIdForType(activityType), { isStill: activityType.id !== pickedTypeId })}</span>${escapeHtml(activityType.name)}
     </button>`).join("");
   return `${typesHtml}
     <button type="button" class="type-button" ${tapAttribute}="pick-type" data-type="${CUSTOM_TYPE}"><span>${buildIconSvg("plus")}</span>New</button>`;

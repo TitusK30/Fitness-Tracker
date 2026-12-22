@@ -17,6 +17,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **History:** newest first, grouped by day in Central time
 - **Workouts:** save a named workout like Push Day, with targets, notes and supersets per exercise. Quick-add shows your last weights. The ones on your plan come first
 - **Workout builder:** name, type and one list. Tap an exercise for number wheels (sets, reps or time, weight, rest), hold and drag to reorder, swipe left to remove. Ready-made workouts to start from, supersets, swaps, notes, and a time worked out for you
+- **Goal builder:** pick a type or an idea made from your own logs, then turn three wheels: now, goal, by when. A small climb shows the checkpoints, and one line says what it takes. Extra rules (reps, sets, time limit), checkpoints and "Put it on my plan" sit under it
 - **Plan:** a Mon-Sun week grid, or just a list of workouts for any order and any day. In the plan builder you tap a day to add to it, tap a workout to pick its days, and hold one to drag it. It has templates, and weeks that differ from the usual one. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
 - **Touch:** swipe a workout right for done, left for edit and delete, or press and hold for everything. Deletes have Undo and stay in Recently deleted for 30 days
 - **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size
