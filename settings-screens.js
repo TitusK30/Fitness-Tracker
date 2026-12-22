@@ -2,8 +2,7 @@
 import { data, saveData, SPORT_COLORS, DEFAULT_SPORT_COLORS } from "./store.js";
 import { buildIconSvg } from "./icons.js";
 import { getWeightUnit, getSwimUnit } from "./units.js";
-import { redrawCurrentTab, closeSideMenu } from "./app.js";
-import { openTrashSheet } from "./trash.js";
+import { redrawCurrentTab } from "./app.js";
 import { buzz } from "./haptics.js";
 
 const settingsSheet = document.getElementById("settings-sheet");
@@ -163,16 +162,12 @@ function drawSettings() {
 // Taps
 // ============================================================
 
-document.getElementById("side-menu-more").addEventListener("click", (event) => {
-  const moreButton = event.target.closest("[data-more]");
-  if (!moreButton) return;
-  closeSideMenu();
-  if (moreButton.dataset.more === "trash") { openTrashSheet(); return; }
+export function openSettings() {
   openSectionId = null;
   drawSettings();
   settingsSheet.hidden = false;
   settingsSheet.scrollTop = 0;
-});
+}
 
 settingsSheet.addEventListener("click", (event) => {
   const settingButton = event.target.closest("[data-setting]");

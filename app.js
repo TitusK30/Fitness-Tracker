@@ -45,6 +45,7 @@ import { showToast, hideToast } from "./undo-toast.js";
 import { deleteWithUndo } from "./trash.js";
 import { HAPTIC_TAP_HTML } from "./haptics.js";
 import { openActionMenu } from "./action-menu.js";
+import { openSideMenu } from "./side-menu.js";
 import { setRowActionsFinder } from "./row-gestures.js";
 import { setPageTurner, turnPage } from "./swipe-pages.js";
 import { getSupersetClasses, listSupersetIndexes } from "./supersets.js";
@@ -73,14 +74,14 @@ const screenElement = element("screen");
 // ============================================================
 
 // The one list of tabs. The bottom bar and the side menu are both built from it,
-// so a new tab only needs adding here (plus its drawer in drawCurrentTab).
+// so a new tab only needs adding here (plus its drawer in drawCurrentTab). color = its icon in the side menu.
 const TABS = [
-  { name: "today", label: "Today", iconSvg: `<path d="M5 12.5l4.5 4.5L19 7.5"/>` },
-  { name: "week", label: "Plan", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
-  { name: "progress", label: "Progress", iconSvg: `<path d="M5 19.5v-5M12 19.5V9.5M19 19.5v-15"/>` },
-  { name: "moves", label: "Exercises", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
-  { name: "chat", label: "Agent", iconSvg: `<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>` },
-  { name: "crew", label: "Crew", iconSvg: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/>` },
+  { name: "today", label: "Today", color: "var(--blue)", iconSvg: `<path d="M5 12.5l4.5 4.5L19 7.5"/>` },
+  { name: "week", label: "Plan", color: "#9a83f7", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
+  { name: "progress", label: "Progress", color: "#3dbb74", iconSvg: `<path d="M5 19.5v-5M12 19.5V9.5M19 19.5v-15"/>` },
+  { name: "moves", label: "Exercises", color: "#f59a3c", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
+  { name: "chat", label: "Agent", color: "#ee7ebb", iconSvg: `<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>` },
+  { name: "crew", label: "Crew", color: "#2fb5aa", iconSvg: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/>` },
 ];
 
 // Two tabs hold more than one page, picked with the switch in their blue band. The first is where the tab opens.
@@ -106,7 +107,10 @@ element("tab-bar").innerHTML = `
   ${buildTabButtonsHtml(TABS.slice(0, 3))}
   <button id="plus-button" data-action="open-plus-menu" aria-label="Add">${buildIconSvg("plus")}</button>
   ${buildTabButtonsHtml(TABS.slice(3))}`;
-element("side-menu-tabs").innerHTML = buildTabButtonsHtml();
+element("side-menu-tabs").innerHTML = TABS.map((tab) => `
+  <button class="side-menu-row" data-action="go-tab" data-tab="${tab.name}" style="--row-color:${tab.color}">
+    <span class="tab-icon"><svg viewBox="0 0 24 24">${tab.iconSvg}</svg></span>${tab.label}
+  </button>`).join("");
 
 // The + in the middle of the bar: the same four things from every tab.
 function openPlusMenu() {
@@ -124,21 +128,8 @@ function askTheAgent() {
   element("chat-input")?.focus();
 }
 
-function openSideMenu() {
-  element("side-menu").classList.remove("side-menu-closed");
-  element("side-menu").setAttribute("aria-hidden", "false");
-}
-export function closeSideMenu() {
-  element("side-menu").classList.add("side-menu-closed");
-  element("side-menu").setAttribute("aria-hidden", "true");
-}
-// Tapping the dark area beside the menu closes it.
-element("side-menu").addEventListener("click", (event) => {
-  if (event.target === element("side-menu")) closeSideMenu();
-});
-
 function drawCurrentTab() {
-  for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-panel button")) {
+  for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-tabs button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
   const tabDrawers = { today: drawTodayTab, week: drawPlanTab, progress: drawProgressTab, moves: drawMovesTab, chat: drawChatTab, crew: drawCrewTab };
@@ -189,7 +180,7 @@ document.addEventListener("click", (event) => {
   if (!actionButton) return;
   const { action, id, tab } = actionButton.dataset;
 
-  if (action === "go-tab") { closeSideMenu(); goToTab(tab, actionButton.dataset.view); }
+  if (action === "go-tab") goToTab(tab, actionButton.dataset.view);
   if (action === "show-view") goToTab(currentTab, actionButton.dataset.view);
   if (action === "open-plus-menu") openPlusMenu();
   if (action === "open-search") openSearch();

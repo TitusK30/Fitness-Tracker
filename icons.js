@@ -8,6 +8,7 @@ const ICON_PATHS = {
   undo: "M9 6L4.5 10.5 9 15M5 10.5h9a5 5 0 0 1 0 10h-3",
   duplicate: "M9 9h11v11H9zM5 15H4V4h11v1",
   template: "M6 4h12v16l-6-4-6 4z",
+  save: "M12 4v11M8 11l4 4 4-4M5 19.5h14",
   share: "M12 15V4M8 7.5L12 3.5l4 4M6 12v8h12v-8",
   swap: "M4 8.5h14M14.5 5L18 8.5 14.5 12M20 15.5H6M9.5 12L6 15.5 9.5 19",
   move: "M5 12h14M13 6l6 6-6 6",

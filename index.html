@@ -25,18 +25,13 @@
   <!-- Side menu: slides in from the left when the three-bar button is tapped -->
   <div id="side-menu" class="side-menu-closed" aria-hidden="true">
     <div id="side-menu-panel">
+      <!-- You: name, this week, streak (filled in by side-menu.js each time the menu opens) -->
+      <header id="side-menu-me"></header>
       <nav id="side-menu-tabs"></nav>
       <div id="side-menu-more">
-        <button data-more="settings">Settings</button>
-        <button data-more="trash">Recently deleted</button>
-      </div>
-      <div id="backup-box">
-        <h3>Backup</h3>
-        <button data-backup-action="save">Save my data</button>
-        <button data-backup-action="restore">Restore from file</button>
-        <input id="backup-file-input" type="file" accept=".json,application/json" hidden>
-        <p id="backup-message"></p>
-        <div id="backup-confirm-buttons"></div>
+        <button class="side-menu-row" data-more="settings"><i data-icon="settings"></i>Settings</button>
+        <button class="side-menu-row" data-more="backup"><i data-icon="save"></i>Backup</button>
+        <button class="side-menu-row" data-more="trash"><i data-icon="trash"></i>Recently deleted<span id="side-menu-trash-count"></span></button>
       </div>
     </div>
   </div>
