@@ -35,17 +35,17 @@ export function getMyWeeklyGoal() {
   return getGoalForWeek(data.weeklyGoals, getMondayOfThisCentralWeek());
 }
 
-function setMyWeeklyGoal(goalDays) {
+export function setMyWeeklyGoal(goalDays) {
   data.weeklyGoals = { ...(data.weeklyGoals ?? {}), [getMondayOfThisCentralWeek()]: goalDays };
   saveData();
 }
 
-function isMeOutThisWeek() {
+export function isMeOutThisWeek() {
   return (data.outWeeks ?? []).includes(getMondayOfThisCentralWeek());
 }
 
 // "Out this week" can only be set or cleared before the week ends, so only this week is ever changed.
-function toggleMeOutThisWeek() {
+export function toggleMeOutThisWeek() {
   const thisMonday = getMondayOfThisCentralWeek();
   data.outWeeks = isMeOutThisWeek()
     ? data.outWeeks.filter((mondayDate) => mondayDate !== thisMonday)

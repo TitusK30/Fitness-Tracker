@@ -3,26 +3,42 @@
 // Two views: the conversation, and the list of old chats.
 import { buildHeaderBandHtml, logWorkoutFromChat, redrawCurrentTab } from "./app.js";
 import { buildIconSvg } from "./icons.js";
+import { showToast } from "./undo-toast.js";
+import { openMemorySheet, getMemories } from "./agent-memory.js";
+import { getHurts } from "./hurts.js";
+import { buildChartHtml } from "./agent-charts.js";
+import { readPhoto } from "./agent-photos.js";
 import { canListen, isListening, startListening, stopListening } from "./voice-input.js";
 import {
-  getChatKey, setChatKey, getChatModel, loadChats, saveChats, makeChatTitle, askModel, runActions, runConfirmedAction, setUpTools,
+  getChatKey, setChatKey, getChatModel, loadChats, saveChats, makeChatTitle, askModel, writeDownSpeech, runActions, runConfirmedAction, setUpTools,
 } from "./chat.js";
 
 setUpTools((workout) => logWorkoutFromChat(workout));
 
 let chats = loadChats();             // newest first
 let currentChat = null;              // null = a brand new chat nobody has typed in yet
+let aboutForNewChat = null;          // the screen "Ask the Agent" was opened from
 let view = "chat";                   // "chat" or "history"
 let isWorking = false;
 let animatedMessageCount = 0;        // bubbles before this index have already played their entrance
+let pickedPhoto = null;              // { photo, thumbnail } waiting in the composer
+const sentPhotos = new WeakMap();    // message -> full photo, this visit only (the saved chat keeps just the small one)
 const undoFunctions = new Map();     // undoId -> function (latest reply only, this visit only: an older Undo would also wipe newer changes)
 
 const SUGGESTIONS = [
   [buildIconSvg("check"), "Log a run", "I just ran 3 miles in 30 minutes, log it"],
-  [buildIconSvg("template"), "Build a workout", "Build me a push workout focused on strength"],
+  [buildIconSvg("calendar"), "Build my plan", "Build me a 4 day push/pull/legs plan"],
+  [buildIconSvg("flame"), "How's my week?", "How is my week going?"],
   [buildIconSvg("flag"), "Race check", "How are my race times and what do I need to improve?"],
-  [buildIconSvg("calendar"), "Plan my week", "Help me plan my training week"],
 ];
+// Opened from another screen: things that make sense there.
+const SUGGESTIONS_BY_TAB = {
+  today: [[buildIconSvg("check"), "Log today's", "I did today's workout as planned, log it"], [buildIconSvg("clock"), "I'm short on time", "I only have 20 minutes today. What should I do?"], [buildIconSvg("battery"), "I'm tired", "I'm tired today. What should I do?"], [buildIconSvg("lifebuoy"), "Something hurts", "Something hurts. Can you swap what loads it?"]],
+  week: [[buildIconSvg("calendar"), "Build my plan", "Build me a 4 day push/pull/legs plan"], [buildIconSvg("move"), "I fell behind", "I fell behind this week. Fix the rest of it"], [buildIconSvg("swap"), "Move a workout", "Move a workout to another day this week"], [buildIconSvg("battery"), "Easier week", "Make this week easier"]],
+  progress: [[buildIconSvg("flame"), "How's my week?", "How is my week going?"], [buildIconSvg("scale"), "Why did it stall?", "Which of my lifts has stalled, and why?"], [buildIconSvg("target"), "Am I on pace?", "Am I on pace for my goals?"], [buildIconSvg("flag"), "Race check", "How are my race times and what do I need to improve?"]],
+  moves: [[buildIconSvg("template"), "Build a workout", "Build me a 45 minute push workout"], [buildIconSvg("swap"), "Swap a move", "What can I do instead of squats?"], [buildIconSvg("person"), "Loosen up", "Give me a 10 minute mobility workout"], [buildIconSvg("lifebuoy"), "Something hurts", "Something hurts. Can you swap what loads it?"]],
+  "check-in": [], race: [], // from a card on Today: you already know what you want to change
+};
 
 const ICONS = {
   history: `<path d="M12 7v5l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4 4.5V8h3.5"/>`,
@@ -36,17 +52,20 @@ const ICONS = {
   thumbDown: `<path d="M8 13V4.5H5V13zM8 13l3.3 6.2c1.6 0 2.4-1.2 2.1-2.6L13 14h5a1.8 1.8 0 0 0 1.8-2.1l-1-5.6A2.2 2.2 0 0 0 16.6 4.5H8"/>`,
   trash: `<path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12h8.4L17 7M10 10.5v5.5M14 10.5v5.5"/>`,
   mic: `<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>`,
+  camera: `<path d="M4 8.8A1.8 1.8 0 0 1 5.8 7h2l1.4-2.2h5.6L16.2 7h2A1.8 1.8 0 0 1 20 8.8v8.4a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 17.2z"/><circle cx="12" cy="13" r="3.4"/>`,
   sparkle: `<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>`,
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const messagesOfCurrentChat = () => currentChat?.messages ?? [];
 
-function saveCurrentChat() {
-  if (!currentChat) return;
-  currentChat.title = makeChatTitle(currentChat.messages);
-  currentChat.updatedAt = new Date().toISOString();
-  chats = [currentChat, ...chats.filter((chat) => chat.id !== currentChat.id)];
+const saveCurrentChat = () => { if (currentChat) saveChatInList(currentChat); };
+
+// An answer can arrive after you opened another chat, so it is saved in the chat that asked.
+function saveChatInList(chat) {
+  chat.title = makeChatTitle(chat.messages);
+  chat.updatedAt = new Date().toISOString();
+  chats = [chat, ...chats.filter((each) => each.id !== chat.id)];
   saveChats(chats);
 }
 
@@ -66,13 +85,24 @@ function describeAge(isoTime) {
 function buildResultsHtml(message, messageIndex) {
   const resultsHtml = (message.results ?? []).map((result, resultIndex) => {
     if (result.problem) return `<div class="agent-result is-problem">${buildIconSvg("warning")} ${escapeHtml(result.problem)}</div>`;
+    if (result.chart) return buildChartHtml(result.chart);
     if (result.summary) return `<div class="agent-result"><span class="agent-result-check">${icon("check")}</span>${escapeHtml(result.summary)}</div>`;
     return `<div class="agent-result is-pending"><span>${escapeHtml(result.label)}</span>
       <button class="small-button" data-chat-action="confirm" data-message="${messageIndex}" data-result="${resultIndex}">Do it</button></div>`;
   }).join("");
-  const undoHtml = message.undoId && undoFunctions.has(message.undoId)
-    ? `<button class="agent-undo" data-chat-action="undo" data-message="${messageIndex}">${buildIconSvg("undo")} Undo</button>` : "";
-  return resultsHtml + undoHtml;
+  return resultsHtml + buildChipsHtml(message, messageIndex);
+}
+
+const canUndo = (message) => Boolean(message?.undoId && undoFunctions.has(message.undoId));
+
+// Undo, then up to three next steps. Only the newest answer keeps its next steps.
+function buildChipsHtml(message, messageIndex) {
+  const isNewest = messageIndex === messagesOfCurrentChat().length - 1 && !isWorking;
+  const chips = isNewest ? message.chips ?? [] : [];
+  if (!canUndo(message) && chips.length === 0) return "";
+  return `<div class="agent-chips">
+    ${canUndo(message) ? `<button class="agent-chip" data-chat-action="undo" data-message="${messageIndex}">${buildIconSvg("undo")} Undo</button>` : ""}
+    ${chips.map((chip, chipIndex) => `<button class="agent-chip is-next" data-chat-action="chip" data-message="${messageIndex}" data-chip="${chipIndex}">${escapeHtml(chip.label)}</button>`).join("")}</div>`;
 }
 
 function buildToolbarHtml(message, messageIndex) {
@@ -83,20 +113,31 @@ function buildToolbarHtml(message, messageIndex) {
     ${button("copy", "copy", "Copy")}${button("share", "share", "Share")}</div>`;
 }
 
+// about = the screen you came from (app.js) or a card on Today (coach-screens.js). It stays with the chat.
+const getAbout = () => (currentChat ? currentChat.about : aboutForNewChat) ?? null;
+const getSuggestions = () => SUGGESTIONS_BY_TAB[getAbout()?.tab] ?? SUGGESTIONS;
+
+function buildMemoryButtonHtml() {
+  const count = getMemories().length + getHurts().length;
+  return `<button class="quiet-button accent agent-memory-button" data-chat-action="open-memory">What I remember${count ? ` (${count})` : ""}</button>`;
+}
+
 function buildMessagesHtml() {
   const messages = messagesOfCurrentChat();
   if (!messages.length) {
     return `<div class="agent-welcome">
       <div class="agent-orb">${icon("sparkle")}</div>
       <h2 class="display-title">What can I do for you?</h2>
-      <p class="muted">Ask anything. I can also log workouts, build plans and change your goals.</p>
-      <div class="agent-suggestions">${SUGGESTIONS.map(([emoji, label, prompt], index) =>
+      <p class="muted">Type it, say it, or send a photo.</p>
+      <div class="agent-suggestions">${getSuggestions().map(([emoji, label, prompt], index) =>
         `<button class="agent-suggestion" style="--i:${index}" data-chat-action="suggest" data-prompt="${escapeHtml(prompt)}"><span>${emoji}</span>${label}</button>`).join("")}</div>
+      ${getAbout() ? "" : buildMemoryButtonHtml()}
     </div>`;
   }
   const bubblesHtml = messages.map((message, messageIndex) => `
     <div class="agent-row ${message.role === "user" ? "is-mine" : "is-agent"} ${messageIndex >= animatedMessageCount ? "is-new" : ""}">
-      <div class="agent-bubble">${escapeHtml(message.text).replace(/\n/g, "<br>")}</div>
+      ${message.thumbnail ? `<img class="agent-photo" src="${message.thumbnail}" alt="Your photo">` : ""}
+      ${message.text ? `<div class="agent-bubble">${escapeHtml(message.text).replace(/\n/g, "<br>")}</div>` : ""}
       ${message.role === "assistant" ? buildResultsHtml(message, messageIndex) + buildToolbarHtml(message, messageIndex) : ""}
     </div>`).join("");
   const thinkingHtml = isWorking ? `<div class="agent-row is-agent is-new"><div class="agent-bubble agent-typing"><i></i><i></i><i></i></div></div>` : "";
@@ -122,7 +163,22 @@ function buildHistoryHtml() {
     </div>`).join("") : `<p class="muted agent-empty">No chats yet.</p>`;
   return `<button class="primary-button" data-chat-action="new-chat">${icon("plus")} New chat</button>
     <div class="agent-chat-list">${listHtml}</div>
+    ${buildMemoryButtonHtml()}
     <p class="muted agent-footnote">Model ${escapeHtml(getChatModel())} · <a href="#" data-chat-action="remove-key">Remove key</a></p>`;
+}
+
+// Above the box: what you were looking at, and the photo about to be sent. Both can be taken away.
+function buildComposerTopHtml() {
+  const about = getAbout();
+  const buildPill = (contentHtml, action, label) => `<span class="agent-about">${contentHtml}<button type="button" data-chat-action="${action}" aria-label="${label}">${icon("close")}</button></span>`;
+  return `
+    ${about ? buildPill(`About: ${escapeHtml(about.label)}`, "drop-about", "Don't use this screen") : ""}
+    ${pickedPhoto ? buildPill(`<img src="${pickedPhoto.thumbnail}" alt="Photo to send">`, "drop-photo", "Remove photo") : ""}`;
+}
+
+function redrawComposerTop() {
+  const composerTop = document.getElementById("chat-composer-top");
+  if (composerTop) composerTop.innerHTML = buildComposerTopHtml();
 }
 
 export function drawChatTab() {
@@ -142,8 +198,10 @@ export function drawChatTab() {
   return `${buildHeaderBandHtml("Agent", "Your AI coach", headerButtons)}<div class="tab-body agent-body">
     <div id="chat-messages">${buildMessagesHtml()}</div>
     <form id="chat-form" class="agent-composer">
+      <div id="chat-composer-top" class="agent-composer-top">${buildComposerTopHtml()}</div>
       <div class="agent-input-wrap">
-        <input id="chat-input" placeholder="Ask or tell me anything" autocomplete="off" enterkeyhint="send">
+        <label class="agent-camera" aria-label="Add a photo">${icon("camera")}<input id="chat-photo" type="file" accept="image/*"></label>
+        <input id="chat-input" placeholder="Ask me anything" autocomplete="off" enterkeyhint="send">
         <button type="button" id="chat-clear" class="agent-clear" data-chat-action="clear-input" aria-label="Clear" hidden>${icon("close")}</button>
       </div>
       ${canListen ? `<button type="button" class="agent-mic" data-chat-action="mic" aria-label="Talk">${icon("mic")}</button>` : ""}
@@ -157,23 +215,61 @@ export function drawChatTab() {
 // ============================================================
 
 async function sendMessage(text) {
-  if (!currentChat) currentChat = { id: crypto.randomUUID(), title: "", updatedAt: "", messages: [] };
-  currentChat.messages.push({ role: "user", text });
+  if (isWorking) return;
+  if (!currentChat) currentChat = { id: crypto.randomUUID(), title: "", updatedAt: "", messages: [], about: aboutForNewChat };
+  const chat = currentChat;
+  const userMessage = { role: "user", text };
+  if (pickedPhoto) {
+    userMessage.thumbnail = pickedPhoto.thumbnail;
+    sentPhotos.set(userMessage, pickedPhoto.photo);
+    pickedPhoto = null;
+  }
+  const messageToUndo = findMessageToUndo();
+  chat.messages.push(userMessage);
   saveCurrentChat();
+  redrawComposerTop();
+  // "Undo that" doesn't need the model.
+  if (messageToUndo && /^\s*(undo|undo (that|it|this)|take (that|it) back)[.!]?\s*$/i.test(text)) {
+    undoMessage(messageToUndo);
+    chat.messages.push({ role: "assistant", text: "Done. Everything is back the way it was." });
+    saveCurrentChat();
+    redrawCurrentTab();
+    return;
+  }
   isWorking = true;
   redrawMessages();
   try {
-    const { reply, actions } = await askModel(currentChat.messages.map(({ role, text: messageText }) => ({ role, text: messageText })));
+    const { reply, actions, chips, problem } = await askModel(chat.messages.map(describeMessageForModel), { about: chat.about });
     const { results, undo } = runActions(actions);
-    const assistantMessage = { role: "assistant", text: reply || (results.length ? "Done." : "…"), results };
-    if (undo) { undoFunctions.clear(); assistantMessage.undoId = crypto.randomUUID(); undoFunctions.set(assistantMessage.undoId, undo); }
-    currentChat.messages.push(assistantMessage);
+    if (problem) results.push({ problem });
+    addAnswer(chat, { role: "assistant", text: reply || (results.length ? "" : "I have no answer for that. Try it another way."), results, chips }, undo);
   } catch (error) {
-    currentChat.messages.push({ role: "assistant", text: error.message || "Something went wrong." });
+    chat.messages.push({ role: "assistant", text: error.message || "Something went wrong." });
   }
   isWorking = false;
-  saveCurrentChat();
+  saveChatInList(chat);
   if (document.getElementById("chat-messages")) redrawMessages();
+}
+
+function addAnswer(chat, message, undo) {
+  if (undo) { undoFunctions.clear(); message.undoId = crypto.randomUUID(); undoFunctions.set(message.undoId, undo); }
+  chat.messages.push(message);
+}
+
+// The model also hears what its actions did, so "move that to Friday" and "try again" make sense to it.
+function describeMessageForModel(message) {
+  const outcomes = (message.results ?? []).map((result) => result.summary ?? result.problem ?? (result.pending && `waiting for a tap: ${result.label}`) ?? (result.chart && `showed a chart: ${result.chart.title}`)).filter(Boolean);
+  const photo = sentPhotos.get(message);
+  const photoNote = message.thumbnail && !photo ? "(sent a photo you can no longer see)" : "";
+  return { role: message.role, photo, text: [message.text, photoNote, outcomes.length && `(App: ${outcomes.join("; ")})`].filter(Boolean).join("\n") || "Look at this photo." };
+}
+
+const findMessageToUndo = () => messagesOfCurrentChat().find(canUndo) ?? null;
+
+function undoMessage(message) {
+  undoFunctions.get(message.undoId)?.();
+  undoFunctions.delete(message.undoId);
+  message.results = [{ summary: "Undone" }];
 }
 
 function updateClearButton() {
@@ -189,19 +285,54 @@ document.addEventListener("submit", (event) => {
   event.preventDefault();
   const input = document.getElementById("chat-input");
   const text = input.value.trim();
-  if (!text || isWorking) return;
+  if ((!text && !pickedPhoto) || isWorking) return;
   input.value = "";
   updateClearButton();
   sendMessage(text);
 });
 
 
+document.addEventListener("change", async (event) => {
+  if (event.target.id !== "chat-photo" || !event.target.files[0]) return;
+  try { pickedPhoto = await readPhoto(event.target.files[0]); } catch (error) { showToast(error.message); }
+  event.target.value = ""; // so the same photo can be picked again
+  redrawComposerTop();
+});
+
+
+// ============================================================
+// Talking
+// ============================================================
+
+function talk(micButton) {
+  if (isListening()) { stopListening(); return; }
+  const input = document.getElementById("chat-input");
+  const usualPlaceholder = input.placeholder;
+  let heardText = "";
+  micButton.classList.add("is-listening");
+  input.placeholder = "Listening. Tap to stop";
+  startListening({
+    writeDownSpeech,
+    onWords(words) { heardText = words; input.value = words; updateClearButton(); },
+    onWriting() { micButton.classList.remove("is-listening"); input.placeholder = "Writing it down…"; },
+    onEnd(errorText) {
+      micButton.classList.remove("is-listening");
+      input.placeholder = usualPlaceholder;
+      if (errorText) showToast(errorText);
+      if (heardText && !isWorking && document.getElementById("chat-input") === input) { input.value = ""; updateClearButton(); sendMessage(heardText); }
+    },
+  });
+}
+
+
 // ============================================================
 // Taps
 // ============================================================
 
-// Also used by "Ask the Agent" in the + menu.
-export function startNewChat() {
+// Also used by "Ask the Agent" in the + menu, which says what you were looking at.
+export function startNewChat(about = null) {
+  aboutForNewChat = about;
+  pickedPhoto = null;
   currentChat = null;
   view = "chat";
 }
@@ -250,16 +381,22 @@ document.addEventListener("click", async (event) => {
     const input = document.getElementById("chat-input");
     input.value = ""; updateClearButton(); input.focus();
   }
-  if (chatAction === "mic") {
-    if (isListening()) { stopListening(); return; }
-    const input = document.getElementById("chat-input");
-    const micButton = button;
-    micButton.classList.add("is-listening");
-    let heardText = "";
-    startListening((words) => { heardText = words; input.value = words; updateClearButton(); }, () => {
-      micButton.classList.remove("is-listening");
-      if (heardText && !isWorking && document.getElementById("chat-input") === input) { input.value = ""; updateClearButton(); sendMessage(heardText); }
-    });
+  if (chatAction === "mic") talk(button);
+  if (chatAction === "open-memory") openMemorySheet();
+  if (chatAction === "drop-photo") { pickedPhoto = null; redrawComposerTop(); }
+  if (chatAction === "drop-about") {
+    aboutForNewChat = null;
+    if (currentChat) { currentChat.about = null; saveCurrentChat(); }
+    redrawCurrentTab();
+  }
+  if (chatAction === "chip" && !isWorking) {
+    const chip = message.chips[Number(button.dataset.chip)];
+    if (chip.say) { sendMessage(String(chip.say)); return; }
+    const { results, undo } = runActions(chip.actions);
+    message.chips = [];
+    addAnswer(currentChat, { role: "assistant", text: "", results }, undo);
+    saveCurrentChat();
+    redrawMessages();
   }
   if (chatAction === "suggest" && !isWorking) sendMessage(button.dataset.prompt);
 
@@ -276,9 +413,7 @@ document.addEventListener("click", async (event) => {
     catch (error) { if (error.name !== "AbortError" && await copyText(message.text)) flashButton(button, "check"); }
   }
   if (chatAction === "undo") {
-    undoFunctions.get(message.undoId)?.();
-    undoFunctions.delete(message.undoId);
-    message.results = [{ summary: "Undone. Everything is back the way it was." }];
+    undoMessage(message);
     saveCurrentChat();
     redrawCurrentTab(); // other tabs' numbers may have changed
   }

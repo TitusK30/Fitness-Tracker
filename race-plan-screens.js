@@ -5,7 +5,7 @@ import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { buildIconSvg } from "./icons.js";
 import { openInfoSheet } from "./sheets.js";
 import { turnPage } from "./swipe-pages.js";
-import { data, SPORT_COLORS } from "./store.js";
+import { data, saveData, SPORT_COLORS } from "./store.js";
 import { getSwimUnit, toShownSwim, toStoredSwim, toShownSwimPace } from "./units.js";
 import { getTodayCentralDate, getCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
@@ -164,6 +164,12 @@ function getShownWeekNumber(weeks) {
   return Math.min(Math.max(viewedWeekNumber ?? getCurrentWeekNumber(data.racePlan), 1), weeks.length);
 }
 
+// "this week" or "week 5", whichever is on screen.
+export function getShownRaceWeekTitle() {
+  const weekNumber = getShownWeekNumber(getEffectiveWeeks(data.racePlan));
+  return weekNumber === getCurrentWeekNumber(data.racePlan) ? "this week" : `week ${weekNumber}`;
+}
+
 // Coming back to the Plan tab always starts on this week.
 export function showCurrentRaceWeek() {
   viewedWeekNumber = null;
@@ -217,6 +223,8 @@ export function buildRaceWeekHtml() {
     </div>
     ${noteText ? `
       <p class="week-note">${escapeHtml(noteText)}${row.change ? ` <button data-race-action="undo-change" data-change-id="${row.change.id}">Undo</button>` : ""}</p>` : ""}
+    ${racePlan.weekLayouts?.[weekNumber] ? `
+      <p class="week-note">${escapeHtml(racePlan.weekLayouts[weekNumber].reason)} <button data-race-action="undo-layout" data-week="${weekNumber}">Undo</button></p>` : ""}
     <div class="card session-card">
       ${Object.keys(SPORT_LOOKS).map((category) => buildKindRowHtml(category, weekProgress, { canLog: isThisWeek })).join("")}
     </div>
@@ -677,6 +685,7 @@ document.addEventListener("click", (event) => {
   if (raceAction === "toggle-race-day") { isRaceDayOpen = !isRaceDayOpen; toggleFold(actionButton, isRaceDayOpen); return; }
   if (raceAction === "move-log") moveWorkoutToNextSession(Number(actionButton.dataset.week), actionButton.dataset.sessionKey);
   if (raceAction === "undo-change") undoChange(actionButton.dataset.changeId);
+  if (raceAction === "undo-layout") { delete data.racePlan.weekLayouts[actionButton.dataset.week]; saveData(); }
   if (raceAction === "remove-plan") { deleteWithUndo("race-plan"); return; }
   redrawCurrentTab();
 });
