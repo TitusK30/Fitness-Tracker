@@ -3,15 +3,19 @@
 
 const STORAGE_KEY = "fitness-tracker-data";
 
+// One color per sport, the same on every screen. KOT workouts are lifts with their own color.
+export const SPORT_COLORS = { swim: "#2382e0", bike: "#1fa35b", run: "#ee8a1f", strength: "#6c4ee6", kot: "#159c92" };
+const NO_TYPE_COLOR = "#5b6b78";
+
 // Activity types are a list, not hardcoded in the screens. "fields" says which extra inputs
 // the log form shows: exercise_sets, distance_miles, yards (swim: yards, or laps if you pick it), stroke, activity_name.
 export const BUILT_IN_ACTIVITY_TYPES = [
-  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  color: "#6c4ee6" },
-  { id: "run",        name: "Run",        fields: ["distance_miles"], color: "#1fa35b" },
-  { id: "bike",       name: "Bike",       fields: ["distance_miles"], color: "#ee8a1f" },
-  { id: "swim",       name: "Swim",       fields: ["yards", "stroke"], color: "#2382e0" },
+  { id: "lift",       name: "Lift",       fields: ["exercise_sets"],  color: SPORT_COLORS.strength },
+  { id: "run",        name: "Run",        fields: ["distance_miles"], color: SPORT_COLORS.run },
+  { id: "bike",       name: "Bike",       fields: ["distance_miles"], color: SPORT_COLORS.bike },
+  { id: "swim",       name: "Swim",       fields: ["yards", "stroke"], color: SPORT_COLORS.swim },
   { id: "basketball", name: "Basketball", fields: [],                 color: "#d4572b" },
-  { id: "other",      name: "Other",      fields: ["activity_name"],  color: "#159c92" },
+  { id: "other",      name: "Other",      fields: ["activity_name"],  color: "#6f8596" },
 ];
 
 export const BUILT_IN_EXERCISES = [
@@ -64,6 +68,17 @@ export function getAllActivityTypes() {
 
 export function findActivityType(activityTypeId) {
   return getAllActivityTypes().find((activityType) => activityType.id === activityTypeId);
+}
+
+// The name and color a workout goes by: its type, or KOT when the saved workout's name says so.
+export function getTrainingLook(activityTypeId, savedWorkoutName = "") {
+  if (/kot/i.test(savedWorkoutName ?? "")) return { name: "KOT", color: SPORT_COLORS.kot };
+  const activityType = findActivityType(activityTypeId);
+  return { name: activityType?.name ?? "Workout", color: activityType?.color ?? NO_TYPE_COLOR };
+}
+
+export function getWorkoutLook(workout) {
+  return getTrainingLook(workout.activityTypeId, data.savedWorkouts.find((savedWorkout) => savedWorkout.id === workout.savedWorkoutId)?.name);
 }
 
 export function addCustomActivityType(name, tracksDistance) {

@@ -1,7 +1,7 @@
 // Crews: friends who keep one shared streak, joined with an 8-letter code (like the Bible app's streak circles).
 // No accounts: this phone keeps a private member id and secret. The server only holds what is listed in
 // supabase/crew.sql. Streak math is NOT done here; it is in streaks.js so every phone gets the same answer.
-import { data, saveData, findActivityType } from "./store.js";
+import { data, saveData, findActivityType, getWorkoutLook } from "./store.js";
 import { getCentralDate, addDaysToDate, getTodayCentralDate } from "./dates.js";
 import { CREW_SERVER } from "./crew-config.js";
 
@@ -91,7 +91,7 @@ function getMyRecentWorkoutsToShare() {
         title: (workout.details?.activity_name || savedWorkoutName || activityType?.name || "Workout").slice(0, 40),
         typeId: activityType?.id ?? "other",
         typeName: (activityType?.name ?? "Workout").slice(0, 30),
-        color: activityType?.color ?? "#5b6b78",
+        color: getWorkoutLook(workout).color,
         minutes: workout.durationMinutes ?? null,
       };
     });

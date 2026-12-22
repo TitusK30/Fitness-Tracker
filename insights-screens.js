@@ -142,6 +142,7 @@ export function buildRecapCardHtml(nextUpText = "") {
       <div class="recap-notes">
         ${recap.bestCount ? `<span>✨ ${recap.bestCount}</span>` : ""}
         ${nextUpText ? `<span>Next ${escapeHtml(nextUpText)}</span>` : ""}
+        <button data-week-share="open" data-monday="${recap.mondayDate}">Share</button>
       </div>
     </div>`;
 }
