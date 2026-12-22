@@ -107,7 +107,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
 
     create_workout: {
       help: `{"do":"create_workout","name":"short name","type":"lift","minutes":45,"exercises":[{"exercise_name":"","sets":4,"reps":5,"weight_lbs":null,"superset":null}]}
-  Builds a saved workout on the Workouts tab (not logged). Lift plans: 4 to 7 exercises. Strength (not size): heavy compound lifts, 3 to 5 sets of 3 to 6 reps. Size (hypertrophy): 3 to 4 sets of 8 to 12. Never guess weights, use null. Exercises done back to back (a superset) go next to each other with the same letter in "superset", like "a". Cardio types can use miles or yards as the target.`,
+  Builds a saved workout, kept under Plan > Workouts (not logged). Lift plans: 4 to 7 exercises. Strength (not size): heavy compound lifts, 3 to 5 sets of 3 to 6 reps. Size (hypertrophy): 3 to 4 sets of 8 to 12. Never guess weights, use null. Exercises done back to back (a superset) go next to each other with the same letter in "superset", like "a". Cardio types can use miles or yards as the target.`,
       run(action) {
         const activityType = findActivityType(action.type ?? "lift");
         const name = String(action.name ?? "").trim();
@@ -117,7 +117,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         rememberExerciseNames((details.exercise_sets ?? []).map((set) => set.exercise_name));
         data.savedWorkouts.push({ id: newId(), name, activityTypeId: activityType.id, targetDurationMinutes: positiveNumber(action.minutes), targetDetails: details });
         saveData();
-        return `Built "${name}" on the Workouts tab${details.exercise_sets ? ` (${details.exercise_sets.length} exercises)` : ""}`;
+        return `Built "${name}", under Plan > Workouts${details.exercise_sets ? ` (${details.exercise_sets.length} exercises)` : ""}`;
       },
     },
 
@@ -138,7 +138,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     },
 
     delete_saved_workout: {
-      help: `{"do":"delete_saved_workout","name":"saved workout name"}  Removes it from the Workouts tab and from the plan.`,
+      help: `{"do":"delete_saved_workout","name":"saved workout name"}  Removes it from the saved workouts and from the plan.`,
       run(action) {
         const savedWorkout = findSavedWorkoutByName(action.name);
         moveToTrash("saved-workout", savedWorkout.id);

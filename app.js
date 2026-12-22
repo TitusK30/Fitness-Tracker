@@ -16,7 +16,7 @@ import { MOVES, findMove, findMoveIdForExercise, findMoveIdForActivityType, buil
 import {
   drawCrewTab, buildTodayStreakButtonHtml, getMyWeeklyGoal, celebrate, refreshCrewsInBackground,
 } from "./crew-screens.js";
-import { drawGoalsTab, buildGoalStripHtml, showGoalsView } from "./goal-screens.js";
+import { buildGoalsViewHtml, buildAwardsViewHtml, buildMedalCountHtml, buildTodayGoalsHtml, openGoalSheet } from "./goal-screens.js";
 import { takeProgressSnapshot, showWhatMoved } from "./what-moved.js";
 import {
   buildPlanGoalSectionHtml, getGoalSessionItems, findGoalTargetTextForExercise, applyGoalTargetsToDetails,
@@ -27,7 +27,7 @@ import {
   getListIds, setListIds, getListProgress, isPlanEmpty, describeWhereInPlan, wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
 } from "./plan-schedule.js";
 import "./clear-buttons.js";
-import "./sheets.js";
+import { forgetPageScroll } from "./sheets.js";
 import "./exercise-reorder.js";
 import { attachLiftHints, refreshLiftHints, buildLastTimeLineHtml, findLastTimeSet } from "./lift-hints.js";
 import { buildTypedClockHtml } from "./typed-number.js";
@@ -37,12 +37,13 @@ import {
 } from "./race-plan-screens.js";
 import { getRaceHintOnDate } from "./race-plan.js";
 import {
-  buildSessionRowHtml, buildFocusCardHtml, buildFoldHtml, buildSoftFigureHtml, buildBigNumbersHtml, buildWeekLinkHtml, toggleFold,
+  buildSessionRowHtml, buildFocusCardHtml, buildFoldHtml, buildSoftFigureHtml, buildBigNumbersHtml, toggleFold,
   buildInfoRowHtml, rememberSessionItem, openSessionSheet, redrawOpenSessionSheet, getSessionItem,
 } from "./session-list.js";
 import { buildRingAttributes, startRingsFromEmpty, animateRings } from "./ring-animation.js";
-import { drawChatTab } from "./chat-screens.js";
-import { buildRecapCardHtml } from "./insights-screens.js";
+import { drawChatTab, startNewChat } from "./chat-screens.js";
+import { buildRecapCardHtml, buildBestsViewHtml } from "./insights-screens.js";
+import { openSearch } from "./search.js";
 import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
 import { getMondayOfDate, addUpWorkouts, buildTotalsTilesHtml, buildActivityGridHtml } from "./week-stats.js";
 import { showToast, hideToast } from "./undo-toast.js";
@@ -60,6 +61,7 @@ const BACKFILL_WINDOW_HOURS = 24;
 const DAY_NAMES_MONDAY_FIRST = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 let currentTab = "today";
+const shownViews = { week: "schedule", progress: "history" }; // which part of Plan and of Progress is showing (see TAB_VIEWS)
 let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built on the Plan tab
 let viewedPlanMonday = null;             // the week on the Plan tab (null = this week)
 let historyTypeFilter = "all";            // History: "all" or one activity type id
@@ -71,8 +73,8 @@ let startedFromSavedWorkoutId = null;   // set when logging a saved workout via 
 let startedRaceSession = null;          // set when logging a race plan session ({ weekNumber, sessionKey })
 let editingWorkoutId = null;            // set when ✎ editing a workout already logged (saves over it, same id)
 let startedGoalSessionGoalId = null;    // set when logging a plan goal's session for today
-const openTodayFolds = new Set();       // the folds opened on Today ("Totals and goals")
-let stayOnTodayAfterSave = false;       // a one-tap ✓ Done stays on Today instead of jumping to History
+let areMoreTodayRowsOpen = false;       // "2 more" on Today, folded open
+let stayOnTodayAfterSave = false;       // a one-tap ✓ Done stays on Today instead of jumping to Progress
 let selectedActivityTypeId = null;
 let selectedHowItFelt = null;
 let isLoggingEarlierWorkout = false;
@@ -89,23 +91,53 @@ const screenElement = element("screen");
 // so a new tab only needs adding here (plus its drawer in drawCurrentTab).
 const TABS = [
   { name: "today", label: "Today", iconSvg: `<path d="M5 12.5l4.5 4.5L19 7.5"/>` },
-  { name: "history", label: "History", iconSvg: `<path d="M5 7h14M5 12h14M5 17h14"/>` },
-  { name: "workouts", label: "Workouts", iconSvg: `<path d="M3 12h18M6 8v8M9 9.5v5M18 8v8M15 9.5v5"/>` },
   { name: "week", label: "Plan", iconSvg: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>` },
-  { name: "goals", label: "Goals", iconSvg: `<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5c0 3 1.5 4.5 3.5 4.8M16 6h3c0 3-1.5 4.5-3.5 4.8M12 13v4M8.5 20h7M10 17h4"/>` },
+  { name: "progress", label: "Progress", iconSvg: `<path d="M5 19.5v-5M12 19.5V9.5M19 19.5v-15"/>` },
   { name: "moves", label: "Exercises", iconSvg: `<circle cx="12" cy="4.5" r="2"/><path d="M5 9l7 1 7-1M12 10v5M12 15l-4 6M12 15l4 6"/>` },
   { name: "chat", label: "Agent", iconSvg: `<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>` },
   { name: "crew", label: "Crew", iconSvg: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.6" cy="9.3" r="2.6"/><path d="M15.4 13.9c2.6-.2 4.5 1.5 5.1 4.6"/>` },
 ];
 
-function buildTabButtonsHtml() {
-  return TABS.map((tab) => `
+// Two tabs hold more than one page, picked with the switch in their blue band. The first is where the tab opens.
+const TAB_VIEWS = {
+  week: [{ id: "schedule", label: "Schedule" }, { id: "workouts", label: "Workouts" }],
+  progress: [{ id: "history", label: "History" }, { id: "goals", label: "Goals" }, { id: "awards", label: "Awards" }, { id: "bests", label: "Bests" }],
+};
+
+function buildViewSwitchHtml(tabName) {
+  return `
+    <div class="band-switch">${TAB_VIEWS[tabName].map((view) => `
+      <button class="${view.id === shownViews[tabName] ? "selected" : ""}" data-action="show-view" data-view="${view.id}">${view.label}</button>`).join("")}
+    </div>`;
+}
+
+function buildTabButtonsHtml(tabs = TABS) {
+  return tabs.map((tab) => `
     <button data-action="go-tab" data-tab="${tab.name}" aria-label="${tab.label}">
       <span class="tab-icon"><svg viewBox="0 0 24 24">${tab.iconSvg}</svg></span><span class="tab-label">${tab.label}</span>
     </button>`).join("");
 }
-element("tab-bar").innerHTML = buildTabButtonsHtml();
+element("tab-bar").innerHTML = `
+  ${buildTabButtonsHtml(TABS.slice(0, 3))}
+  <button id="plus-button" data-action="open-plus-menu" aria-label="Add">${buildIconSvg("plus")}</button>
+  ${buildTabButtonsHtml(TABS.slice(3))}`;
 element("side-menu-tabs").innerHTML = buildTabButtonsHtml();
+
+// The + in the middle of the bar: the same four things from every tab.
+function openPlusMenu() {
+  openActionMenu("Add", [
+    { id: "check", label: "Log a workout", run: () => openSheet({ mode: "log" }) },
+    { id: "template", label: "New workout", run: () => openSheet({ mode: "saved-workout" }) },
+    { id: "target", label: "New goal", run: () => openGoalSheet() },
+    { id: "agent", label: "Ask the Agent", run: askTheAgent },
+  ]);
+}
+
+function askTheAgent() {
+  startNewChat();
+  goToTab("chat");
+  element("chat-input")?.focus();
+}
 
 function openSideMenu() {
   element("side-menu").classList.remove("side-menu-closed");
@@ -124,7 +156,7 @@ function drawCurrentTab() {
   for (const tabButton of document.querySelectorAll("#tab-bar button, #side-menu-panel button")) {
     tabButton.classList.toggle("selected", tabButton.dataset.tab === currentTab);
   }
-  const tabDrawers = { today: drawTodayTab, history: drawHistoryTab, workouts: drawWorkoutsTab, week: drawWeekTab, goals: drawGoalsTab, moves: drawMovesTab, chat: drawChatTab, crew: drawCrewTab };
+  const tabDrawers = { today: drawTodayTab, week: drawPlanTab, progress: drawProgressTab, moves: drawMovesTab, chat: drawChatTab, crew: drawCrewTab };
   screenElement.dataset.tab = currentTab;
   screenElement.innerHTML = tabDrawers[currentTab]();
   animateRings(screenElement);
@@ -139,15 +171,20 @@ export function redrawCurrentTab({ onlyTab = null } = {}) {
 }
 
 // Redraws keep the scroll spot (checking a row off); switching tabs starts at the top.
-function goToTab(tabName) {
+// view opens one page of Plan or Progress. Without it the tab shows the page you left it on.
+export function goToTab(tabName, view = null) {
   hideToast();
+  if (view) shownViews[tabName] = view;
+  else if (tabName === currentTab && TAB_VIEWS[tabName]) shownViews[tabName] = TAB_VIEWS[tabName][0].id; // tapping the tab you are on goes to its first page
   currentTab = tabName;
-  if (tabName !== "history") historyTypeFilter = "all";
+  historyTypeFilter = "all";
   showCurrentRaceWeek();
   viewedPlanMonday = null;
+  areMoreTodayRowsOpen = false;
   startRingsFromEmpty();
   drawCurrentTab();
   playTabEnterAnimation();
+  forgetPageScroll();
   window.scrollTo(0, 0);
   if (tabName === "crew") refreshCrewsInBackground();
 }
@@ -167,7 +204,10 @@ document.addEventListener("click", (event) => {
   if (!actionButton) return;
   const { action, id, tab } = actionButton.dataset;
 
-  if (action === "go-tab") { closeSideMenu(); if (actionButton.dataset.view) showGoalsView(actionButton.dataset.view); goToTab(tab); }
+  if (action === "go-tab") { closeSideMenu(); goToTab(tab, actionButton.dataset.view); }
+  if (action === "show-view") goToTab(currentTab, actionButton.dataset.view);
+  if (action === "open-plus-menu") openPlusMenu();
+  if (action === "open-search") openSearch();
   if (action === "open-side-menu") openSideMenu();
   if (action === "log-workout") openSheet({ mode: "log" });
   if (action === "start-saved-workout") {
@@ -202,13 +242,7 @@ document.addEventListener("click", (event) => {
     redrawOpenSessionSheet();
     document.querySelector(`.check-circle[data-check-key="${checkKey}"]`)?.classList.add("just-tapped"); // a little pop
   }
-  if (action === "toggle-today-later") {
-    const { fold } = actionButton.dataset;
-    const isNowOpen = !openTodayFolds.delete(fold);
-    if (isNowOpen) openTodayFolds.add(fold);
-    actionButton.closest(".today-later").classList.toggle("is-expanded", isNowOpen);
-    actionButton.setAttribute("aria-expanded", isNowOpen);
-  }
+  if (action === "toggle-more-today") { areMoreTodayRowsOpen = true; drawCurrentTab(); }
   if (action === "filter-history") { historyTypeFilter = actionButton.dataset.type; drawCurrentTab(); }
   if (action === "log-again") logWorkoutAgain(id);
   if (action === "copy-saved-workout") duplicateSavedWorkout(id);
@@ -228,17 +262,22 @@ document.addEventListener("click", (event) => {
 // Shared look: the blue band at the top of every tab, pills, figures
 // ============================================================
 
+const MENU_BUTTON_HTML = `
+  <button class="menu-button" data-action="open-side-menu" aria-label="Menu">
+    <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>`;
+const SEARCH_BUTTON_HTML = `<button class="menu-button search-button" data-action="open-search" aria-label="Search">${buildIconSvg("search")}</button>`;
+
 export function buildHeaderBandHtml(title, subtitle = "", rightSideHtml = "", bottomHtml = "") {
   return `
     <header class="header-band">
       <div class="header-band-row">
-        <button class="menu-button" data-action="open-side-menu" aria-label="Menu">
-          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-        </button>
+        ${MENU_BUTTON_HTML}
         <div class="header-title">
           <h1 class="display-title">${title}</h1>
           ${subtitle ? `<div class="header-subtitle">${subtitle}</div>` : ""}
         </div>
+        ${SEARCH_BUTTON_HTML}
         ${rightSideHtml}
       </div>
       ${bottomHtml}
@@ -249,7 +288,7 @@ export function buildTypePillHtml({ name, color }) {
   return `<span class="type-pill" style="background:${color}">${escapeHtml(name)}</span>`;
 }
 
-function getMoveIdForType(activityType) {
+export function getMoveIdForType(activityType) {
   return findMoveIdForActivityType(activityType?.id, activityType?.name);
 }
 
@@ -297,78 +336,80 @@ function buildDayDotStyle(centralDate) {
 // Today tab ("Today: Push Day", tap Start)
 // ============================================================
 
+// The top of the screen is the one thing to do now, in its sport's color, with the streak in the corner.
+// Under it: today's other sessions, the week at a glance, and the cards you picked in Settings, in your order.
 function drawTodayTab() {
-  const mondayDate = getMondayOfThisCentralWeek();
-  const todayDate = getTodayCentralDate();
-  const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
-  const activeDaysThisWeek = countMyWorkoutDaysThisWeek();
-
-  // Mon-Sun: ✓ only for a day you logged something (or marked done). Nothing is assumed.
-  // Tap an empty day (today or earlier) to mark it done; tap a marked day to undo.
-  const weekStripHtml = `
-    <div class="week-strip">
-      ${thisWeekDates.map((date, dayIndex) => {
-        const firstWorkoutThatDay = findWorkoutsOnDate(date)[0];
-        const isMarked = !firstWorkoutThatDay && isDateMarkedDone(date);
-        const planned = getPlannedLookOnDate(date);
-        const isMissed = planned && !planned.isSoft && !firstWorkoutThatDay && !isMarked && date < todayDate;
-        const canMark = !firstWorkoutThatDay && date <= todayDate;
-        return `
-          <${canMark ? "button" : "div"} class="week-strip-day ${date === todayDate ? "is-today" : ""} ${isMarked ? "is-marked" : ""} ${isMissed ? "is-missed" : ""} ${firstWorkoutThatDay ? "is-logged" : ""}"
-            ${canMark ? `data-action="toggle-day-done" data-date="${date}" aria-label="${isMarked ? "Undo done" : "Mark done"}"` : ""}>
-            <span>${DAY_NAMES_MONDAY_FIRST[dayIndex][0]}</span>
-            <span class="week-strip-dot" ${buildDayDotStyle(date)}>${firstWorkoutThatDay || isMarked ? "✓" : ""}</span>
-            ${planned?.tag ? `<small class="week-strip-tag">${planned.tag}</small>` : ""}
-          </${canMark ? "button" : "div"}>`;
-      }).join("")}
-    </div>`;
-
-  // The cards you picked in Settings, in your order. Totals and goals next to each other share one fold.
   const shownCardIds = getShownTodayCardIds();
-  const areTotalsAndGoalsTogether = Math.abs(shownCardIds.indexOf("totals") - shownCardIds.indexOf("goals")) === 1
-    && shownCardIds.includes("totals") && shownCardIds.includes("goals");
+  const mondayDate = getMondayOfThisCentralWeek();
+  const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
+  const { hero, rowItems, weekCounts } = shownCardIds.includes("plan") ? getTodayFocus() : { hero: LOG_ONLY_HERO, rowItems: [], weekCounts: null };
   const cardBuilders = {
-    plan: () => {
-      const { todayHtml, hasFocus } = buildTodayFocusHtml();
-      return todayHtml + (hasFocus ? `<button class="add-workout-button" data-action="log-workout">+ Log something else</button>` : LOG_WORKOUT_BUTTON_HTML);
-    },
     recap: () => buildRecapCardHtml(findNextPlannedDayText()),
     totals: () => buildThisWeekTotalsHtml(thisWeekDates),
-    goals: () => buildGoalStripHtml(),
+    goals: () => buildTodayGoalsHtml(),
   };
-  let cardsHtml = shownCardIds.includes("plan") ? "" : LOG_WORKOUT_BUTTON_HTML;
-  shownCardIds.forEach((cardId, cardIndex) => {
-    if (["plan", "recap"].includes(cardId)) { cardsHtml += cardBuilders[cardId](); return; }
-    if (!areTotalsAndGoalsTogether) { cardsHtml += buildTodayFoldHtml(cardId === "goals" ? "Goals" : "This week's totals", cardBuilders[cardId]()); return; }
-    const otherId = shownCardIds[cardIndex + 1];
-    if (["totals", "goals"].includes(otherId)) cardsHtml += buildTodayFoldHtml("Totals and goals", cardBuilders[cardId]() + cardBuilders[otherId]());
-  });
-
   return `
-    ${buildHeaderBandHtml("Today", formatCentralDay(new Date()),
-      `<div class="header-right">${buildTodayStreakButtonHtml()}${buildProgressRingHtml("days", activeDaysThisWeek, getMyWeeklyGoal())}</div>`, weekStripHtml)}
-    <div class="tab-body">
-      ${cardsHtml}
+    <header class="today-hero is-${hero.look}" ${hero.color ? `style="--type-color:${hero.color}"` : ""}>
+      <div class="today-top">
+        ${MENU_BUTTON_HTML}
+        <h1>${new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric" })}</h1>
+        ${SEARCH_BUTTON_HTML}
+        ${buildTodayStreakButtonHtml()}
+      </div>
+      ${hero.html}
+    </header>
+    <div class="tab-body today-body">
+      ${buildTodayRowsHtml(rowItems)}
+      ${buildWeekAtAGlanceHtml(thisWeekDates, weekCounts)}
+      ${shownCardIds.map((cardId) => cardBuilders[cardId]?.() ?? "").join("")}
     </div>`;
 }
 
-const LOG_WORKOUT_BUTTON_HTML = `<button class="primary-button" data-action="log-workout">+ Log workout</button>`;
+const MOST_ROWS_ON_TODAY = 2;
 
-function buildTodayFoldHtml(label, bodyHtml) {
-  if (!bodyHtml) return "";
-  const isOpen = openTodayFolds.has(label);
+// Today's other sessions. More than two fold behind "2 more".
+function buildTodayRowsHtml(rowItems) {
+  if (rowItems.length === 0) return "";
+  const shownItems = areMoreTodayRowsOpen ? rowItems : rowItems.slice(0, MOST_ROWS_ON_TODAY);
   return `
-    <div class="today-later ${isOpen ? "is-expanded" : ""}">
-      <button class="today-later-toggle" data-action="toggle-today-later" data-fold="${label}" aria-expanded="${isOpen}">
-        <span>${label}</span><span class="today-later-chevron">›</span>
+    <div class="card session-card">
+      ${shownItems.map((item) => buildSessionRowHtml(item)).join("")}
+      ${shownItems.length < rowItems.length ? `<button class="today-more-button" data-action="toggle-more-today">${rowItems.length - shownItems.length} more</button>` : ""}
+    </div>`;
+}
+
+// "This week  1/3 days · 1/11 workouts ›" over the seven days. The top line opens the plan.
+// A day gets ✓ only when you logged something (or marked it done). Nothing is assumed.
+// Tap an empty day (today or earlier) to mark it done; tap a marked day to undo.
+function buildWeekAtAGlanceHtml(thisWeekDates, weekCounts) {
+  const todayDate = getTodayCentralDate();
+  const daysHtml = thisWeekDates.map((date, dayIndex) => {
+    const firstWorkoutThatDay = findWorkoutsOnDate(date)[0];
+    const isMarked = !firstWorkoutThatDay && isDateMarkedDone(date);
+    const planned = getPlannedLookOnDate(date);
+    const isMissed = planned && !planned.isSoft && !firstWorkoutThatDay && !isMarked && date < todayDate;
+    const canMark = !firstWorkoutThatDay && date <= todayDate;
+    return `
+      <${canMark ? "button" : "div"} class="week-strip-day ${date === todayDate ? "is-today" : ""} ${isMarked ? "is-marked" : ""} ${isMissed ? "is-missed" : ""} ${firstWorkoutThatDay ? "is-logged" : ""}"
+        ${canMark ? `data-action="toggle-day-done" data-date="${date}" aria-label="${DAY_NAMES_MONDAY_FIRST[dayIndex]}, ${isMarked ? "undo done" : "mark done"}"` : ""}>
+        <span>${DAY_NAMES_MONDAY_FIRST[dayIndex][0]}</span>
+        <span class="week-strip-dot" ${buildDayDotStyle(date)}>${firstWorkoutThatDay || isMarked ? "✓" : ""}</span>
+        ${planned?.tag ? `<small class="week-strip-tag">${planned.tag}</small>` : ""}
+      </${canMark ? "button" : "div"}>`;
+  }).join("");
+  return `
+    <section class="today-week">
+      <button class="today-heading" data-action="go-tab" data-tab="week" data-view="schedule">
+        <span>This week</span>
+        <span class="today-heading-value"><b>${countMyWorkoutDaysThisWeek()}</b>/${getMyWeeklyGoal()} days${weekCounts ? ` · <b>${weekCounts.doneCount}</b>/${weekCounts.totalCount} workouts` : ""}</span>
+        <span class="chevron">›</span>
       </button>
-      <div class="goal-details"><div class="goal-details-inner">${bodyHtml}</div></div>
-    </div>`;
+      <div class="week-strip">${daysHtml}</div>
+    </section>`;
 }
 
-const MOST_LIST_ROWS_ON_TODAY = 3;
+const MOST_LIST_ROWS_ON_TODAY = 2;
 
-// Today in one card: the one thing to do now, then today's other sessions as quiet rows, then a line to the whole week.
 // Everything planned for today counts the same: race sessions, plan goals, and the workouts you put on this weekday.
 // A workout list has no "today": its open workouts are offered for any day, and one done today is enough for today.
 function getTodaysPlan() {
@@ -387,57 +428,45 @@ function getTodaysPlan() {
   return { raceToday, isPlanOver, todaysItems, listItems, openListItems: listItems.filter((item) => !item.doneWorkout) };
 }
 
-function buildTodayFocusHtml() {
+// hero = the top of Today: { look, color, html }. rowItems = today's other sessions. weekCounts = the plan's week so far, or null.
+function getTodayFocus() {
   const todayDate = getTodayCentralDate();
   const { raceToday, isPlanOver, todaysItems, listItems, openListItems } = getTodaysPlan();
   const isListDone = listItems.length > 0 && openListItems.length === 0;
   const isWeekDone = raceToday ? raceToday.isWeekDone : isListDone;
+  const weekCounts = raceToday?.weekCounts ?? (listItems.length ? { doneCount: listItems.length - openListItems.length, totalCount: listItems.length } : null);
 
   const openItems = todaysItems.filter((item) => !item.doneWorkout);
   const doneItems = [...todaysItems, ...listItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
   const nextItem = raceToday?.nextItem;
   const focusItem = openItems[0] ?? (doneItems.length ? null : openListItems[0] ?? nextItem);
-
-  let topHtml = "";
   const moreListItems = openListItems.filter((item) => item !== focusItem).slice(0, MOST_LIST_ROWS_ON_TODAY);
-  let rowItems = [...openItems.slice(1), ...moreListItems, ...doneItems];
-  if (focusItem) {
-    topHtml = buildFocusCardHtml(focusItem, openItems.length ? "Today" : focusItem === nextItem ? "Next up" : "Any day this week");
-  } else if (doneItems.length || isWeekDone) {
-    topHtml = `
-      <div class="all-set">
-        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M11 21l6 6 12-13"/></svg>
-        <h2 class="display-title">${isWeekDone ? "Week done" : "Done for today"}</h2>
-      </div>`;
-    if (nextItem) rowItems = [...doneItems, ...moreListItems, { ...nextItem, detail: `Next up · ${nextItem.detail}` }];
-  } else {
-    return { todayHtml: buildEmptyTodayHtml(isPlanOver), hasFocus: false };
-  }
 
-  return {
-    hasFocus: true,
-    todayHtml: `
-      <div class="card today-card">
-        ${topHtml}
-        ${rowItems.length ? `<div class="today-rows">${rowItems.map((item) => buildSessionRowHtml(item)).join("")}</div>` : ""}
-        ${raceToday?.weekLinkHtml ?? (listItems.length ? buildWeekLinkHtml(listItems.length - openListItems.length, listItems.length) : "")}
-      </div>`,
-  };
+  if (focusItem) {
+    const label = openItems.length ? "Today" : focusItem === nextItem ? "Next up" : "Any day this week";
+    return {
+      hero: { look: "focus", color: focusItem.color, html: buildFocusCardHtml(focusItem, label) },
+      rowItems: [...openItems.slice(1), ...moreListItems, ...doneItems], weekCounts,
+    };
+  }
+  if (doneItems.length || isWeekDone) {
+    const nextItems = nextItem ? [{ ...nextItem, detail: `Next up · ${nextItem.detail}` }] : [];
+    return {
+      hero: { look: "done", html: buildHeroMessageHtml({ iconName: "check", title: isWeekDone ? "Week done" : "Done for today" }) },
+      rowItems: [...doneItems, ...moreListItems, ...nextItems], weekCounts,
+    };
+  }
+  return { hero: getEmptyTodayHero(isPlanOver), rowItems: [], weekCounts };
 }
 
 // Nothing planned today: a rest day, a free day, a plan that ran out, or a race plan that hasn't started.
-function buildEmptyTodayHtml(isPlanOver) {
+function getEmptyTodayHero(isPlanOver) {
   const raceStartText = getRaceStartText();
-  if (isPlanOver) {
-    return `
-      <div class="card hero-card">
-        <h2 class="display-title">Plan finished</h2>
-        <button class="pill-button" data-action="repeat-plan">Run it again</button>
-      </div>`;
-  }
-  if (raceStartText) return buildTodayHeroHtml("sun", `Starts ${raceStartText}`, `<button class="pill-button" data-action="go-tab" data-tab="week">See week 1</button>`);
-  if (isPlanEmpty()) return buildTodayHeroHtml("sun", "Free day", `<button class="pill-button" data-action="go-tab" data-tab="week">Plan your week</button>`);
-  return buildTodayHeroHtml("moon", "Rest day", buildNextPlannedDayHtml());
+  const planButton = (label) => `<button class="hero-button" data-action="go-tab" data-tab="week" data-view="schedule">${label}</button>`;
+  if (isPlanOver) return { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Plan finished", buttonHtml: `<button class="hero-button" data-action="repeat-plan">Run it again</button>` }) };
+  if (raceStartText) return { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Free day", detail: `Your plan starts ${raceStartText}`, buttonHtml: planButton("See week 1") }) };
+  if (isPlanEmpty()) return { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Free day", buttonHtml: planButton("Plan your week") }) };
+  return { look: "rest", html: buildHeroMessageHtml({ iconName: "moon", title: "Rest day", detail: describeNextPlannedDay(), buttonHtml: LOG_WORKOUT_BUTTON_HTML }) };
 }
 
 function hasPlanEnded() {
@@ -445,15 +474,10 @@ function hasPlanEnded() {
   return Boolean(plan?.numberOfWeeks) && countDaysBetween(plan.startDate, getTodayCentralDate()) >= plan.numberOfWeeks * 7;
 }
 
-// "This week": big numbers for what you've done Mon-Sun so far. Hidden until there's something to show.
+// Big numbers for what you've done Mon-Sun so far. Hidden until there's something to show.
 function buildThisWeekTotalsHtml(thisWeekDates) {
   const thisWeeksWorkouts = thisWeekDates.flatMap(findWorkoutsOnDate);
-  if (thisWeeksWorkouts.length === 0) return "";
-  return `
-    <div class="card this-week-card">
-      <div class="section-label">This week</div>
-      ${buildTotalsTilesHtml(addUpWorkouts(thisWeeksWorkouts))}
-    </div>`;
+  return thisWeeksWorkouts.length ? `<div class="today-totals">${buildTotalsTilesHtml(addUpWorkouts(thisWeeksWorkouts), { isCompact: true })}</div>` : "";
 }
 
 // What's planned on a date: race sessions that usually go on it (a soft hint, never "missed"), or the plan's workouts for that weekday.
@@ -508,39 +532,38 @@ function buildProgressRingHtml(ringKey, doneCount, totalCount) {
     </div>`;
 }
 
-// The big calm card on Today for a day with nothing to do: a glowing icon, one word or two, and an optional line under it.
-// iconName is "moon" (rest day) or "sun" (no plan yet). No stick figure here on purpose.
-function buildTodayHeroHtml(iconName, title, footerHtml = "") {
-  const iconSvg = iconName === "moon"
-    ? `<svg class="today-hero-icon" viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M40 10a22 22 0 1 0 14 38A24 24 0 0 1 40 10z" fill="currentColor"/>
-        <circle class="today-hero-star" cx="50" cy="14" r="2"/><circle class="today-hero-star" cx="58" cy="28" r="1.4"/></svg>`
-    : `<svg class="today-hero-icon" viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="32" cy="32" r="12" fill="currentColor"/>
-        <g stroke="currentColor" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map((angle) =>
-          `<line x1="32" y1="8" x2="32" y2="13" transform="rotate(${angle} 32 32)"/>`).join("")}</g></svg>`;
+const HERO_ICONS = {
+  moon: `<path d="M40 10a22 22 0 1 0 14 38A24 24 0 0 1 40 10z" fill="currentColor"/>
+    <circle class="hero-star" cx="50" cy="14" r="2" fill="currentColor"/><circle class="hero-star" cx="58" cy="28" r="1.4" fill="currentColor"/>`,
+  sun: `<circle cx="32" cy="32" r="12" fill="currentColor"/>
+    <g stroke="currentColor" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map((angle) =>
+      `<line x1="32" y1="8" x2="32" y2="13" transform="rotate(${angle} 32 32)"/>`).join("")}</g>`,
+  check: `<circle cx="32" cy="32" r="27" fill="currentColor" opacity="0.2"/>
+    <path d="M20 33l8.5 8.5L45 24" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+};
+
+// The top of Today when there is nothing to check off: a few words, a glowing symbol, and maybe a button.
+function buildHeroMessageHtml({ iconName, title, detail = "", buttonHtml = "" }) {
   return `
-    <div class="card today-hero today-hero-${iconName}">
-      <span class="today-hero-glow">${iconSvg}</span>
-      <h2 class="today-hero-title">${title}</h2>
-      ${footerHtml}
+    <div class="hero-message">
+      <svg class="hero-icon" viewBox="0 0 64 64" aria-hidden="true">${HERO_ICONS[iconName]}</svg>
+      <h2 class="display-title">${title}</h2>
+      ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
+      ${buttonHtml}
     </div>`;
 }
 
-// "Next · Tue  [Swim]" under Rest day: the next weekday in the plan that has a workout.
-function buildNextPlannedDayHtml() {
+const LOG_WORKOUT_BUTTON_HTML = `<button class="hero-button" data-action="log-workout">Log a workout</button>`;
+// Settings can hide today's workouts; then the top only offers to log one.
+const LOG_ONLY_HERO = { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Today", buttonHtml: LOG_WORKOUT_BUTTON_HTML }) };
+
+// "Next is Strength, Thursday": the next weekday in the plan that has a workout.
+function describeNextPlannedDay() {
   const todayDayOfWeek = getTodayCentralDayOfWeek();
   for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
     const dayOfWeek = ((todayDayOfWeek - 1 + daysAhead) % 7) + 1;
     const nextSavedWorkout = getPlannedSavedWorkouts(dayOfWeek, getMondayOfDate(addDaysToDate(getTodayCentralDate(), daysAhead)))[0];
-    if (!nextSavedWorkout) continue;
-    const dayLabel = daysAhead === 1 ? "Tomorrow" : DAY_NAMES_MONDAY_FIRST[dayOfWeek - 1].slice(0, 3);
-    const typeColor = getTrainingLook(nextSavedWorkout.activityTypeId, nextSavedWorkout.name).color;
-    return `
-      <div class="today-hero-next">
-        <span>${dayLabel}</span>
-        <span class="type-pill" style="background:${typeColor}">${escapeHtml(nextSavedWorkout.name)}</span>
-      </div>`;
+    if (nextSavedWorkout) return `Next is ${nextSavedWorkout.name}, ${daysAhead === 1 ? "tomorrow" : DAY_NAMES_MONDAY_FIRST[dayOfWeek - 1]}`;
   }
   return "";
 }
@@ -687,7 +710,7 @@ function makeSavedWorkoutItem(savedWorkout, sessionDate, { canLog = false, planS
     logAttributes: canLog && !doneWorkout ? `data-action="start-saved-workout" data-id="${savedWorkout.id}"` : "",
     buildSheetHtml: () => (savedWorkout.targetDetails?.exercise_sets?.length && !doneWorkout ? buildMoveChecklistHtml(savedWorkout, { isCheckable: isToday, sessionDate }) : ""),
     sheetButtonsHtml: `
-      ${currentTab === "week" && !doneWorkout ? `
+      ${currentTab === "week" && shownViews.week === "schedule" && !doneWorkout ? `
         <button class="quiet-button accent" data-action="move-in-plan" data-id="${itemId}" data-closes-sheet>Move</button>
         <button class="quiet-button accent" data-action="take-off-plan" data-id="${itemId}" data-closes-sheet>Take off</button>` : ""}
       <button class="quiet-button accent" data-action="show-saved-workout" data-id="${savedWorkout.id}" data-closes-sheet>Open in Workouts ›</button>`,
@@ -700,15 +723,19 @@ function findSavedWorkoutLogOnDate(savedWorkoutId, centralDate) {
 
 
 // ============================================================
-// History tab (newest first, grouped by day in Central time)
+// Progress tab: History (newest first, grouped by week in Central time), Goals, Awards, Bests
 // ============================================================
 
-function drawHistoryTab() {
+function drawProgressTab() {
+  const viewDrawers = { history: buildHistoryViewHtml, goals: buildGoalsViewHtml, awards: buildAwardsViewHtml, bests: buildBestsViewHtml };
+  return `
+    ${buildHeaderBandHtml("Progress", `${data.workouts.length} workout${data.workouts.length === 1 ? "" : "s"}`, buildMedalCountHtml(), buildViewSwitchHtml("progress"))}
+    <div class="tab-body">${viewDrawers[shownViews.progress]()}</div>`;
+}
+
+function buildHistoryViewHtml() {
   const newestFirst = [...data.workouts].sort((a, b) => b.performedAt.localeCompare(a.performedAt));
-  if (newestFirst.length === 0) {
-    return `${buildHeaderBandHtml("History")}
-      <div class="tab-body empty-state">${buildFigureStageHtml("run", "medium")}<p>No workouts yet</p></div>`;
-  }
+  if (newestFirst.length === 0) return `<div class="empty-state">${buildFigureStageHtml("run", "medium")}<p>No workouts yet</p></div>`;
 
   // Type chips: All, then each type you've logged. Tap one to see only those.
   const loggedTypeIds = [...new Set(newestFirst.map((workout) => workout.activityTypeId))];
@@ -738,11 +765,9 @@ function drawHistoryTab() {
   }).join("");
 
   return `
-    ${buildHeaderBandHtml("History", `${newestFirst.length} workout${newestFirst.length === 1 ? "" : "s"}`, "", buildActivityGridHtml(newestFirst, 20))}
-    <div class="tab-body">
-      ${filterChipsHtml}
-      ${weeksHtml}
-    </div>`;
+    <div class="history-grid">${buildActivityGridHtml(newestFirst, 20)}</div>
+    ${filterChipsHtml}
+    ${weeksHtml}`;
 }
 
 // "This week", "Last week", or "Dec 7 – 13".
@@ -753,12 +778,12 @@ function describeWeek(mondayDate, thisMonday) {
   return `${formatShort(mondayDate)} – ${formatShort(addDaysToDate(mondayDate, 6))}`;
 }
 
-function getWorkoutTitle(workout) {
+export function getWorkoutTitle(workout) {
   return workout.details?.activity_name || findSavedWorkout(workout.savedWorkoutId)?.name || findActivityType(workout.activityTypeId)?.name || "Workout";
 }
 
 // The numbers of a finished workout: "3 mi", "30 min", "10:00 /mi", "2 moves".
-function listWorkoutNumbers(workout) {
+export function listWorkoutNumbers(workout) {
   const details = workout.details ?? {};
   const moveCount = details.exercise_sets?.length ?? 0;
   return [
@@ -770,15 +795,21 @@ function listWorkoutNumbers(workout) {
   ].filter(Boolean);
 }
 
-// One line on History: "Push Day   Mon · 44 min · 2 moves". Tap it for everything else.
+// Makes a past workout's detail page ready to open.
+export function rememberLoggedWorkout(workout) {
+  return rememberSessionItem({
+    id: `log:${workout.id}`, name: getWorkoutTitle(workout), detail: "", color: getWorkoutLook(workout).color,
+    moveId: getMoveIdForType(findActivityType(workout.activityTypeId)), doneWorkout: workout,
+  });
+}
+
+// One line in History: "Push Day   Mon · 44 min · 2 moves". Tap it for everything else.
 function buildLoggedWorkoutRowHtml(workout) {
-  const color = getWorkoutLook(workout).color;
-  const moveId = getMoveIdForType(findActivityType(workout.activityTypeId));
-  const item = rememberSessionItem({ id: `log:${workout.id}`, name: getWorkoutTitle(workout), detail: "", color, moveId, doneWorkout: workout });
+  const item = rememberLoggedWorkout(workout);
   const weekdayName = new Date(workout.performedAt).toLocaleDateString("en-US", { timeZone: "America/Chicago", weekday: "short" });
   return buildInfoRowHtml({
     name: item.name, detailHtml: escapeHtml([weekdayName, ...listWorkoutNumbers(workout)].join(" · ")),
-    color, moveId, rowId: item.id, attributes: `data-open-session="${item.id}"`,
+    color: item.color, moveId: item.moveId, rowId: item.id, attributes: `data-open-session="${item.id}"`,
   });
 }
 
@@ -889,7 +920,7 @@ function findFreeWorkoutName(wantedName) {
 
 
 // ============================================================
-// Workouts tab (saved workouts: a named group of exercises, e.g. "Push Day")
+// Plan tab, Workouts page (saved workouts: a named group of exercises, e.g. "Push Day")
 // ============================================================
 
 function findSavedWorkout(savedWorkoutId) {
@@ -897,7 +928,7 @@ function findSavedWorkout(savedWorkoutId) {
 }
 
 // The ones on your plan come first, then the rest. Tap one to see its moves; ▶ starts it.
-function drawWorkoutsTab() {
+function drawWorkoutsView() {
   const byName = [...data.savedWorkouts].sort((a, b) => a.name.localeCompare(b.name));
   const plannedOnes = byName.filter((savedWorkout) => describeWhereOnPlan(savedWorkout.id));
   const otherOnes = byName.filter((savedWorkout) => !plannedOnes.includes(savedWorkout));
@@ -906,7 +937,7 @@ function drawWorkoutsTab() {
     <div class="card session-card">${savedWorkouts.map(buildSavedWorkoutRowHtml).join("")}</div>`);
 
   return `
-    ${buildHeaderBandHtml("Workouts", data.savedWorkouts.length ? `${data.savedWorkouts.length} saved` : "", `<button class="header-button" data-action="new-saved-workout">+ New</button>`)}
+    ${buildHeaderBandHtml("Plan", "", `<button class="header-button" data-action="new-saved-workout">+ New</button>`, buildViewSwitchHtml("week"))}
     <div class="tab-body">
       ${byName.length ? buildGroupHtml("On your plan", plannedOnes) + buildGroupHtml(plannedOnes.length ? "Others" : "", otherOnes)
         : `<div class="empty-state">${buildFigureStageHtml("bench", "medium")}<p>Build a workout once, start it any time</p>
@@ -952,7 +983,7 @@ function makeSavedWorkoutCardItem(savedWorkout) {
     buildSheetHtml: () => `
       ${whereOnPlan || lastDoneText ? `
         <p class="saved-workout-facts">
-          ${whereOnPlan ? `<button data-action="go-tab" data-tab="week" data-closes-sheet>${whereOnPlan} ›</button>` : ""}
+          ${whereOnPlan ? `<button data-action="go-tab" data-tab="week" data-view="schedule" data-closes-sheet>${whereOnPlan} ›</button>` : ""}
           ${lastDoneText ? `<span>Last done ${lastDoneText}</span>` : ""}
         </p>` : ""}
       ${savedWorkout.targetDetails?.exercise_sets?.length ? buildMoveChecklistHtml(savedWorkout) : ""}`,
@@ -965,9 +996,9 @@ function makeSavedWorkoutCardItem(savedWorkout) {
   };
 }
 
-// From a session's sheet: the Workouts tab with that workout already open.
-function showSavedWorkoutOnItsTab(savedWorkoutId) {
-  goToTab("workouts");
+// From a session's sheet or a search: the Workouts page with that workout already open.
+export function showSavedWorkoutOnItsTab(savedWorkoutId) {
+  goToTab("week", "workouts");
   document.querySelector(`[data-row-id="saved-card:${savedWorkoutId}"]`)?.scrollIntoView({ block: "center" });
   openSessionSheet(`saved-card:${savedWorkoutId}`);
 }
@@ -992,19 +1023,24 @@ function duplicateSavedWorkout(savedWorkoutId) {
 
 
 // ============================================================
-// Plan tab: a Mon-Sun week grid (a blank day is a rest day), or just a list of workouts
+// Plan tab, Schedule page: a Mon-Sun week grid (a blank day is a rest day), or just a list of workouts
 // ============================================================
 
 let areWeekdayWorkoutsOpen = false; // with a race plan on, your own workouts fold away
 
+function drawPlanTab() {
+  return shownViews.week === "workouts" ? drawWorkoutsView() : drawScheduleView();
+}
+
 // With a race plan: this week's race sessions, one row per kind. Without one: your own plan.
 // Everything else (race day, goals, extra workouts) is one quiet folded line each.
-function drawWeekTab() {
+function drawScheduleView() {
+  const switchHtml = buildViewSwitchHtml("week");
   if (isRacePlanActive()) {
     const { subtitle, doneCount, totalCount } = getRaceHeader();
     const extraWorkoutCount = countPlannedWorkouts();
     return `
-      ${buildHeaderBandHtml("Plan", subtitle, buildProgressRingHtml("race-week", doneCount, totalCount))}
+      ${buildHeaderBandHtml("Plan", subtitle, buildProgressRingHtml("race-week", doneCount, totalCount), switchHtml)}
       <div class="tab-body">
         ${buildRaceWeekHtml()}
         <div class="card fold-card">
@@ -1024,17 +1060,17 @@ function drawWeekTab() {
       ${buildPlanGoalSectionHtml()}
       ${buildRaceDayFoldHtml()}
     </div>`;
-  if (isPlanEmpty()) return `${buildHeaderBandHtml("Plan")}<div class="tab-body">${buildStartPlanHtml()}${foldsHtml}</div>`;
+  if (isPlanEmpty()) return `${buildHeaderBandHtml("Plan", "", "", switchHtml)}<div class="tab-body">${buildStartPlanHtml()}${foldsHtml}</div>`;
   if (isListPlan()) {
     const listProgress = getListProgress();
     const doneCount = listProgress.filter((entry) => entry.doneWorkout).length;
     return `
-      ${buildHeaderBandHtml("Plan", "Any order, any day", buildProgressRingHtml("plan-list", doneCount, listProgress.length))}
+      ${buildHeaderBandHtml("Plan", "Any order, any day", buildProgressRingHtml("plan-list", doneCount, listProgress.length), switchHtml)}
       <div class="tab-body">${buildPlanListHtml()}${foldsHtml}</div>`;
   }
   const trainingDayCount = DAY_NAMES_MONDAY_FIRST.filter((dayName, dayIndex) => getPlannedSavedWorkouts(dayIndex + 1, getViewedPlanMonday()).length > 0).length;
   return `
-    ${buildHeaderBandHtml("Plan", "", buildProgressRingHtml("training-days", trainingDayCount, 7), buildPlanWeekNavHtml() + buildWeekdayPickerHtml())}
+    ${buildHeaderBandHtml("Plan", "", buildProgressRingHtml("training-days", trainingDayCount, 7), switchHtml + buildPlanWeekNavHtml() + buildWeekdayPickerHtml())}
     <div class="tab-body">${buildPickedDayHtml()}${foldsHtml}</div>`;
 }
 
@@ -1106,7 +1142,7 @@ const PLAN_DAY_TURNER = {
 };
 
 setPageTurner((target) => {
-  if (currentTab !== "week" || !screenElement.contains(target)) return null;
+  if (currentTab !== "week" || shownViews.week !== "schedule" || !screenElement.contains(target)) return null;
   if (isRacePlanActive()) return RACE_WEEK_TURNER;
   if (isPlanEmpty() || isListPlan()) return null;
   return target.closest(".header-band") ? PLAN_WEEK_TURNER : PLAN_DAY_TURNER;
@@ -1257,7 +1293,7 @@ function openMoveInPlanMenu(savedWorkout, spot) {
   openActionMenu(`Move ${savedWorkout.name}`, [...orderActions, ...dayActions]);
 }
 
-// Add to plan, from the Workouts tab.
+// Add to plan, from the Workouts page.
 function openAddToPlanMenu(savedWorkout) {
   if (isListPlan()) {
     changePlan(`${savedWorkout.name} is on your list`, () => setListIds([...getListIds(), savedWorkout.id]));
@@ -1426,7 +1462,7 @@ document.addEventListener("input", (event) => {
 let moveSheetCheckKey = null;
 let moveSheetMoveId = null;
 
-function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
+export function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
   const move = findMove(moveId);
   if (!move) return;
   element("move-sheet-figure").innerHTML = buildFigureSvg(move.id);
@@ -2046,7 +2082,7 @@ function saveLoggedWorkout(durationMinutes, details) {
   if (skippedExerciseNames.length) loggedWorkout.skippedExerciseNames = skippedExerciseNames; // a skipped goal lift counts as a miss
   addLoggedWorkout(loggedWorkout, () => {
     closeSheet();
-    if (stayOnTodayAfterSave) drawCurrentTab(); else goToTab("history");
+    if (stayOnTodayAfterSave) drawCurrentTab(); else goToTab("progress", "history");
   });
 }
 
@@ -2101,12 +2137,12 @@ function findNextUp() {
   const openToday = todaysItems.find((item) => !item.doneWorkout);
   if (openToday) return { name: openToday.name, when: "Also today", tab: "today" };
   const later = openListItems[0] ?? raceToday?.nextItem;
-  if (later) return { name: later.name, when: "Next up", tab: "week" };
+  if (later) return { name: later.name, when: "Next up", tab: "week", view: "schedule" };
   for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
     const date = addDaysToDate(getTodayCentralDate(), daysAhead);
     const dayIndex = (getTodayCentralDayOfWeek() - 1 + daysAhead) % 7;
     const nextWorkout = hasPlanEnded() ? null : getPlannedSavedWorkouts(dayIndex + 1, getMondayOfDate(date))[0];
-    if (nextWorkout) return { name: nextWorkout.name, when: daysAhead === 1 ? "Tomorrow" : DAY_NAMES_MONDAY_FIRST[dayIndex], tab: "week" };
+    if (nextWorkout) return { name: nextWorkout.name, when: daysAhead === 1 ? "Tomorrow" : DAY_NAMES_MONDAY_FIRST[dayIndex], tab: "week", view: "schedule" };
   }
   return null;
 }
@@ -2161,7 +2197,7 @@ function saveSavedWorkout(targetDurationMinutes, targetDetails) {
   }
   saveData();
   closeSheet();
-  if (existingSavedWorkout) drawCurrentTab(); else goToTab("workouts");
+  if (existingSavedWorkout) drawCurrentTab(); else goToTab("week", "workouts");
 }
 
 

@@ -21,7 +21,7 @@ export function takeProgressSnapshot(week) {
 
 // The lines, most exciting first. Each: { icon, text, note, isBig, attributes }.
 function listWhatMoved(before, week, news) {
-  const toGoals = (view) => `data-action="go-tab" data-tab="goals" data-view="${view}"`;
+  const toGoals = (view) => `data-action="go-tab" data-tab="progress" data-view="${view}"`;
   const goalLines = (data.goals ?? []).filter((goal) => goal.id in before.goalValues).flatMap((goal) => {
     const { current } = getGoalProgress(goal);
     const isHit = news.goalsHit.includes(goal);
@@ -45,16 +45,16 @@ function listWhatMoved(before, week, news) {
     ...(news.bests.length ? [{ icon: "best", text: news.bests.length === 1 ? news.bests[0].title : `${news.bests.length} new bests`, note: news.bests.length === 1 ? `New best, ${news.bests[0].valueText}` : "", isBig: true, attributes: toGoals("bests") }] : []),
     ...(streakCount > before.streakCount ? [{ icon: "flame", text: "Streak", note: `${streakCount} ${streakCount === 1 ? "week" : "weeks"}`, isBig: true, attributes: `data-action="open-streak"` }] : []),
     ...(week.doneDays !== before.week.doneDays ? [{ icon: "check", text: isWeeklyGoalJustHit ? "Weekly goal hit" : "This week", note: `${week.doneDays} of ${weeklyGoal} days`, isBig: isWeeklyGoalJustHit, attributes: `data-action="go-tab" data-tab="today"` }] : []),
-    ...(week.planTotal && week.planDone !== before.week.planDone ? [{ icon: "calendar", text: isPlanJustDone ? "Plan done for the week" : "Plan", note: `${week.planDone} of ${week.planTotal}`, isBig: isPlanJustDone, attributes: `data-action="go-tab" data-tab="week"` }] : []),
+    ...(week.planTotal && week.planDone !== before.week.planDone ? [{ icon: "calendar", text: isPlanJustDone ? "Plan done for the week" : "Plan", note: `${week.planDone} of ${week.planTotal}`, isBig: isPlanJustDone, attributes: `data-action="go-tab" data-tab="week" data-view="schedule"` }] : []),
   ];
   return [...lines.filter((line) => line.isBig), ...lines.filter((line) => !line.isBig)].slice(0, MOST_LINES);
 }
 
-// title: "Logged" or "Saved". nextUp: { name, when, tab } or null. Returns how exciting it was: 0, 1 or 2, for the confetti.
+// title: "Logged" or "Saved". nextUp: { name, when, tab, view } or null. Returns how exciting it was: 0, 1 or 2, for the confetti.
 export function showWhatMoved({ title, before, week, nextUp = null, onUndo = null }) {
   const news = settleGoalsAndAwards();
   const lines = listWhatMoved(before, week, news);
-  if (nextUp) lines.push({ icon: "move", text: nextUp.name, note: nextUp.when, attributes: `data-action="go-tab" data-tab="${nextUp.tab}"` });
+  if (nextUp) lines.push({ icon: "move", text: nextUp.name, note: nextUp.when, attributes: `data-action="go-tab" data-tab="${nextUp.tab}" ${nextUp.view ? `data-view="${nextUp.view}"` : ""}` });
   if (lines.length || onUndo) {
     showToast(`✓ ${title}`, {
       onTap: onUndo,

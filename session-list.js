@@ -119,33 +119,19 @@ export function buildInfoRowHtml({ name, detailHtml, color, moveId, figureHtml =
     </div>`;
 }
 
-// The one thing to do now: big figure, name, one line, ✓ Done. Tap the top for its details.
+// The one thing to do now, on Today: name, numbers, a moving figure, ✓ Done. Tap the top for its details.
 export function buildFocusCardHtml(item, label) {
   rememberSessionItem(item);
   return `
     <div class="focus-card" data-row-id="${item.id}" style="--type-color:${item.color}">
       <button class="focus-card-main" data-open-session="${item.id}">
-        <span class="focus-card-text">
-          <small>${escapeHtml(label)}</small>
-          <strong class="display-title">${escapeHtml(item.name)}</strong>
-          ${buildBigNumbersHtml(item.detail.split(" · "))}
-        </span>
-        <span class="focus-card-figure">${buildFigureSvg(item.moveId, { isStill: true })}</span>
+        <span class="focus-card-label">${escapeHtml(label)}</span>
+        <strong class="display-title">${escapeHtml(item.name)}</strong>
+        ${buildBigNumbersHtml(item.detail.split(" · "))}
+        <span class="focus-card-figure">${buildFigureSvg(item.moveId)}</span>
       </button>
       ${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}
     </div>`;
-}
-
-// "This week 4 of 11 ›": opens the Plan tab.
-export function buildWeekLinkHtml(doneCount, totalCount) {
-  const shareDone = doneCount / totalCount;
-  return `
-    <button class="week-link" data-action="go-tab" data-tab="week">
-      <span>This week</span>
-      <span class="week-link-bar"><span ${buildRingAttributes("week-link", shareDone)} style="width:${shareDone * 100}%"></span></span>
-      <span class="week-link-count"><b>${doneCount}</b> of ${totalCount}</span>
-      <span class="chevron">›</span>
-    </button>`;
 }
 
 // A quiet line that folds open: icon, label, a short value, ›. toggleAttributes says which click handler opens it.
@@ -214,7 +200,7 @@ document.addEventListener("click", (event) => {
   const isFocusDone = event.target.closest(".focus-card [data-quick]");
   if (ringId || isFocusDone) setTimeout(() => {
     if (ringId) document.querySelector(`[data-ring-id="${CSS.escape(ringId)}"], .ring-button[data-open-session="${CSS.escape(ringId)}"]`)?.classList.add("just-tapped");
-    if (isFocusDone) document.querySelector(".today-card")?.classList.add("is-fresh");
+    if (isFocusDone) document.querySelector(".today-hero")?.classList.add("is-fresh");
   });
 });
 
