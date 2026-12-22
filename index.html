@@ -91,66 +91,37 @@
     <div class="popup-bar">
       <p id="builder-message" class="error"></p>
       <div class="builder-bar-buttons">
-        <button type="button" id="builder-add-button" data-build="add"><i data-icon="plus"></i>Exercise</button>
+        <button type="button" id="builder-add-button" class="builder-add-button" data-exercise-tap="add"><i data-icon="plus"></i>Exercise</button>
         <button type="button" id="builder-save-button" class="primary-button">Save</button>
       </div>
     </div>
   </div>
 
-  <!-- Log sheet: slides up to log a workout -->
+  <!-- Log screen: log a workout, or change an old one (filled in by log-screen.js) -->
   <div id="log-sheet" hidden>
-    <form id="log-form">
-      <header class="sheet-header">
-        <h2 id="sheet-title" class="display-title">Log workout</h2>
-        <button type="button" id="cancel-log-button" class="close-button" aria-label="Close"><i data-icon="close"></i></button>
-      </header>
-
-      <div class="sheet-body">
-        <div id="todays-plan-chips" hidden></div>
-
-        <div id="type-chips" class="chips"></div>
-        <div id="new-type-row" class="card" hidden>
-          <input id="new-type-name-input" placeholder="New type, like Hike or Yoga" maxlength="30">
-          <label class="check-row"><input id="new-type-distance-checkbox" type="checkbox"> Track distance</label>
-          <button type="button" id="add-type-button" class="small-button">Add type</button>
-        </div>
-
-        <div id="type-fields"></div>
-
-        <div class="stepper wide-stepper">
-          <button type="button" data-stepper-step="-5" aria-label="Less">−</button>
-          <input id="duration-input" type="hidden" data-first-value="30">
-          <span id="duration-clock"></span>
-          <button type="button" data-stepper-step="5" aria-label="More">+</button>
-          <small>time</small>
-        </div>
-
-        <div id="log-only-fields">
-          <div class="segmented" id="when-toggle">
-            <button type="button" data-when="now" class="selected">Just now</button>
-            <button type="button" data-when="earlier">Earlier (last 24h)</button>
-          </div>
-          <input id="performed-at-input" type="datetime-local" hidden>
-
-          <p class="field-label">How it felt (optional)</p>
-          <div id="felt-buttons" class="felt">
-            <button type="button" data-felt="1">1</button>
-            <button type="button" data-felt="2">2</button>
-            <button type="button" data-felt="3">3</button>
-            <button type="button" data-felt="4">4</button>
-            <button type="button" data-felt="5">5</button>
-          </div>
-
-          <div id="race-check-fields" hidden></div>
-
-          <input id="note-input" placeholder="Note (optional)" maxlength="200">
-        </div>
+    <header class="sheet-header">
+      <h2 id="log-title" class="display-title"></h2>
+      <button type="button" id="cancel-log-button" class="close-button" aria-label="Close"><i data-icon="close"></i></button>
+    </header>
+    <div class="sheet-body">
+      <div id="log-facts"></div>
+      <div id="log-plan"></div>
+      <div id="log-types"></div>
+      <div id="log-body"></div>
+      <div id="log-finish" class="card">
+        <p id="log-felt-word"></p>
+        <div id="log-felt"></div>
+        <div id="race-check-fields" hidden></div>
+        <input id="log-note-input" type="text" placeholder="Add a note" maxlength="200" enterkeyhint="done">
       </div>
-      <div class="popup-bar">
-        <p id="log-message" class="error"></p>
-        <button type="submit" class="primary-button">Save</button>
+    </div>
+    <div id="log-bar" class="popup-bar">
+      <p id="log-message" class="error"></p>
+      <div class="builder-bar-buttons">
+        <button type="button" id="log-add-button" class="builder-add-button" data-exercise-tap="add"><i data-icon="plus"></i>Exercise</button>
+        <button type="button" id="log-save-button" class="primary-button">Save</button>
       </div>
-    </form>
+    </div>
   </div>
 
   <!-- Goal builder: tiles, steppers and date chips (filled in by goal-screens.js) -->
@@ -256,8 +227,6 @@
       <div class="popup-bar"><button type="button" id="filter-apply-button" class="primary-button">Show</button></div>
     </div>
   </div>
-
-  <datalist id="exercise-options"></datalist>
 
   <script type="module" src="backup.js"></script>
   <script type="module" src="app.js"></script>

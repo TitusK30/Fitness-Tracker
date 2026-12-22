@@ -353,30 +353,9 @@ input[type="checkbox"] { display: inline-block; width: auto; margin: 0 8px 0 0; 
 .segmented button { flex: 1; padding: 9px; border-radius: 9px; font-size: calc(15px * var(--text-scale)); font-weight: 600; color: var(--muted); }
 .segmented button.selected { background: var(--blue); color: #fff; }
 
-.felt { display: flex; gap: 8px; }
-.felt button { flex: 1; padding: 12px 0; border-radius: 12px; background: var(--card-inner); border: 1px solid var(--card-edge); font-weight: 700; }
-.felt button.selected { background: var(--blue); border-color: var(--blue); color: #fff; }
 
-#note-input { margin-top: 18px; }
 
-/* One lift line: exercise, then sets / reps / weight, then a note */
-.lift-line {
-  background: linear-gradient(180deg, #13222d, var(--card)); border: 1px solid var(--card-edge); border-radius: 18px;
-  padding: 10px 10px 8px; margin-top: 12px; counter-increment: lift-line;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 6px 18px rgba(0, 0, 0, 0.28);
-  transition: box-shadow 0.18s, border-color 0.18s;
-}
-.lift-line input { margin-top: 8px; padding: 10px; }
-.lift-line .numbers { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
-
-/* ---------- Log sheet ---------- */
-#log-sheet {
-  position: fixed; inset: 0; z-index: 30;
-  background: var(--background);
-  overflow-y: auto; overscroll-behavior: contain;
-  animation: slide-up 0.22s ease-out;
-}
-#log-sheet[hidden] { display: none; }
+/* ---------- Full-screen popups ---------- */
 @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet-body { max-width: 560px; margin: 0 auto; padding: 16px 16px calc(env(safe-area-inset-bottom) + 48px); }
 
@@ -748,7 +727,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .picker-add-own { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
 .picker-add-own input { margin: 0; }
 
-/* A picked move: figure, name, arrow (lift lines and the goal builder) */
+/* A picked move: figure, name, arrow (the goal builder) */
 .picked-move-button {
   display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; width: 100%; text-align: left;
   padding: 6px 10px 6px 6px; border-radius: 14px; background: var(--card-inner); border: 1px solid var(--card-edge);
@@ -756,55 +735,18 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .picked-move-button strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picked-move-button.is-empty { border: 2px dashed var(--blue); color: var(--blue); }
 
-/* Lift lines with steppers: grip + number | move | ✕, then the three steppers, then + Note and ▲ ▼ */
-#lift-lines { position: relative; counter-reset: lift-line; }
-.lift-line-top { display: flex; gap: 6px; align-items: center; }
-.lift-line .picked-move-button { min-height: 64px; }
-.lift-line .picked-move-button strong { font-size: calc(18px * var(--text-scale)); }
-.lift-line .numbers { grid-template-columns: 1fr 1fr 1fr; margin-top: 10px; }
 .stepper { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; background: var(--card-inner); border: 1px solid var(--card-edge); border-radius: 14px; padding: 5px; }
 .stepper button { height: 38px; border-radius: 10px; background: var(--card); font-size: calc(20px * var(--text-scale)); font-weight: 600; color: var(--blue); transition: transform 0.1s; }
 .stepper button:active { transform: scale(0.88); background: #1a2c3a; }
-.lift-line .stepper input { margin: 0; padding: 4px 0; border: 0; background: none; text-align: center; font-weight: 700; font-size: calc(20px * var(--text-scale)); -moz-appearance: textfield; }
 .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .stepper small { grid-column: 1 / -1; text-align: center; font-size: calc(11px * var(--text-scale)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-top: 2px; }
 
-/* Grip: the card's number over six dots. Drag it to move the card. */
+/* Grip: drag it to move the row. */
 .line-grip {
   flex: none; width: 30px; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   color: var(--muted); touch-action: none; cursor: grab; border-radius: 10px;
 }
-.line-grip svg { width: 10px; height: 16px; fill: currentColor; opacity: 0.8; }
-.line-number::before { content: counter(lift-line); font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: calc(15px * var(--text-scale)); color: var(--blue); }
-.lift-line.is-dragging {
-  position: relative; z-index: 2; border-color: var(--blue);
-  box-shadow: 0 0 0 1px var(--blue), 0 18px 40px rgba(0, 0, 0, 0.55);
-}
-.lift-line.is-dragging .line-grip { color: var(--blue); cursor: grabbing; }
-#lift-lines.is-reordering { user-select: none; -webkit-user-select: none; }
-.lift-line:only-child .line-order-buttons { visibility: hidden; }
 
-.lift-line-bottom { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 36px; }
-.lift-line .lift-line-bottom input { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; font-size: calc(15px * var(--text-scale)); }
-.add-note-button { flex: 1; text-align: left; padding: 8px 4px; color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
-.line-order-buttons { display: flex; gap: 6px; margin-left: auto; }
-.line-order-buttons button {
-  width: 36px; height: 32px; border-radius: 10px; background: var(--card-inner); border: 1px solid var(--card-edge);
-  color: var(--muted); font-size: calc(11px * var(--text-scale)); transition: opacity 0.15s, transform 0.1s;
-}
-.line-order-buttons button:active { transform: scale(0.88); color: var(--blue); }
-.lift-line:first-child [data-move-line="up"], .lift-line:last-child [data-move-line="down"] { opacity: 0.25; pointer-events: none; }
-
-/* "+ Add exercise" floats at the bottom while you scroll through exercises */
-#add-lift-line-button {
-  position: sticky; bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 3;
-  display: block; width: 100%; margin-top: 12px; padding: 14px; border-radius: 16px;
-  background: var(--card);
-  border: 1.5px dashed color-mix(in srgb, var(--blue) 60%, transparent); color: var(--blue); font-size: calc(17px * var(--text-scale)); font-weight: 700;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
-}
-#add-lift-line-button:active { transform: scale(0.98); }
-#add-lift-line-button:focus { outline: none; }
 
 /* Header band switch (Goals | Awards) */
 .band-switch { display: flex; gap: 4px; margin-top: 14px; padding: 3px; border-radius: 12px; background: rgba(0, 0, 0, 0.22); }
@@ -1012,7 +954,6 @@ button.week-strip-day { padding: 0; background: none; border: 0; font: inherit; 
 .race-leg-figure .figure { width: 32px; height: 32px; }
 
 .race-check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.race-check-icon { width: 28px; font-size: calc(20px * var(--text-scale)); text-align: center; }
 .race-check-row .segmented { flex: 1; margin-top: 0; }
 .race-check-row .segmented button.selected.warn { background: var(--action); }
 #race-check-fields { margin-bottom: 12px; }
@@ -1048,33 +989,8 @@ button.week-strip-day { padding: 0; background: none; border: 0; font: inherit; 
   background: var(--card-inner); border: 1px solid var(--card-edge);
 }
 
-.done-button:active, .plan-quick-chip button:active { transform: scale(0.92); }
+.done-button:active { transform: scale(0.92); }
 
-/* Today's plan chips at the top of a blank Log workout sheet */
-#todays-plan-chips { margin-bottom: 14px; }
-#todays-plan-chips .field-label { margin-top: 0; }
-.plan-quick-chip {
-  display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px;
-  border-radius: 14px; background: var(--card); border: 1px solid var(--card-edge); border-left: 4px solid var(--type-color);
-}
-.plan-quick-done { flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--type-color); color: #fff; font-size: calc(20px * var(--text-scale)); font-weight: 700; }
-.plan-quick-name { flex: 1; min-width: 0; text-align: left; font-weight: 700; font-size: calc(17px * var(--text-scale)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plan-quick-name .icon { width: 18px; height: 18px; margin-left: 6px; color: var(--blue); }
-
-/* Logging: each exercise has a filled ✓. Tap it when skipped: the card greys out and isn't saved. */
-.line-done-circle {
-  flex: none; width: 38px; height: 38px; border-radius: 50%;
-  background: #1fa35b; border: 2.5px solid #1fa35b; color: #fff; font-size: calc(18px * var(--text-scale)); font-weight: 700; transition: transform 0.1s;
-}
-.line-done-circle:active { transform: scale(0.88); }
-.lift-line.is-skipped .line-done-circle { background: none; border-color: var(--muted); color: transparent; }
-.lift-line.is-skipped .numbers, .lift-line.is-skipped .lift-move-button, .lift-line.is-skipped .lift-line-bottom { opacity: 0.35; }
-.lift-line.is-skipped .lift-move-button strong { text-decoration: line-through; }
-
-/* One big − number + (miles, yards, minutes) */
-.wide-stepper { margin-top: 12px; grid-template-columns: 52px 1fr 52px; }
-.wide-stepper button { height: 46px; font-size: calc(24px * var(--text-scale)); }
-.wide-stepper input { margin: 0; padding: 4px 0; border: 0; background: none; text-align: center; font-weight: 700; font-size: calc(26px * var(--text-scale)); -moz-appearance: textfield; }
 
 /* One-tap ✓ Done: a short "Logged · Undo" bar above the tab bar. */
 
@@ -1102,7 +1018,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
   -webkit-user-select: text; user-select: text;
 }
 .typed-part:focus { outline: none; background: color-mix(in srgb, var(--blue) 22%, transparent); box-shadow: inset 0 -2px 0 var(--blue); }
-#duration-clock { text-align: center; font: 700 calc(26px * var(--text-scale))/1.2 "Barlow Semi Condensed", sans-serif; color: var(--text); }
 
 /* ---------- Agent tab (chat-screens.js) ---------- */
 .agent-body { padding-bottom: 8px; }
@@ -1332,13 +1247,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 
 /* Saved workout (KOT Hard, Strength …) attached to a race D#: tap to fold open its moves */
 
-/* Soft hints under a lift's numbers: last time + plates per side */
-.lift-hints { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
-.lift-hints button { background: none; border: 0; padding: 4px 2px; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 600; text-align: left; }
-.lift-hints button:active { color: var(--text, #fff); }
-.lift-hints .last-time-button { color: var(--blue); }
-.lift-hints .plate-button { margin-left: auto; text-align: right; }
-.lift-hints small { font-size: calc(12px * var(--text-scale)); font-weight: 500; opacity: 0.7; }
 .last-time-line { display: block; font-size: calc(13px * var(--text-scale)); color: var(--muted); opacity: 0.75; }
 
 /* Mic in the Agent composer: quiet until listening */
@@ -1349,7 +1257,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 
 /* ===== Quiet extras: bests feed, body log, race forecast, weekly recap ===== */
 .insight-empty { text-align: center; font-size: calc(28px * var(--text-scale)); opacity: 0.5; padding: 10px 0; }
-
 
 
 .race-forecast { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
@@ -1523,14 +1430,13 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
    Easier to touch: 44px targets, swipes, press and hold
    ============================================================ */
 /* The see-through switch over a check-off button: it makes an iPhone tick under your finger (haptics.js) */
-.ring-button, .done-button, .check-circle, .line-done-circle, .plan-quick-done { position: relative; }
+.ring-button, .done-button, .check-circle { position: relative; }
 .haptic-tap { position: absolute; inset: 0; margin: 0; overflow: hidden; }
 .haptic-tap input { visibility: hidden; margin: 0; }
 
-.icon-button, .edit-done-button, .line-done-circle, .picker-header .close-button, .move-sheet-panel .close-button,
+.icon-button, .edit-done-button, .picker-header .close-button, .move-sheet-panel .close-button,
 .start-button, .menu-button { min-width: 44px; min-height: 44px; }
-.pill-button, .small-button, .quiet-button, .segmented button, .text-button, .filter-chip, .history-filter, .weekday-chip, .add-note-button,
-.lift-hints button, .stepper button, .recap-notes button, .week-note button, .saved-workout-facts button, .deadline-chips .pill-button, .date-chip { min-height: 44px; }
+.pill-button, .small-button, .quiet-button, .segmented button, .text-button, .filter-chip, .history-filter, .weekday-chip, .stepper button, .recap-notes button, .week-note button, .saved-workout-facts button, .deadline-chips .pill-button, .date-chip { min-height: 44px; }
 .card-actions { gap: 10px; }
 .card-actions .pill-button { padding-inline: 14px; }
 .check-circle { width: 32px; height: 32px; margin: 0 6px 0 16px; }
@@ -1571,23 +1477,9 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 /* ============================================================
    Building workouts
    ============================================================ */
-#log-form .sheet-body { padding-bottom: 20px; }
-#add-lift-line-button { bottom: calc(env(safe-area-inset-bottom) + 76px); }
 .line-grip { width: 40px; }
-.lift-line-bottom { flex-wrap: wrap; }
-.lift-line .lift-line-bottom input { flex-basis: 100%; order: 5; }
-.add-note-button { flex: none; }
-.swap-line-button, .superset-button { min-height: 44px; padding: 0 6px; color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
-.lift-line:last-child .superset-button { display: none; }
-.line-order-buttons button { width: 40px; height: 44px; }
-.lift-line .numbers { grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
-.lift-line .stepper { grid-template-columns: 32px minmax(0, 1fr) 32px; padding: 4px; }
 
 /* A superset: one bracket down the side of the exercises you do back to back */
-.lift-line.in-superset { border-left: 3px solid var(--blue); }
-.lift-line.in-superset:not(.superset-start) { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
-.lift-line.in-superset:not(.superset-end) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.lift-line.in-superset:not(.superset-end) .superset-button { color: var(--blue); }
 .exercise-list .in-superset { position: relative; }
 .exercise-list .in-superset::before { content: ""; position: absolute; left: -7px; top: 0; bottom: 0; width: 3px; background: color-mix(in srgb, var(--blue) 70%, transparent); }
 .exercise-list .in-superset.superset-start::before { top: 10px; border-radius: 3px 3px 0 0; }
@@ -1634,17 +1526,15 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 
 /* The last few small targets, brought up to 44px */
 .flame-button, .week-strip-day { min-width: 44px; }
-.flame-button, .header-button, .band-switch button, .medal-count, .plan-quick-name { min-height: 44px; }
-.plan-quick-done { min-width: 44px; min-height: 44px; }
+.flame-button, .header-button, .band-switch button, .medal-count { min-height: 44px; }
 .week-strip { margin-inline: -4px; }
-.lift-line .stepper .weight-input { font-size: min(calc(20px * var(--text-scale)), 19px); } /* "70.25" has to fit */
 .text-size-row input:focus { outline: none; }
 
 /* ============================================================
    One symbol set (icons.js): lines in the color and size of the words next to them
    ============================================================ */
 .icon { width: 1.25em; height: 1.25em; vertical-align: -0.25em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.edit-done-button .icon, .icon-button .icon, .settings-arrow .icon, .line-order-buttons .icon, .recap-dismiss .icon { width: 20px; height: 20px; display: block; margin: auto; }
+.edit-done-button .icon, .icon-button .icon, .settings-arrow .icon, .recap-dismiss .icon { width: 20px; height: 20px; display: block; margin: auto; }
 .start-button .icon { fill: currentColor; }
 .condition-remove .icon { width: 18px; height: 18px; }
 .track-flag .icon { width: 18px; height: 18px; display: block; }
@@ -1674,8 +1564,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
   border-radius: 24px 24px 0 0;
   box-shadow: 0 0 0 100vmax rgba(3, 8, 12, 0.6);
 }
-#builder-sheet, #goal-sheet, #race-sheet, #plan-sheet, #settings-sheet, #log-form { display: flex; flex-direction: column; }
-#log-form { min-height: 100%; }
+#log-sheet, #builder-sheet, #goal-sheet, #race-sheet, #plan-sheet, #settings-sheet { display: flex; flex-direction: column; }
 .sheet-body { flex: 1 0 auto; width: 100%; padding-top: 6px; }
 .sheet-header { position: sticky; top: 0; z-index: 5; flex: none; padding: 32px 16px 8px 20px; background: var(--background); }
 .sheet-header .drag-bar { position: absolute; top: 0; left: 0; right: 0; }
@@ -1869,14 +1758,14 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 /* Registered as a color so picking another type glides the whole sheet to its color. */
 @property --type-color { syntax: "<color>"; inherits: true; initial-value: #5b6b78; }
 
-#builder-sheet {
+#builder-sheet, #log-sheet {
   position: fixed; inset: calc(env(safe-area-inset-top) + 10px) 0 0; z-index: 30;
   background: var(--background); overflow-y: auto; overscroll-behavior: contain;
   animation: slide-up 0.32s var(--ease-out); transition: --type-color 0.45s ease;
   --soft-color: color-mix(in srgb, var(--type-color) 65%, white);
 }
-#builder-sheet .sheet-body { padding-bottom: 24px; }
-#builder-sheet .sheet-header { background: linear-gradient(color-mix(in srgb, var(--type-color) 26%, var(--background)), var(--background)); }
+#builder-sheet .sheet-body, #log-sheet .sheet-body { padding-bottom: 24px; }
+#builder-sheet .sheet-header, #log-sheet .sheet-header { background: linear-gradient(color-mix(in srgb, var(--type-color) 26%, var(--background)), var(--background)); }
 #builder-name-input {
   line-height: 1.3;
   flex: 1; min-width: 0; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: none;
@@ -1889,7 +1778,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .builder-name:has(:placeholder-shown:not(:focus)) .icon { display: block; }
 #builder-name-input::placeholder { color: var(--text); opacity: 0.38; }
 
-#builder-facts, #plan-facts { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 4px; color: var(--muted); font-size: calc(16px * var(--text-scale)); }
+#builder-facts, #log-facts, #plan-facts { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-left: 4px; color: var(--muted); font-size: calc(16px * var(--text-scale)); }
 .builder-fact { min-height: 44px; display: flex; align-items: center; gap: 6px; padding-right: 10px; font-weight: 600; }
 .builder-fact:active { opacity: 0.6; }
 .builder-fact .icon { width: 17px; height: 17px; }
@@ -1898,23 +1787,23 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .type-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft-color); }
 .builder-set-count { margin-left: auto; white-space: nowrap; padding-right: 4px; }
 
-/* Types: a row that folds away once you have picked */
-#builder-types { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.36s var(--ease-out), opacity 0.25s, visibility 0.36s; }
-#builder-types.is-open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+/* Types: they fold away once you have picked */
+#builder-types, #log-types { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.36s var(--ease-out), opacity 0.25s, visibility 0.36s; }
+#builder-types.is-open, #log-types.is-open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
 #builder-type-strip {
   min-height: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
   display: flex; gap: 4px; margin: 0 -16px; padding: 0 12px;
 }
 #builder-type-strip::-webkit-scrollbar { display: none; }
-.builder-type { flex: none; width: 74px; padding: 4px 0 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 600; touch-action: pan-x; }
-.builder-type > span { width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: var(--card); transition: background 0.3s, transform 0.4s var(--spring); }
-.builder-type:active > span { transform: scale(0.9); }
-.builder-type .figure { width: 42px; height: 42px; }
-.builder-type .floor { stroke: none; }
-.builder-type .water { display: none; }
-.builder-type .icon { width: 22px; height: 22px; }
-.builder-type.is-picked { color: var(--text); }
-.builder-type.is-picked > span { background: var(--own-color); }
+.type-button { flex: none; width: 74px; padding: 4px 0 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 600; touch-action: pan-x; }
+.type-button > span { width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: var(--card); transition: background 0.3s, transform 0.4s var(--spring); }
+.type-button:active > span { transform: scale(0.9); }
+.type-button .figure { width: 42px; height: 42px; }
+.type-button .floor { stroke: none; }
+.type-button .water { display: none; }
+.type-button .icon { width: 22px; height: 22px; }
+.type-button.is-picked { color: var(--text); }
+.type-button.is-picked > span { background: var(--own-color); }
 
 /* A blank lift: one big way in, or a ready-made one */
 .builder-first-add {
@@ -1928,7 +1817,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 #builder-body .session-row-end .icon { width: 20px; height: 20px; color: var(--muted); }
 
 /* The exercises */
-#build-list { position: relative; margin-top: 6px; background: var(--card); }
+.build-list { position: relative; margin-top: 6px; background: var(--card); }
 .build-row { background: var(--card); border-radius: 0; }
 .build-row:first-child { border-radius: 20px 20px 0 0; }
 .build-row:last-child { border-radius: 0 0 20px 20px; }
@@ -1942,7 +1831,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
   background: color-mix(in srgb, var(--type-color) 22%, var(--card-light)); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
 }
 .build-row.is-dragging .line-grip { color: var(--soft-color); }
-#build-list.is-reordering { user-select: none; -webkit-user-select: none; }
+.build-list.is-reordering { user-select: none; -webkit-user-select: none; }
 .build-row.in-superset .soft-figure { position: relative; overflow: visible; }
 .build-row.in-superset:not(.superset-end) .soft-figure::after {
   content: ""; position: absolute; left: 50%; top: 100%; width: 3px; height: 34px; margin-left: -1.5px; background: var(--soft-color); opacity: 0.55;
@@ -1951,12 +1840,12 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .build-row.in-superset:not(.superset-start) { border-top-color: transparent; }
 
 .builder-bar-buttons { display: flex; gap: 10px; max-width: 560px; margin: 0 auto; }
-#builder-add-button, #plan-add-button {
+.builder-add-button, #plan-add-button {
   flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 16px; font-weight: 700;
   background: color-mix(in srgb, var(--type-color) 26%, var(--card)); transition: transform 0.4s var(--spring);
 }
-#builder-add-button:active, #plan-add-button:active { transform: scale(0.96); }
-#builder-add-button .icon, #plan-add-button .icon { width: 20px; height: 20px; stroke-width: 2.4; }
+.builder-add-button:active, #plan-add-button:active { transform: scale(0.96); }
+.builder-add-button .icon, #plan-add-button .icon { width: 20px; height: 20px; stroke-width: 2.4; }
 .builder-bar-buttons .primary-button { flex: 1; }
 
 /* Number wheels (wheel-picker.js) */
@@ -2013,20 +1902,75 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .exercise-editor .popup-bar .primary-button { background: var(--type-color); box-shadow: none; }
 
 /* A run, ride or swim: how far and how long */
-#builder-body > input, #builder-body > .clear-wrap { margin-top: 6px !important; }
-.builder-dials { margin-top: 6px; padding: 14px 14px 10px; }
-#builder-pace { min-height: 24px; margin: 6px 0 0; text-align: center; color: var(--muted); font-weight: 600; }
-.builder-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-#builder-sheet .segmented button.selected, #builder-sheet .filter-chip.selected { background: var(--type-color); border-color: transparent; color: #fff; }
+#builder-body > input, #builder-body > .clear-wrap, #log-body > .clear-wrap { margin-top: 6px !important; }
+.dials { margin-top: 6px; padding: 14px 14px 10px; }
+.dial-pace { min-height: 24px; margin: 6px 0 0; text-align: center; color: var(--muted); font-weight: 600; }
+.dial-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.dial-chips + .dials { margin-top: 16px; }
+#builder-sheet .segmented button.selected, #builder-sheet .filter-chip.selected, #log-sheet .segmented button.selected, #log-sheet .filter-chip.selected { background: var(--type-color); border-color: transparent; color: #fff; }
 
-/* Times from the builder, on a line of the log form */
-.line-times { margin: 8px 4px 0; color: var(--muted); font-size: calc(15px * var(--text-scale)); }
+
+/* Set by set: a chip for each set over the wheels */
+.set-chips { display: flex; gap: 8px; max-height: 0; opacity: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; transition: max-height 0.36s var(--ease-out), opacity 0.25s; }
+.set-chips.is-open { max-height: 84px; opacity: 1; margin: 14px 0 6px; }
+.set-chips::-webkit-scrollbar { display: none; }
+.set-chips button {
+  flex: 1 0 58px; padding: 7px 4px; display: flex; flex-direction: column; align-items: center; line-height: 1.15; border-radius: 16px; touch-action: pan-x;
+  background: var(--card-inner); transition: background 0.25s, transform 0.4s var(--spring);
+}
+.set-chips button:active { transform: scale(0.93); }
+.set-chips button.is-picked { background: color-mix(in srgb, var(--type-color) 55%, var(--card)); }
+.set-chips b { font: 700 calc(21px * var(--text-scale))/1.1 "Barlow Semi Condensed", sans-serif; }
+.set-chips small { color: var(--muted); font-size: calc(13px * var(--text-scale)); font-weight: 600; }
+.set-chips .is-picked small { color: rgba(255, 255, 255, 0.78); }
+
+/* ============================================================
+   Log screen (log-screen.js): one question at a time, then one page
+   ============================================================ */
+#log-title { flex: 1; min-width: 0; line-height: 1.2; font-size: min(calc(32px * var(--text-scale)), 8.6vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#log-facts { justify-content: space-between; gap: 4px; }
+#log-facts .builder-fact { padding-right: 0; white-space: nowrap; }
+.log-type-fact { min-width: 0; }
+.log-type-fact span { overflow: hidden; text-overflow: ellipsis; }
+
+/* The types, four across. On the first page they are the main thing. */
+#log-types > .type-grid { min-height: 0; overflow: hidden; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 0; }
+#log-types .type-button { width: 100%; padding: 6px 0 8px; font-size: calc(15px * var(--text-scale)); touch-action: pan-y; }
+#log-types .type-button > span { width: 66px; height: 66px; }
+#log-types .type-button .figure { width: 48px; height: 48px; }
+#log-types .type-button .icon { width: 24px; height: 24px; }
+#log-sheet.is-asking .type-button { color: var(--text); }
+#log-sheet.is-asking .type-button:not([data-type="__new__"]) > span { background: color-mix(in srgb, var(--own-color) 34%, var(--card)); }
+#log-plan .list-label:first-child, #log-body .list-label:first-child { margin-top: 10px; }
+#log-plan .session-card { margin-bottom: 18px; }
+
+/* A lift: the filled ring means done. A skipped exercise steps back. */
+#log-body .build-row .session-row-main, #log-body .build-row .soft-figure { transition: opacity 0.25s; }
+.build-row.is-skipped .session-row-main { opacity: 0.4; }
+.build-row.is-skipped strong { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+
+/* How it felt, recovery and a note, together at the end */
+#log-finish { margin: 18px 0 0; padding: 16px 14px 14px; background: var(--card); border-color: transparent; border-radius: 22px; }
+#log-felt-word { margin: 0 0 10px; text-align: center; color: var(--muted); font-weight: 600; }
+#log-felt { display: flex; justify-content: space-between; max-width: 340px; margin: 0 auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+#log-felt button { width: 54px; height: 54px; display: grid; place-items: center; border-radius: 50%; background: var(--card-inner); color: var(--muted); touch-action: pan-y; transition: transform 0.4s var(--spring), background 0.25s, color 0.25s; }
+#log-felt svg { width: 44px; height: 44px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+#log-felt button:active { transform: scale(0.9); }
+#log-felt button.is-picked { transform: scale(1.14); background: var(--type-color); color: #fff; }
+#log-finish #log-note-input { margin: 0; border-color: transparent; }
+#log-finish .clear-wrap { margin: 16px 0 0 !important; }
+#race-check-fields { margin-top: 16px; }
+.race-check-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
+.race-check-label .icon { width: 20px; height: 20px; }
+
+.save-check { width: 26px; height: 26px; display: block; margin: 0 auto; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 22; animation: draw-check 0.26s ease-out both; }
+@keyframes draw-check { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
 
 #undo-toast.is-over-sheet { z-index: 36; bottom: calc(env(safe-area-inset-bottom) + 84px); }
 
 @media (prefers-reduced-motion: reduce) {
-  #builder-sheet { animation: none; transition: none; }
-  #builder-types { transition: none; }
+  #builder-sheet, #log-sheet { animation: none; transition: none; }
+  #builder-types, #log-types, .set-chips { transition: none; }
 }
 
 /* ============================================================

@@ -27,12 +27,15 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 ## Files
 | File | What it does |
 |---|---|
-| `index.html` | The page shell and the log sheet |
+| `index.html` | The page shell and the empty popups |
 | `app.js` | The screens and all button logic |
 | `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
 | `search.js` | The one search and where each result goes |
 | `plan-builder.js`, `plan-drag.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
-| `workout-builder.js`, `wheel-picker.js` | The workout builder and its number wheels |
+| `log-screen.js` | The log screen: a new workout, or changing an old one |
+| `workout-builder.js` | The workout builder |
+| `exercise-list.js`, `distance-dials.js`, `type-buttons.js`, `workout-draft.js`, `wheel-picker.js` | What the builder and the log screen share: the exercise list and page, the distance and time wheels, the types, the draft |
+| `set-by-set.js` | Sets with their own reps and weight |
 | `supersets.js` | Exercises done back to back |
 | `row-gestures.js`, `action-menu.js`, `haptics.js` | Swipes, the press and hold menu, and the tap feel |
 | `trash.js`, `undo-toast.js` | Delete with Undo, and Recently deleted |

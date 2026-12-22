@@ -16,7 +16,8 @@ import {
   saveRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
   getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession,
 } from "./race-plan.js";
-import { redrawCurrentTab, openLogSheetPrefilled, logAsPlanned, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
+import { redrawCurrentTab, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
+import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { deleteWithUndo } from "./trash.js";
 import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
 
@@ -401,7 +402,7 @@ function drawRaceCheckFields() {
   const container = element("race-check-fields");
   container.innerHTML = CHECK_ROWS.map((row) => `
     <div class="race-check-row">
-      <span class="race-check-icon">${row.icon}</span>
+      <span class="race-check-label">${row.icon}Recovery</span>
       <div class="segmented">${row.choices.map(([value, label]) => `
         <button type="button" class="${raceCheckDraft[row.key] === value ? "selected" : ""} ${value === "poor" ? "warn" : ""}" data-race-check="${row.key}" data-value="${value}">${label}</button>`).join("")}</div>
     </div>`).join("");

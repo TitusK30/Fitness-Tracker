@@ -7,6 +7,7 @@
 //   setWheel(container, id, value) spins the wheel there by itself.
 //
 // format: how a number is written on the wheel. isClock: the numbers are seconds, typed as minutes and seconds.
+// canType false: tapping the middle does nothing.
 import { buildTypedClockHtml } from "./typed-number.js";
 import { buzz } from "./haptics.js";
 
@@ -24,10 +25,10 @@ export function formatClock(seconds) {
 
 const buildNumbersHtml = (values, format) => values.map((value) => `<span class="wheel-number" data-value="${value ?? ""}">${value == null ? "–" : format(value)}</span>`).join("");
 
-export function buildWheelHtml({ id, label, values, value, format = String, isClock = false }) {
+export function buildWheelHtml({ id, label, values, value, format = String, isClock = false, canType = true }) {
   formats.set(id, format);
   return `
-    <div class="wheel" data-wheel="${id}" ${isClock ? "data-is-clock" : ""} data-start-value="${value ?? ""}">
+    <div class="wheel" data-wheel="${id}" ${isClock ? "data-is-clock" : ""} ${canType ? "" : "data-no-typing"} data-start-value="${value ?? ""}">
       <div class="wheel-scroll" tabindex="0" role="spinbutton" aria-label="${label}">${buildNumbersHtml(addToValues(values, value ?? null), format)}</div>
     </div>`;
 }
@@ -68,7 +69,7 @@ function startWheel(wheel, whenChanged) {
   let glideTarget = null;
   wheel._glideTo = (index) => {
     if (!wheel._parts.numbers[index]) return;
-    glideTarget = index;
+    glideTarget = Math.abs(scroller.scrollTop - index * NUMBER_HEIGHT) < 1 ? null : index; // null: it is already there
     middleIndex = index;
     describeForScreenReader();
     whenChanged(wheel.dataset.wheel, readNumber(wheel._parts.numbers[index]));
@@ -109,7 +110,7 @@ function startWheel(wheel, whenChanged) {
     const tappedIndex = wheel._parts.numbers.indexOf(number);
     // Tapping fast: the number you tapped is still on its way to the middle, so go one further.
     if (glideTarget !== null) wheel._glideTo(tappedIndex === glideTarget ? tappedIndex + Math.sign(tappedIndex * NUMBER_HEIGHT - scroller.scrollTop) : tappedIndex);
-    else if (tappedIndex === middleIndex) typeNumber(readNumber(number));
+    else if (tappedIndex === middleIndex) { if (!("noTyping" in wheel.dataset)) typeNumber(readNumber(number)); }
     else wheel._glideTo(tappedIndex);
   });
 

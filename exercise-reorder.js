@@ -1,8 +1,8 @@
-// Changing the order of exercises, in the log form (.lift-line) and the workout builder (.build-row).
-// Drag the grip on a card, or tap the ▲ ▼ buttons. In the builder you can also hold a row anywhere and then drag it.
+// Changing the order of exercises (.build-row), on the log screen and in the workout builder.
+// Drag the grip on a row, or hold the row anywhere and then drag it.
 // The saved order is simply the order of the cards on screen, read top to bottom.
 
-const CARD_SELECTOR = ".lift-line, .build-row";
+const CARD_SELECTOR = ".build-row";
 const SCROLL_AREA_SELECTOR = "#log-sheet, #builder-sheet";
 const HOLD_MILLISECONDS = 280;     // holding a row this long picks it up
 const MOVEMENT_THAT_ENDS_A_HOLD = 8;
@@ -20,30 +20,10 @@ function slideFromOldSpot(card, oldTop) {
   );
 }
 
-// Tells the workout sheet the order changed (supersets are checked again).
+// Tells the screen the order changed (supersets are checked again).
 function announceNewOrder(card) {
   card.dispatchEvent(new CustomEvent("lines-reordered", { bubbles: true }));
 }
-
-// ---------- ▲ ▼ buttons ----------
-
-document.addEventListener("click", (event) => {
-  const moveButton = event.target.closest("[data-move-line]");
-  if (!moveButton) return;
-  const card = moveButton.closest(".lift-line");
-  const isMovingUp = moveButton.dataset.moveLine === "up";
-  const neighborCard = isMovingUp ? card.previousElementSibling : card.nextElementSibling;
-  if (!neighborCard) return;
-
-  const cardOldTop = card.offsetTop;
-  const neighborOldTop = neighborCard.offsetTop;
-  if (isMovingUp) neighborCard.before(card);
-  else neighborCard.after(card);
-  slideFromOldSpot(card, cardOldTop);
-  slideFromOldSpot(neighborCard, neighborOldTop);
-  navigator.vibrate?.(8);
-  announceNewOrder(card);
-});
 
 // ---------- Drag by the grip ----------
 // The card follows your finger. When its middle passes a neighbor's middle, they swap.
