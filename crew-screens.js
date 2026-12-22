@@ -185,6 +185,25 @@ export function buildTodayStreakButtonHtml() {
   return `<button class="flame-button" data-action="open-streak" aria-label="Streak, ${streak.count} weeks">${buildFlameSvg(streak.count, isMeOutThisWeek() ? "out" : streak.state)}<span>${streak.count} ${streak.count === 1 ? "week" : "weeks"}</span></button>`;
 }
 
+// The top of the side menu: you, this week's days, and your streak. Tap your name to change it, the flame for the streak.
+export function buildSideMenuMeHtml() {
+  const profile = getMyProfile();
+  const streak = getMyPersonalStreak();
+  const isOut = isMeOutThisWeek();
+  const goal = getMyWeeklyGoal();
+  const doneDays = countWorkoutDaysInWeek(getMyWorkoutDates(), getMondayOfThisCentralWeek());
+  const me = { id: "me", name: profile?.name, color: profile?.color ?? "#5b6b78" };
+  return `
+    <div class="side-menu-me-row">
+      <button class="side-menu-name" data-action="edit-profile">
+        ${buildAvatarHtml(me, { size: 48, doneDays, goal, isOut })}
+        <span><strong>${escapeHtml(profile?.name || "Add your name")}</strong><small>${isOut ? "Out this week" : `${doneDays} of ${goal} ${goal === 1 ? "day" : "days"} this week`}</small></span>
+      </button>
+      <button class="side-menu-flame" data-action="open-streak" aria-label="Streak, ${countWeeks(streak.count)}">${buildFlameSvg(streak.count, isOut ? "out" : streak.state, "medium", Math.min(doneDays / goal, 1))}</button>
+    </div>
+    ${buildWeekDotsHtml(getMyWorkoutDates(), "#fff")}`;
+}
+
 // ============================================================
 // Crew tab: one crew on one screen. Flame on top, then who worked out today and who hasn't.
 // ============================================================

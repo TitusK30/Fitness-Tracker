@@ -1,6 +1,7 @@
 // Save everything to one file, and restore it later (so deleting the Home Screen app loses nothing).
 // The file holds EVERY localStorage key as it is: workouts, plans, race plan, goals, awards, streaks,
 // crew profile and secret, the Gemini key and chat history. Restore puts them all back and reloads.
+import { openInfoSheet } from "./sheets.js";
 
 const FILE_APP_NAME = "fitness-tracker";
 const FILE_FORMAT_VERSION = 1;
@@ -58,14 +59,29 @@ export function restoreFromStoredValues(storedValues) {
   location.reload(); // the app starts again and reads the restored data the usual way
 }
 
-// ---------- the Backup box at the bottom of the side menu ----------
+// ---------- The Backup sheet (side menu → Backup) ----------
 
-const backupBox = document.getElementById("backup-box");
+const backupSheet = document.getElementById("info-sheet");
 let pendingStoredValues = null;
 
+export function openBackupSheet() {
+  pendingStoredValues = null;
+  openInfoSheet("Backup", `
+    <div class="backup-sheet">
+      <p class="muted">Your workouts live only on this phone. Save a copy so you never lose them.</p>
+      <button type="button" class="primary-button" data-backup-action="save">Save my data</button>
+      <button type="button" class="quiet-button accent" data-backup-action="restore">Restore from file</button>
+      <input id="backup-file-input" type="file" accept=".json,application/json" hidden>
+      <p id="backup-message"></p>
+      <div id="backup-confirm-buttons"></div>
+    </div>`);
+}
+
+// The sheet may have been closed while the share sheet or the file picker was up.
 function showMessage(messageHtml, buttonsHtml = "") {
-  backupBox.querySelector("#backup-message").innerHTML = messageHtml;
-  backupBox.querySelector("#backup-confirm-buttons").innerHTML = buttonsHtml;
+  if (!backupSheet.querySelector(".backup-sheet")) return;
+  backupSheet.querySelector("#backup-message").innerHTML = messageHtml;
+  backupSheet.querySelector("#backup-confirm-buttons").innerHTML = buttonsHtml;
 }
 
 async function saveBackupFile() {
@@ -97,18 +113,19 @@ async function chooseRestoreFile(chosenFile) {
     `This file has <b>${counts.logs}</b> logged workouts, <b>${counts.savedWorkouts}</b> saved workouts, <b>${counts.goals}</b> goals` +
     `${counts.hasRacePlan ? ", a race plan" : ""}${counts.hasCrew ? ", and your crew" : ""}. ` +
     `Restoring <b>replaces</b> what is on this phone now (a safety copy is kept once).`,
-    `<button data-backup-action="confirm-restore">Replace with this file</button><button data-backup-action="cancel">Cancel</button>`,
+    `<button type="button" class="primary-button" data-backup-action="confirm-restore">Replace with this file</button><button type="button" class="quiet-button" data-backup-action="cancel">Cancel</button>`,
   );
 }
 
-backupBox.addEventListener("click", (event) => {
+backupSheet.addEventListener("click", (event) => {
   const action = event.target.closest("[data-backup-action]")?.dataset.backupAction;
   if (action === "save") saveBackupFile();
-  if (action === "restore") backupBox.querySelector("#backup-file-input").click();
+  if (action === "restore") backupSheet.querySelector("#backup-file-input").click();
   if (action === "confirm-restore") restoreFromStoredValues(pendingStoredValues);
   if (action === "cancel") { pendingStoredValues = null; showMessage(""); }
 });
-backupBox.querySelector("#backup-file-input").addEventListener("change", (event) => {
+backupSheet.addEventListener("change", (event) => {
+  if (event.target.id !== "backup-file-input") return;
   const chosenFile = event.target.files[0];
   event.target.value = "";
   if (chosenFile) chooseRestoreFile(chosenFile);
