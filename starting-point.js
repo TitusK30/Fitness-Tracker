@@ -18,6 +18,7 @@
 //   const startTyped = readStartingPointTyped(event);  // in a "change" listener: { key, value } or null
 //   A clock start sends a "number-typed" event instead (see typed-number.js), with the same key.
 import { formatMinutesAsClock } from "./goals.js";
+import { buildIconSvg } from "./icons.js";
 import { buildTypedClockHtml } from "./typed-number.js";
 
 function formatStartNumber(value, isClock) {
@@ -46,10 +47,10 @@ export function buildStartingPointHtml({ key, value, unit = "", steps = [1, 5], 
   // Your logs: a chip to accept them, a quiet check when they already match, or a nudge to set it.
   let logsHtml;
   if (fromLogsValue == null) logsHtml = `<p class="start-logs muted">No logs yet · set your start</p>`;
-  else if (fromLogsValue === value) logsHtml = `<p class="start-logs matched">📋 From your logs ✓</p>`;
+  else if (fromLogsValue === value) logsHtml = `<p class="start-logs matched">${buildIconSvg("open")} From your logs ✓</p>`;
   else logsHtml = `
     <button type="button" class="pill-button start-logs-chip" data-start-key="${key}" data-start-value="${fromLogsValue}">
-      📋 From your logs: <b>${formatStartNumber(fromLogsValue, isClock)}${unit ? ` ${unit}` : ""}</b></button>`;
+      ${buildIconSvg("open")} From your logs: <b>${formatStartNumber(fromLogsValue, isClock)}${unit ? ` ${unit}` : ""}</b></button>`;
 
   return `
     <div class="starting-point">

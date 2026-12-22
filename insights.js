@@ -1,5 +1,6 @@
-// The numbers behind four quiet extras: the new-bests feed, the body log, the race forecast, and the weekly recap.
-// Everything is worked out from logs (nothing extra is stored except body entries and dismissed recaps).
+// The numbers behind three quiet extras: the new-bests feed, the race forecast, and the weekly recap.
+// Everything is worked out from logs (nothing extra is stored except dismissed recaps).
+// The Body tab is gone; what was typed there stays saved in data.bodyLog.
 import { data, saveData, findActivityType, isSwimType, getSwimYards } from "./store.js";
 import { formatWeight, formatSwim } from "./units.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
@@ -71,43 +72,7 @@ if (!data.seenBestKeys) markAllBestsSeen();
 
 
 // ============================================================
-// 2. Body log: weight and tape measurements (all optional)
-// ============================================================
-
-export const BODY_MEASURES = [
-  { id: "weightLbs", label: "Weight", unit: "lb" },
-  { id: "waist", label: "Waist", unit: "in" },
-  { id: "chest", label: "Chest", unit: "in" },
-  { id: "arms", label: "Arms", unit: "in" },
-  { id: "hips", label: "Hips", unit: "in" },
-  { id: "thighs", label: "Thighs", unit: "in" },
-];
-
-export function getBodyEntries() {
-  return [...(data.bodyLog ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-}
-
-// One entry per day. Only the numbers you typed change; an emptied box removes that number.
-export function saveBodyEntry(entryDate, numbersByMeasureId) {
-  const entry = (data.bodyLog ??= []).find((eachEntry) => eachEntry.date === entryDate) ?? { date: entryDate };
-  for (const measure of BODY_MEASURES) {
-    if (!(measure.id in numbersByMeasureId)) continue;
-    const number = numbersByMeasureId[measure.id];
-    if (number > 0) entry[measure.id] = number; else delete entry[measure.id];
-  }
-  data.bodyLog = data.bodyLog.filter((eachEntry) => eachEntry !== entry);
-  if (BODY_MEASURES.some((measure) => entry[measure.id])) data.bodyLog.push(entry);
-  saveData();
-}
-
-// Dated numbers for one measure, oldest first.
-export function getBodySeries(measureId) {
-  return getBodyEntries().filter((entry) => entry[measureId]).map((entry) => ({ date: entry.date, value: entry[measureId] }));
-}
-
-
-// ============================================================
-// 3. Race countdown and predicted finish
+// 2. Race countdown and predicted finish
 // ============================================================
 
 // null when there is no race plan or the race has passed.
@@ -129,7 +94,7 @@ export function getRaceForecast() {
 
 
 // ============================================================
-// 4. Weekly recap: Sunday, and Monday for the week that just ended
+// 3. Weekly recap: Sunday, and Monday for the week that just ended
 // ============================================================
 
 export function getRecapWeekMonday() {

@@ -1,16 +1,28 @@
-// The one short bar above the tab bar: "✓ Logged   ↶ Undo". A new one replaces the last.
+// The one short bar above the tab bar: "✓ Logged   Undo   ✕". A new one replaces the last.
+// rowsHtml adds lines under it (what a workout moved, see what-moved.js). Tapping a line closes the bar.
+import { buildIconSvg } from "./icons.js";
+
 const SECONDS_SHOWN = 8;
+const SECONDS_SHOWN_WITH_ROWS = 14;
 let hideTimer = null;
 let whenButtonTapped = null;
 
-export function showToast(text, { buttonLabel = "↶ Undo", onTap = null } = {}) {
+export function showToast(text, { buttonLabel = "Undo", onTap = null, rowsHtml = "" } = {}) {
   let toast = document.getElementById("undo-toast");
   if (!toast) {
     toast = document.createElement("div");
     toast.id = "undo-toast";
     toast.setAttribute("role", "status");
-    toast.innerHTML = `<span></span><button type="button"></button>`;
-    toast.querySelector("button").addEventListener("click", () => {
+    toast.innerHTML = `
+      <div class="toast-top">
+        <span></span>
+        <button type="button" class="toast-button"></button>
+        <button type="button" class="toast-close" aria-label="Close">${buildIconSvg("close")}</button>
+      </div>
+      <div class="toast-rows"></div>`;
+    toast.querySelector(".toast-close").addEventListener("click", hideToast);
+    toast.querySelector(".toast-rows").addEventListener("click", hideToast);
+    toast.querySelector(".toast-button").addEventListener("click", () => {
       const runTap = whenButtonTapped;
       hideToast();
       runTap?.();
@@ -19,11 +31,13 @@ export function showToast(text, { buttonLabel = "↶ Undo", onTap = null } = {})
   }
   whenButtonTapped = onTap;
   toast.querySelector("span").textContent = text;
-  toast.querySelector("button").textContent = buttonLabel;
-  toast.querySelector("button").hidden = !onTap;
+  toast.querySelector(".toast-button").textContent = buttonLabel;
+  toast.querySelector(".toast-button").hidden = !onTap;
+  toast.querySelector(".toast-rows").innerHTML = rowsHtml;
+  toast.classList.toggle("has-rows", Boolean(rowsHtml));
   toast.hidden = false;
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(hideToast, SECONDS_SHOWN * 1000);
+  hideTimer = setTimeout(hideToast, (rowsHtml ? SECONDS_SHOWN_WITH_ROWS : SECONDS_SHOWN) * 1000);
 }
 
 export function hideToast() {

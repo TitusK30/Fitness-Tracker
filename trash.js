@@ -1,6 +1,7 @@
 // Deleting never asks "are you sure?". It moves the thing to Recently deleted, shows Undo,
 // and keeps it for 30 days (side menu → Recently deleted).
 // data.recentlyDeleted = [{ id, kind, name, deletedAt, item, planSpots }]
+import { openInfoSheet } from "./sheets.js";
 import { data, saveData, newId, getWorkoutLook } from "./store.js";
 import { getCentralDate } from "./dates.js";
 import { removeSavedWorkoutFromPlan, findPlanSpots, putBackInPlan } from "./plan-schedule.js";
@@ -118,8 +119,7 @@ forgetOldEntries();
 
 function drawTrashSheet() {
   const entries = data.recentlyDeleted ?? [];
-  infoSheet.querySelector(".info-sheet-body").innerHTML = `
-    <h2 class="display-title">Recently deleted</h2>
+  openInfoSheet("Recently deleted", `
     <p class="muted">Kept for ${DAYS_KEPT} days.</p>
     ${entries.length ? `<div class="trash-list">${entries.map((entry) => {
       const daysLeft = Math.max(Math.ceil(DAYS_KEPT - (Date.now() - new Date(entry.deletedAt)) / MILLISECONDS_PER_DAY), 1);
@@ -129,13 +129,12 @@ function drawTrashSheet() {
           <button type="button" class="pill-button" data-trash-restore="${entry.id}">Restore</button>
         </div>`;
     }).join("")}</div>
-      <button type="button" class="quiet-button danger" data-trash-empty>Delete all for good</button>` : `<p class="trash-empty">Nothing here</p>`}`;
+      <button type="button" class="quiet-button danger" data-trash-empty>Delete all for good</button>` : `<p class="trash-empty">Nothing here</p>`}`);
 }
 
 export function openTrashSheet() {
   forgetOldEntries();
   drawTrashSheet();
-  infoSheet.hidden = false;
 }
 
 infoSheet.addEventListener("click", (event) => {

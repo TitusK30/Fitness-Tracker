@@ -12,11 +12,14 @@
 //   logAttributes  data-... attributes that log it (see buildDoneAndEditButtonsHtml), or "" when it can't be logged now
 //   buildSheetHtml the extra details for the sheet (targets, moves), optional
 //   sheetButtonsHtml  extra quiet buttons at the bottom of the sheet, optional
+//   sheetActions   the row of symbol buttons at the bottom (see buildActionRowHtml in icons.js), optional
 import { getCentralDate, getTodayCentralDate } from "./dates.js";
 import { buildFigureSvg } from "./figures.js";
+import { buildActionRowHtml } from "./icons.js";
 import { buildRingAttributes } from "./ring-animation.js";
 import { HAPTIC_TAP_HTML } from "./haptics.js";
-import { buildDoneAndEditButtonsHtml } from "./app.js";
+import { openInfoSheet } from "./sheets.js";
+import { buildDoneAndEditButtonsHtml, describeLoggedWorkout } from "./app.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const infoSheet = document.getElementById("info-sheet");
@@ -102,6 +105,20 @@ export function buildSessionRowHtml(item, { hasFigure = true } = {}) {
     </div>`;
 }
 
+// The same row for things you don't check off: a past workout, a goal, a medal, a record.
+// attributes say what a tap does. rightHtml sits at the end (a ring, a value); without it there is an arrow.
+export function buildInfoRowHtml({ name, detailHtml, color, moveId, figureHtml = buildSoftFigureHtml(moveId, color), attributes = "", rowId = "", rightHtml = `<span class="chevron">›</span>`, extraClass = "" }) {
+  const tag = attributes ? "button" : "div";
+  return `
+    <div class="session-row ${extraClass}" ${rowId ? `data-row-id="${rowId}"` : ""} style="--type-color:${color}">
+      <${tag} class="session-row-main" ${attributes}>
+        ${figureHtml}
+        <span class="session-row-text"><strong>${escapeHtml(name)}</strong>${detailHtml ? `<small>${detailHtml}</small>` : ""}</span>
+        <span class="session-row-end">${rightHtml}</span>
+      </${tag}>
+    </div>`;
+}
+
 // The one thing to do now: big figure, name, one line, ✓ Done. Tap the top for its details.
 export function buildFocusCardHtml(item, label) {
   rememberSessionItem(item);
@@ -156,37 +173,35 @@ export function toggleFold(toggleButton, isOpen) {
 // The details sheet
 // ============================================================
 
+// Every detail page is built the same way: figure, numbers, the details, then the buttons.
+// A finished one shows what you really did.
 function drawSessionSheet(item) {
-  const doneWorkout = item.doneWorkout;
-  const buttonsHtml = doneWorkout ? `
-      <div class="session-sheet-links">
-        <button class="pill-button" data-action="edit-logged-workout" data-id="${doneWorkout.id}" data-closes-sheet>✎ Edit</button>
-        <button class="pill-button" data-action="delete-workout" data-id="${doneWorkout.id}" data-closes-sheet>Remove</button>
-      </div>`
-    : item.logAttributes ? `<div data-closes-sheet>${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}</div>` : "";
-  infoSheet.querySelector(".info-sheet-body").innerHTML = `
+  const logged = item.doneWorkout ? describeLoggedWorkout(item.doneWorkout) : null;
+  const numbers = logged ? logged.numbers : item.detail.split(" · ");
+  const actions = logged ? logged.actions : item.sheetActions;
+  openInfoSheet(item.name, `
     <div class="session-sheet" style="--type-color:${item.color}">
       <span class="session-sheet-figure">${buildFigureSvg(item.moveId)}</span>
-      <h2 class="display-title">${escapeHtml(item.name)}</h2>
-      <div class="session-sheet-detail">${doneWorkout ? escapeHtml(`Done ${describeWhenDone(doneWorkout).replace("Today", "today")}`) : buildBigNumbersHtml(item.detail.split(" · "))}</div>
+      ${logged ? `<p class="session-sheet-when">${escapeHtml(logged.whenText)}</p>` : ""}
+      <div class="session-sheet-detail">${buildBigNumbersHtml(numbers)}</div>
+      ${logged?.detailsHtml ?? ""}
       ${item.buildSheetHtml?.() ?? ""}
-      ${buttonsHtml}
-      ${item.sheetButtonsHtml ? `<div class="session-sheet-links">${item.sheetButtonsHtml}</div>` : ""}
-    </div>`;
+      ${item.sheetButtonsHtml?.trim() ? `<div class="session-sheet-links">${item.sheetButtonsHtml}</div>` : ""}
+      ${actions?.length ? buildActionRowHtml(actions) : ""}
+      ${!logged && item.logAttributes ? `<div class="popup-bar" data-closes-sheet>${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}</div>` : ""}
+    </div>`);
 }
 
-function openSessionSheet(itemId) {
+export function openSessionSheet(itemId) {
   const item = itemsById.get(itemId);
   if (!item) return;
   openSheetItemId = itemId;
   drawSessionSheet(item);
-  infoSheet.querySelector(".move-sheet-panel").scrollTop = 0;
-  infoSheet.hidden = false;
 }
 
 // After a move is checked off inside the sheet, show the new check.
 export function redrawOpenSessionSheet() {
-  if (infoSheet.hidden || !infoSheet.querySelector(".session-sheet")) return;
+  if (infoSheet.hidden || !infoSheet.querySelector(".session-sheet-figure") || !itemsById.has(openSheetItemId)) return;
   drawSessionSheet(itemsById.get(openSheetItemId));
 }
 

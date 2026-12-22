@@ -4,6 +4,7 @@
 //   Workout list   just the workouts, in any order. Drag to put your favorites first.
 // How plans are stored is explained in plan-schedule.js.
 import { data, saveData, newId, getTrainingLook } from "./store.js";
+import { buildIconSvg } from "./icons.js";
 import { getMondayOfThisCentralWeek, addDaysToDate, getTodayCentralDate } from "./dates.js";
 import { makeEmptyPlan } from "./plan-schedule.js";
 import { PLAN_TEMPLATES } from "./plan-templates.js";
@@ -223,7 +224,7 @@ function buildListHtml() {
             <svg class="grip-dots" viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="8" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/><circle cx="8" cy="14" r="1.6"/></svg>
             ${buildSoftFigureHtml(getMoveIdForSavedWorkout(savedWorkout), color)}
             <span class="session-row-text"><strong>${escapeHtml(savedWorkout.name)}</strong><small>${escapeHtml(describeSavedWorkoutSize(savedWorkout))}</small></span>
-            <button type="button" class="icon-button" data-builder-action="remove-from-list" data-list-index="${listIndex}" aria-label="Take off the list">✕</button>
+            <button type="button" class="icon-button" data-builder-action="remove-from-list" data-list-index="${listIndex}" aria-label="Take off the list">${buildIconSvg("trash")}</button>
           </div>`;
       }).join("")}
       ${draft.listIds.length ? "" : `<p class="plan-list-empty">Tap a workout below to add it</p>`}
@@ -246,7 +247,7 @@ function drawPlanBuilder() {
       <button type="button" class="quiet-button accent" data-builder-action="templates">Templates</button>
       ${data.plan ? `<button type="button" class="quiet-button danger" data-builder-action="delete-plan">Delete plan</button>` : ""}
     </div>
-    <div class="builder-bar">
+    <div class="popup-bar">
       ${trayWorkouts.length ? `
         <small>${escapeHtml(hintText)}</small>
         <div class="plan-tray-chips">${trayWorkouts.map((savedWorkout) => buildChipHtml(savedWorkout.id, "data-tray")).join("")}</div>` : `<small>No workouts yet. Start from a template, or build one on the Workouts tab.</small>`}
@@ -286,7 +287,7 @@ function openChipMenu(chip) {
 }
 
 function tapChip(chip) {
-  if (chip.dataset.listIndex != null) return; // list rows only drag; ✕ takes them off
+  if (chip.dataset.listIndex != null) return; // list rows only drag; the trash can takes them off
   if (chip.dataset.day) { openChipMenu(chip); return; }
   if (draft.layout === "list") putInSpot(chip.dataset.chip, {});
   else pickedTrayId = pickedTrayId === chip.dataset.chip ? null : chip.dataset.chip;
