@@ -3,6 +3,9 @@
 import { data, saveData, findActivityType, getTrainingLook } from "./store.js";
 import { buildIconSvg } from "./icons.js";
 import { openInfoSheet } from "./sheets.js";
+import { showToast } from "./undo-toast.js";
+import { findMoveIdForActivityType } from "./figures.js";
+import { buildInfoRowHtml, buildSoftFigureHtml } from "./session-list.js";
 import { getMondayOfThisCentralWeek, getTodayCentralDate, addDaysToDate } from "./dates.js";
 import {
   computePersonalStreak, computeCrewStreak, getGoalForWeek, countWorkoutDaysInWeek,
@@ -16,8 +19,9 @@ import {
 import { getSharedWorkoutsFrom, loadCrewSharedWorkouts, copySharedWorkoutToMine } from "./shared-workouts.js";
 import { buildRingAttributes } from "./ring-animation.js";
 import "./week-share.js";
-import { buzz } from "./haptics.js";
-import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
+import { buzz, HAPTIC_TAP_HTML } from "./haptics.js";
+import { setRowActionsFinder } from "./row-gestures.js";
+import { buildHeaderBandHtml, redrawCurrentTab } from "./app.js";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -59,13 +63,16 @@ export function getMyPersonalStreak() {
 
 export const FLAME_PATH = "M16 1.6c1.2 6.1 5.2 9.6 8.1 13.4 2 2.6 3.3 5.4 3.3 9.1A11.4 11.4 0 0 1 16 35.5 11.4 11.4 0 0 1 4.6 24.1c0-4.6 2.1-7.8 4.6-10.4.4 2.7 1.5 4.6 3.4 5.6-.8-6.4.4-12 3.4-17.7z";
 export const FLAME_CORE_PATH = "M16 16.5c.9 3 3 4.6 4.3 6.4 1 1.4 1.6 2.8 1.6 4.4a5.9 5.9 0 0 1-11.8 0c0-2.6 1.5-4.4 3-5.9.3 1.2.8 2 1.6 2.5-.2-2.6.3-5.1 1.3-7.4z";
+const FLAME_TOP = 1.6;
+const FLAME_BOTTOM = 35.5;
 const FULL_GROWN_WEEKS = 12;
 const SPARK_SPOTS = [{ weeks: 4, x: 27, y: 9 }, { weeks: 8, x: 5, y: 7 }, { weeks: 12, x: 23, y: 1 }];
 let flameIdCounter = 0;
 
 // A flame with the streak number inside. It grows a little every week up to 12, and a lit one throws a spark at 4, 8 and 12 weeks.
 // state: "done" lit, "risk" ice, "out" dashed, "due" waiting ember.
-export function buildFlameSvg(count, state, extraClass = "") {
+// fillShare (0 to 1): a waiting flame fills up from the bottom as the week gets done.
+export function buildFlameSvg(count, state, extraClass = "", fillShare = 0) {
   const clipId = `flame-clip-${++flameIdCounter}`;
   const look = { done: "lit", risk: "ice", out: "paused" }[state] ?? "wait";
   const numberText = String(count);
@@ -74,6 +81,8 @@ export function buildFlameSvg(count, state, extraClass = "") {
     ? `<g clip-path="url(#${clipId})"><rect class="flame-fill" width="32" height="37"/><path class="flame-core" d="${FLAME_CORE_PATH}"/></g>`
     : look === "ice"
       ? `<path class="flame-ice" d="${FLAME_PATH}"/><path class="flame-crack" d="M16.4 2.4l-1.5 5.2 2.1 3-2.6 4.4 2.2 2.8-1.9 3.4"/>`
+      : look === "wait" && fillShare > 0
+        ? `<g clip-path="url(#${clipId})"><rect class="flame-part-fill" y="${(FLAME_BOTTOM - (FLAME_BOTTOM - FLAME_TOP) * fillShare).toFixed(1)}" width="32" height="37"/></g>`
       : look === "wait" ? `<ellipse class="flame-ember" cx="16" cy="33" rx="3.6" ry="1.5"/>` : "";
   const sparksHtml = look !== "lit" ? "" : SPARK_SPOTS.filter((spark) => count >= spark.weeks)
     .map((spark, sparkIndex) => `<circle class="flame-spark" cx="${spark.x}" cy="${spark.y}" r="1.3" style="animation-delay:${sparkIndex * 0.7}s"/>`).join("");
@@ -125,12 +134,12 @@ function buildMilestoneBadgesHtml(longestWeeks) {
 // The bottom sheet (streak, member, profile)
 // ============================================================
 
+let openMemberSheetFor = null; // { crewCode, memberId } while a friend's sheet is open
+
 function closeInfoSheet() {
   infoSheetElement().hidden = true;
   openMemberSheetFor = null;
 }
-
-let openMemberSheetFor = null; // { crewCode, memberId } while a friend's sheet is open
 
 function drawStreakSheet() {
   const streak = getMyPersonalStreak();
@@ -149,10 +158,12 @@ function drawStreakSheet() {
     <button class="switch-row" data-action="toggle-out">
       <span class="switch-icon">${buildIconSvg("plane")}</span><span class="switch-text">Out this week</span>
       <span class="switch ${isOut ? "on" : ""}"></span>
-    </button>`);
+    </button>
+    <button class="quiet-button accent sheet-share-button" data-week-share="open" data-monday="${getMondayOfThisCentralWeek()}">${buildIconSvg("share")} Share my week</button>`);
 }
 
-function drawProfileSheet() {
+// buttonLabel says what comes next when the name is asked for on the way to starting or joining a crew.
+function drawProfileSheet(buttonLabel = "Save") {
   const profile = getMyProfile();
   const chosenColor = profile?.color ?? PROFILE_COLORS[Math.floor(Math.random() * PROFILE_COLORS.length)];
   openInfoSheet("You", `
@@ -162,7 +173,7 @@ function drawProfileSheet() {
       <div class="color-swatches">${PROFILE_COLORS.map((color) => `
         <button class="swatch ${color === chosenColor ? "selected" : ""}" style="background:${color}" data-action="pick-color" data-color="${color}" aria-label="Color"></button>`).join("")}</div>
     </div>
-    <div class="popup-bar"><button class="primary-button" data-action="save-profile">Save</button></div>`);
+    <div class="popup-bar"><button class="primary-button" data-action="save-profile">${buttonLabel}</button></div>`);
 }
 
 // ============================================================
@@ -175,219 +186,323 @@ export function buildTodayStreakButtonHtml() {
 }
 
 // ============================================================
-// Crew tab
+// Crew tab: one crew on one screen. Flame on top, then who worked out today and who hasn't.
 // ============================================================
 
-let openCrewCode = null;      // a crew's own page, or null for the list
-let isJoiningWithCode = false;
-let crewMessage = "";
+let openCrewCode = null;       // the crew on screen when you are in more than one; null shows the first
+let crewMessage = "";          // what went wrong with the last tap, shown on the tab and in the open sheet
+let runAfterProfileSaved = null; // starting or joining a crew asks for your name first, then goes on
+
+const getShownCrew = () => findMyCrew(openCrewCode) ?? getMyCrews()[0] ?? null;
+const buildMessageHtml = () => `<p class="error crew-message">${escapeHtml(crewMessage)}</p>`;
+const countWeeks = (weeks) => `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
 
 // Everyone in a crew, with this week worked out from the shared data, in one shape.
+// My own row comes from this phone, so a new workout or goal shows before the server has it.
 function getCrewView(crew) {
-  const streak = computeCrewStreak(crew);
-  const members = (crew.members ?? []).map((member, memberIndex) => ({ ...member, ...streak.peopleThisWeek[memberIndex] }));
+  const myId = getMyProfile().id;
+  const latestMembers = (crew.members ?? []).map((member) => (member.id === myId
+    ? { ...member, days: getMyWorkoutDates(), goals: data.weeklyGoals ?? {}, outWeeks: data.outWeeks ?? [] } : member));
+  const streak = computeCrewStreak({ ...crew, members: latestMembers });
+  const members = latestMembers.map((member, memberIndex) => ({ ...member, ...streak.peopleThisWeek[memberIndex], isMe: member.id === myId }));
   return { streak, members };
 }
 
+// The crew's name, or its people when nobody named it yet.
+function getCrewTitle(crew) {
+  return crew.name || (crew.members ?? []).filter((member) => member.id !== getMyProfile().id).map((member) => member.name).join(", ") || "New crew";
+}
+
 export function drawCrewTab() {
-  if (!isCrewServerReady()) {
-    return `${buildHeaderBandHtml("Crew")}
-      <div class="tab-body empty-state">${buildFigureStageHtml("jumpingjack", "medium")}<p>Crews are almost ready</p></div>`;
+  if (!isCrewServerReady()) return drawCrewWelcome(`<p>Crews are almost ready</p>`);
+  const crew = getMyProfile() && getShownCrew();
+  if (!crew) {
+    return drawCrewWelcome(`
+      <p>Hit your days each week and the flame grows. One person misses, it goes out.</p>
+      ${buildMessageHtml()}
+      <button class="primary-button" data-action="start-crew">Start a crew</button>
+      <button class="crew-second-button" data-action="show-join">I have a code</button>`);
   }
-  const profile = getMyProfile();
-  if (!profile) {
-    return `${buildHeaderBandHtml("Crew")}
-      <div class="tab-body"><div class="card hero-card">${buildFigureStageHtml("jumpingjack", "medium")}
-        <button class="primary-button" data-action="edit-profile">Pick a name and color</button></div></div>`;
-  }
-  const openCrew = findMyCrew(openCrewCode);
-  return openCrew ? drawOneCrew(openCrew) : drawCrewList(profile);
+  return drawOneCrew(crew);
 }
 
-function drawCrewList(profile) {
-  const crews = getMyCrews();
-  const todayDate = getTodayCentralDate();
-
-  // Everyone I'm connected to, once each: lit when they worked out today (the Bible app's "who read today" row)
-  const seenMemberIds = new Set([profile.id]);
-  const glanceHtml = crews.flatMap((crew) => (crew.members ?? []).filter((member) => {
-    if (seenMemberIds.has(member.id)) return false;
-    seenMemberIds.add(member.id);
-    return true;
-  }).map((member) => {
-    const workedOutToday = (member.days ?? []).includes(todayDate);
-    const isCheered = (crew.cheers ?? []).some((cheer) => cheer.from === profile.id && cheer.to === member.id && cheer.day === todayDate && cheer.emoji === "💪");
-    return `
-    <span class="glance-wrap">
-      <button class="glance-person ${workedOutToday ? "worked-out" : ""}" data-action="open-member" data-code="${crew.code}" data-member="${member.id}">
-        ${buildAvatarHtml(member, { size: 46 })}<span>${escapeHtml(member.name)}</span>
-      </button>
-      ${workedOutToday ? `<button class="glance-cheer ${isCheered ? "sent" : ""}" data-action="quick-cheer" data-code="${crew.code}" data-member="${member.id}" aria-label="Cheer ${escapeHtml(member.name)}">💪</button>` : ""}
-    </span>`;
-  }).join("")).join("");
-
-  const cheersForMe = crews.flatMap((crew) => (crew.cheers ?? [])
-    .filter((cheer) => cheer.to === profile.id && cheer.day === todayDate)
-    .map((cheer) => ({ member: (crew.members ?? []).find((member) => member.id === cheer.from), emoji: cheer.emoji })).filter((cheer) => cheer.member));
-
-  const crewCardsHtml = crews.map((crew) => {
-    const { streak, members } = getCrewView(crew);
-    const title = crew.name || members.filter((member) => member.id !== profile.id).map((member) => member.name).join(", ") || "New crew";
-    return `
-      <button class="card crew-card" data-action="open-crew" data-code="${crew.code}">
-        <span class="crew-card-avatars">${members.slice(0, 5).map((member) => buildAvatarHtml(member, { size: 36, doneDays: member.doneDays, goal: member.goal, isOut: member.isOut })).join("")}</span>
-        <span class="crew-card-name">${escapeHtml(title)}<small>${streak.isWaitingForFriends ? formatCrewCode(crew.code) : describeCrewWeek(members)}</small></span>
-        ${buildFlameSvg(streak.count, streak.state, "medium")}
-      </button>`;
-  }).join("");
-
-  const joinFormHtml = isJoiningWithCode ? `
-    <div class="card join-card">
-      <input id="crew-code-input" placeholder="ABCD-EFGH" maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false">
-      <button class="small-button" data-action="join-crew">Join</button>
-    </div>` : "";
-
+function drawCrewWelcome(insideHtml) {
   return `
-    ${buildHeaderBandHtml("Crew", "", `<button data-action="edit-profile" aria-label="Edit name and color">${buildAvatarHtml(profile, { size: 46 })}</button>`,
-      glanceHtml ? `<div class="glance-row">${glanceHtml}</div>` : "")}
-    <div class="tab-body">
-      ${cheersForMe.map((cheer) => `<div class="nudge-banner">${buildAvatarHtml(cheer.member, { size: 30 })}<span>${cheer.emoji}</span></div>`).join("")}
-      ${buildMyWeekCardHtml(profile)}
-      ${crews.length ? `<div class="section-label">Crews</div>` : ""}
-      ${crewCardsHtml}
-      ${joinFormHtml}
-      ${crewMessage ? `<p class="error">${escapeHtml(crewMessage)}</p>` : ""}
-      <div class="crew-actions">
-        <button class="crew-action-tile" data-action="start-crew"><b>+</b><span>Start a crew</span></button>
-        <button class="crew-action-tile ${isJoiningWithCode ? "selected" : ""}" data-action="show-join"><b>#</b><span>Join with code</span></button>
-      </div>
-      <button class="switch-row" data-action="toggle-sharing">
-        <span class="switch-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><path d="M15 6.5h5.5M18 4l2.5 2.5L18 9"/></svg></span><span class="switch-text">Share workout details</span>
-        <span class="switch ${isSharingDetails() ? "on" : ""}"></span>
-      </button>
-    </div>`;
-}
-
-// "2 of 3 done this week": how many have hit their weekly goal (out this week counts as fine).
-function describeCrewWeek(members) {
-  const doneCount = members.filter((member) => member.isOut || member.daysStillNeeded === 0).length;
-  return doneCount === members.length ? "Everyone's in ✓" : `${doneCount} of ${members.length} in this week`;
-}
-
-// Crew tab top card: my flame, this week's dots, and days done out of my goal. Tap to change the goal or go out.
-function buildMyWeekCardHtml(profile) {
-  const streak = getMyPersonalStreak();
-  const weeklyGoal = getMyWeeklyGoal();
-  const isOut = isMeOutThisWeek();
-  const myDates = getMyWorkoutDates();
-  const doneDays = countWorkoutDaysInWeek(myDates, getMondayOfThisCentralWeek());
-  return `
-    <button class="card my-week-card" data-action="open-streak">
-      ${buildFlameSvg(streak.count, isOut ? "out" : streak.state, "medium")}
-      <span class="my-week-middle">
-        <span class="my-week-title">${isOut ? `Out this week ${buildIconSvg("plane")}` : doneDays >= weeklyGoal ? "Week done ✓" : `${weeklyGoal - doneDays} to go`}</span>
-        ${buildWeekDotsHtml(myDates, profile.color)}
-      </span>
-      <span class="my-week-count"><b>${doneDays}</b><small>/${weeklyGoal}</small></span>
-    </button>
-    ${doneDays > 0 ? `<button class="quiet-button accent share-week-button" data-week-share="open" data-monday="${getMondayOfThisCentralWeek()}">Share my week</button>` : ""}`;
+    ${buildHeaderBandHtml("Crew")}
+    <div class="tab-body"><div class="crew-welcome">
+      ${buildFlameSvg("", "done", "huge")}
+      <h2 class="display-title">One streak, together</h2>
+      ${insideHtml}
+    </div></div>`;
 }
 
 function drawOneCrew(crew) {
-  const profile = getMyProfile();
   const { streak, members } = getCrewView(crew);
-  const thisMonday = getMondayOfThisCentralWeek();
-  const graceUsedThisMonth = (crew.graceWeeks ?? []).find((grace) => grace.week.slice(0, 7) === addDaysToDate(thisMonday, -7).slice(0, 7));
+  const crews = getMyCrews();
+  const crewSwitchHtml = crews.length < 2 ? "" : `
+    <div class="band-switch crew-switch">${crews.map((eachCrew) => `
+      <button class="${eachCrew === crew ? "selected" : ""}" data-action="open-crew" data-code="${eachCrew.code}">${escapeHtml(getCrewTitle(eachCrew))}</button>`).join("")}</div>`;
 
-  const heroHtml = `
-    <div class="crew-hero">
-      ${buildFlameSvg(streak.count, streak.state, "huge")}
-      <div class="crew-hero-side">
-        <span class="streak-number">${streak.count}</span><span class="streak-unit">${streak.count === 1 ? "week" : "weeks"}</span>
-        ${streak.longest > streak.count ? `<span class="streak-best">${buildIconSvg("trophy")} ${streak.longest}</span>` : ""}
-        <span class="grace-chip ${graceUsedThisMonth ? "used" : ""}" title="Grace pass">${buildIconSvg("lifebuoy")}</span>
-      </div>
-    </div>`;
-
-  const membersHtml = members.map((member) => `
-    <button class="crew-member" data-action="open-member" data-code="${crew.code}" data-member="${member.id}">
-      ${buildAvatarHtml(member, { size: 62, doneDays: member.doneDays, goal: member.goal, isOut: member.isOut })}
-      <span>${escapeHtml(member.id === profile.id ? "You" : member.name)}</span>
-      <small class="member-to-go ${member.isOut || member.daysStillNeeded === 0 ? "is-in" : ""}">${member.isOut ? "Out" : member.daysStillNeeded === 0 ? "In ✓" : `${member.daysStillNeeded} to go`}</small>
-    </button>`).join("");
-
-  const weekBoardHtml = `
-    <div class="card week-board">
-      <div class="week-board-row header"><span></span><span class="week-dots letters">${DAY_LETTERS.map((dayLetter, dayIndex) => `<i class="${addDaysToDate(thisMonday, dayIndex) === getTodayCentralDate() ? "today" : ""}">${dayLetter}</i>`).join("")}</span></div>
-      ${members.map((member) => `
-        <div class="week-board-row">${buildAvatarHtml(member, { size: 26 })}${buildWeekDotsHtml(member.days ?? [], member.color)}</div>`).join("")}
-    </div>`;
+  // Me first, then whoever still needs the most days.
+  const sortedMembers = [...members].sort((a, b) => b.isMe - a.isMe || b.daysStillNeeded - a.daysStillNeeded);
+  const isEveryoneDoneToday = members.length > 1 && members.every((member) => member.workedOutToday);
 
   return `
-    ${buildHeaderBandHtml(escapeHtml(crew.name || "Crew"), "", `<button class="header-back" data-action="close-crew" aria-label="Back">‹</button>`, heroHtml)}
-    <div class="tab-body">
-      ${streak.canUseGracePass ? `<button class="primary-button grace-button" data-action="use-grace" data-code="${crew.code}">${buildIconSvg("lifebuoy")} Save last week</button>` : ""}
-      <div class="crew-members">${membersHtml}</div>
-      ${weekBoardHtml}
-      ${buildMilestoneBadgesHtml(streak.longest)}
-      <button class="card code-card" data-action="share-code" data-code="${crew.code}">
-        <span class="code-text">${formatCrewCode(crew.code)}</span><span class="code-share">Share</span>
+    ${buildHeaderBandHtml(escapeHtml(crews.length < 2 ? getCrewTitle(crew) : "Crew"), "",
+      `<button class="menu-button crew-settings-button" data-action="open-crew-settings" aria-label="Crew settings">${buildIconSvg("settings")}</button>`,
+      crewSwitchHtml + buildCrewHeroHtml(streak, members))}
+    <div class="tab-body crew-body">
+      ${buildMessageHtml()}
+      ${streak.canUseGracePass ? `
+        <div class="crew-note"><span>Last week was missed</span>
+          <button class="small-button" data-action="use-grace" data-code="${crew.code}">${buildIconSvg("lifebuoy")} Save it</button></div>` : ""}
+      ${buildCheersForMeHtml()}
+      ${buildMemberGroupHtml(isEveryoneDoneToday ? "Everyone worked out today" : "Worked out today", crew, sortedMembers.filter((member) => member.workedOutToday))}
+      ${buildMemberGroupHtml("Not yet today", crew, sortedMembers.filter((member) => !member.workedOutToday))}
+      <button class="invite-row" data-action="open-invite">
+        <span class="invite-plus">${buildIconSvg("plus")}</span><span class="invite-text">Invite a friend</span><span class="invite-code">${formatCrewCode(crew.code)}</span>
       </button>
-      ${crewMessage ? `<p class="error">${escapeHtml(crewMessage)}</p>` : ""}
-      <div class="crew-footer">
-        <button class="quiet-button" data-action="rename-crew" data-code="${crew.code}">${buildIconSvg("edit")} Name</button>
-        <button class="quiet-button danger" data-action="leave-crew" data-code="${crew.code}">Leave</button>
-      </div>
     </div>`;
 }
 
-// A friend's sheet: their streak, this week, recent workouts if they share them, and 👊 🔥 💪.
+// The flame, how the week is going, and one bar per person that fills toward their goal. Tap for the streak's details.
+function buildCrewHeroHtml(streak, members) {
+  return `
+    <button class="crew-hero is-${streak.state}" data-action="open-crew-streak">
+      ${buildFlameSvg(streak.count, streak.state, "huge", getCrewWeekShare(members))}
+      <span class="crew-hero-text">
+        <strong class="display-title">${streak.count ? `${streak.count}-week streak` : streak.isWaitingForFriends ? "Just you so far" : "New streak"}</strong>
+        <span>${describeCrewWeek(streak, members)}</span>
+        <span class="crew-bars" aria-hidden="true">${members.map((member) => `
+          <i class="${member.isOut ? "is-out" : ""}"><b style="width:${Math.min(member.doneDays / member.goal, 1) * 100}%;background:${escapeHtml(member.color)}" ${buildRingAttributes(`crew-bar:${member.id}`, member.doneDays / member.goal)}></b></i>`).join("")}</span>
+      </span>
+    </button>`;
+}
+
+// How much of everyone's days are done this week, 0 to 1.
+function getCrewWeekShare(members) {
+  const activeMembers = members.filter((member) => !member.isOut);
+  const goalDays = activeMembers.reduce((sum, member) => sum + member.goal, 0);
+  const daysToGo = activeMembers.reduce((sum, member) => sum + member.daysStillNeeded, 0);
+  return goalDays ? 1 - daysToGo / goalDays : 0;
+}
+
+// "Waiting on Sam: 1 day to go", or how many people have hit their weekly goal (people who are out don't count).
+function describeCrewWeek(streak, members) {
+  if (streak.isWaitingForFriends) return "Invite a friend to light it";
+  const activeMembers = members.filter((member) => !member.isOut);
+  const waitingOn = activeMembers.filter((member) => member.daysStillNeeded > 0);
+  if (waitingOn.length === 0) return "Everyone's in this week ✓";
+  if (waitingOn.length > 1) return `${activeMembers.length - waitingOn.length} of ${activeMembers.length} done this week`;
+  const [{ isMe, name, daysStillNeeded }] = waitingOn;
+  return `Waiting on ${isMe ? "you" : escapeHtml(name)}: ${daysStillNeeded} ${daysStillNeeded === 1 ? "day" : "days"} to go`;
+}
+
+// "Alex cheered you 💪🔥", or "3 friends cheered you 💪👊": today's cheers from every crew, in one line.
+function buildCheersForMeHtml() {
+  const membersById = new Map();
+  const emojis = new Set();
+  for (const crew of getMyCrews()) {
+    for (const cheer of crew.cheers ?? []) {
+      const fromMember = (crew.members ?? []).find((member) => member.id === cheer.from);
+      if (cheer.to !== getMyProfile().id || cheer.day !== getTodayCentralDate() || !fromMember) continue;
+      membersById.set(fromMember.id, fromMember);
+      emojis.add(cheer.emoji);
+    }
+  }
+  if (membersById.size === 0) return "";
+  const cheeringMembers = [...membersById.values()];
+  const whoText = cheeringMembers.length === 1 ? cheeringMembers[0].name : `${cheeringMembers.length} friends`;
+  const isOnlyNudge = emojis.size === 1 && emojis.has("👊");
+  return `
+    <div class="crew-note is-cheers">
+      <span class="cheer-avatars">${cheeringMembers.slice(0, 4).map((member) => buildAvatarHtml(member, { size: 30 })).join("")}</span>
+      <span class="cheer-text">${escapeHtml(whoText)} ${isOnlyNudge ? "nudged" : "cheered"} you</span>
+      <span class="cheer-emojis">${escapeHtml([...emojis].join(""))}</span>
+    </div>`;
+}
+
+function buildMemberGroupHtml(label, crew, members) {
+  if (members.length === 0) return "";
+  return `
+    <h2 class="crew-group-label">${label}</h2>
+    <div class="card session-card">${members.map((member) => buildMemberRowHtml(crew, member)).join("")}</div>`;
+}
+
+// One person: ring toward their weekly goal, what they did today if they share it, this week's dots, and one tap to cheer.
+function buildMemberRowHtml(crew, member) {
+  const todaysWorkout = (member.recent ?? []).find((workout) => workout.day === getTodayCentralDate());
+  const personAttributes = `data-code="${crew.code}" data-member="${member.id}"`;
+  const weekText = member.isOut ? "Out this week" : `<span><b>${member.doneDays}</b>/${member.goal} days</span>`;
+  return `
+    <div class="session-row crew-row" ${member.isMe ? "" : `data-row-id="crewmate:${crew.code}:${member.id}"`}>
+      <button class="session-row-main" ${member.isMe ? `data-action="open-streak"` : `data-action="open-member" ${personAttributes}`}>
+        ${buildAvatarHtml(member, { size: 42, doneDays: member.doneDays, goal: member.goal, isOut: member.isOut })}
+        <span class="session-row-text">
+          <strong>${member.isMe ? "You" : escapeHtml(member.name)}${todaysWorkout ? `<em style="color:${getSharedWorkoutColor(todaysWorkout)}">${escapeHtml(todaysWorkout.title)}</em>` : ""}</strong>
+          <small>${buildWeekDotsHtml(member.days ?? [], member.color)}${weekText}</small>
+        </span>
+      </button>
+      ${member.isMe ? buildShareWeekButtonHtml(member) : buildQuickCheerHtml(crew, member, personAttributes)}
+    </div>`;
+}
+
+function buildShareWeekButtonHtml(me) {
+  return me.doneDays === 0 ? "" : `
+    <button class="round-row-button" data-week-share="open" data-monday="${getMondayOfThisCentralWeek()}" aria-label="Share my week">${buildIconSvg("share")}</button>`;
+}
+
+const getMyCheersToday = (crew, memberId) => (crew.cheers ?? [])
+  .filter((cheer) => cheer.from === getMyProfile().id && cheer.to === memberId && cheer.day === getTodayCentralDate()).map((cheer) => cheer.emoji);
+
+// 💪 for someone who is on track, 👊 (a nudge) for someone who still has to go. It lights up once sent.
+function buildQuickCheerHtml(crew, member, personAttributes) {
+  const isOnTrack = member.workedOutToday || member.daysStillNeeded === 0;
+  const sentEmojis = getMyCheersToday(crew, member.id).filter((emoji) => !isOnTrack || emoji !== "👊");
+  const emoji = sentEmojis[0] ?? (isOnTrack ? "💪" : "👊");
+  return `
+    <button class="round-row-button quick-cheer ${sentEmojis.length ? "sent" : ""}" data-action="quick-cheer" ${personAttributes} data-emoji="${emoji}"
+      aria-label="${isOnTrack ? "Cheer" : "Nudge"} ${escapeHtml(member.name)}"><span>${emoji}</span>${HAPTIC_TAP_HTML}</button>`;
+}
+
+// Friends' phones may send old or odd colors, so the sport decides when this phone knows it.
+function getSharedWorkoutColor(workout) {
+  return escapeHtml(findActivityType(workout.typeId) ? getTrainingLook(workout.typeId, workout.title).color : workout.color);
+}
+
+// ============================================================
+// Crew sheets: streak, invite, settings, name, join
+// ============================================================
+
+function drawCrewStreakSheet() {
+  const crew = getShownCrew();
+  const { streak, members } = getCrewView(crew);
+  const lastMonday = addDaysToDate(getMondayOfThisCentralWeek(), -7);
+  const usedGrace = (crew.graceWeeks ?? []).find((grace) => grace.week.slice(0, 7) === lastMonday.slice(0, 7));
+  openInfoSheet("Crew streak", `
+    <div class="streak-hero">
+      ${buildFlameSvg(streak.count, streak.state, "big", getCrewWeekShare(members))}
+      <div><b class="streak-number">${streak.count}</b><span class="streak-unit">${streak.count === 1 ? "week" : "weeks"}</span>
+      ${streak.longest > streak.count ? `<span class="streak-best">${buildIconSvg("trophy")} Best ${countWeeks(streak.longest)}</span>` : ""}</div>
+    </div>
+    ${buildMilestoneBadgesHtml(streak.longest)}
+    <p class="crew-sheet-line">Grows each week everyone hits their days.</p>
+    <p class="crew-sheet-line ${usedGrace ? "is-used" : ""}">${buildIconSvg("lifebuoy")} ${usedGrace
+      ? `Grace pass used${usedGrace.by ? ` by ${escapeHtml(usedGrace.by)}` : ""}` : "Grace pass ready: saves one missed week a month"}</p>`);
+}
+
+function drawInviteSheet() {
+  const crew = getShownCrew();
+  openInfoSheet("Invite a friend", `
+    <button class="invite-code-big" data-action="copy-code" data-code="${crew.code}" aria-label="Copy the code">
+      <b>${formatCrewCode(crew.code)}</b><small>Tap to copy</small></button>
+    <p class="crew-sheet-line">They open the Crew tab, tap "I have a code", and type this in.</p>
+    <div class="popup-bar"><button class="primary-button" data-action="share-code" data-code="${crew.code}">${buildIconSvg("share")} Send invite</button></div>`);
+}
+
+function drawCrewSettingsSheet() {
+  const crew = getShownCrew();
+  const profile = getMyProfile();
+  const buildLineHtml = (action, icon, label, value = "") => `
+    <button class="fold-toggle" data-action="${action}" data-code="${crew.code}">${buildIconSvg(icon)}<span class="fold-label">${label}</span><span class="fold-value">${escapeHtml(value)}</span><span class="chevron">›</span></button>`;
+  openInfoSheet("Crew settings", `
+    <div class="crew-settings">
+      ${buildLineHtml("edit-profile", "person", "You", profile.name)}
+      ${buildLineHtml("rename-crew", "edit", "Crew name", crew.name ?? "")}
+      <button class="fold-toggle" data-action="toggle-sharing" role="switch" aria-checked="${isSharingDetails()}">
+        ${buildIconSvg("share")}<span class="fold-label">Share workout details<small>${isSharingDetails() ? "Friends see what you did" : "Friends only see that you worked out"}</small></span>
+        <span class="switch ${isSharingDetails() ? "on" : ""}"></span></button>
+      ${buildLineHtml("start-crew", "plus", "Start another crew")}
+      ${buildLineHtml("show-join", "move", "Join with a code")}
+      <button class="fold-toggle is-danger" data-action="leave-crew" data-code="${crew.code}">${buildIconSvg("trash")}<span class="fold-label">Leave this crew</span></button>
+    </div>
+    ${buildMessageHtml()}`);
+}
+
+function drawRenameSheet() {
+  const crew = getShownCrew();
+  openInfoSheet("Crew name", `
+    <input id="crew-name-input" placeholder="Name your crew" maxlength="40" autocomplete="off" value="${escapeHtml(crew.name ?? "")}">
+    <div class="popup-bar">${buildMessageHtml()}<button class="primary-button" data-action="save-crew-name" data-code="${crew.code}">Save</button></div>`);
+  document.getElementById("crew-name-input").focus();
+}
+
+function drawJoinSheet() {
+  openInfoSheet("Join a crew", `
+    <input id="crew-code-input" placeholder="ABCD-EFGH" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Crew code">
+    <div class="popup-bar">${buildMessageHtml()}<button class="primary-button" data-action="join-crew">Join</button></div>`);
+  document.getElementById("crew-code-input").focus();
+}
+
+// Pasting the whole invite works too: the code is picked out of it.
+function readTypedCrewCode() {
+  const typedText = document.getElementById("crew-code-input").value.toUpperCase();
+  return cleanCrewCode(typedText.match(/\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/)?.[0] ?? typedText);
+}
+
+// ============================================================
+// A friend's sheet: their streak, this week, 👊 🔥 💪, recent workouts if they share them, and workouts to copy
+// ============================================================
+
+const CHEERS = [{ emoji: "👊", label: "Nudge" }, { emoji: "🔥", label: "On fire" }, { emoji: "💪", label: "Strong" }];
+
 function drawMemberSheet() {
   const crew = findMyCrew(openMemberSheetFor?.crewCode);
   const member = crew?.members?.find((eachMember) => eachMember.id === openMemberSheetFor.memberId);
   if (!member) return closeInfoSheet();
-  const profile = getMyProfile();
-  const isMe = member.id === profile.id;
   const thisMonday = getMondayOfThisCentralWeek();
   const goal = getGoalForWeek(member.goals, thisMonday);
   const doneDays = countWorkoutDaysInWeek(member.days ?? [], thisMonday);
   const isOut = (member.outWeeks ?? []).includes(thisMonday);
   const theirStreak = computeWeeklyPersonalStreakOf(member);
-  const todayDate = getTodayCentralDate();
+  const myCheers = getMyCheersToday(crew, member.id);
 
-  const cheersToThemToday = (crew.cheers ?? []).filter((cheer) => cheer.to === member.id && cheer.day === todayDate);
-  const cheerButtonsHtml = isMe ? "" : `<div class="cheer-buttons">${["👊", "🔥", "💪"].map((emoji) => {
-    const isSentByMe = cheersToThemToday.some((cheer) => cheer.from === profile.id && cheer.emoji === emoji);
-    return `<button class="cheer ${isSentByMe ? "sent" : ""}" data-action="cheer" data-emoji="${emoji}">${emoji}</button>`;
-  }).join("")}</div>`;
+  const cheerButtonsHtml = CHEERS.map(({ emoji, label }) => `
+    <button class="cheer ${myCheers.includes(emoji) ? "sent" : ""}" data-action="cheer" data-emoji="${emoji}"><b>${emoji}</b><small>${label}</small>${HAPTIC_TAP_HTML}</button>`).join("");
 
-  const cheersForThemHtml = cheersToThemToday.length
-    ? `<div class="cheers-received">${cheersToThemToday.map((cheer) => {
-        const fromMember = crew.members.find((eachMember) => eachMember.id === cheer.from);
-        return `<span>${fromMember ? buildAvatarHtml(fromMember, { size: 22 }) : ""}${cheer.emoji}</span>`;
-      }).join("")}</div>` : "";
+  const otherCheersHtml = (crew.cheers ?? []).filter((cheer) => cheer.to === member.id && cheer.day === getTodayCentralDate() && cheer.from !== getMyProfile().id)
+    .map((cheer) => ({ emoji: cheer.emoji, fromMember: crew.members.find((eachMember) => eachMember.id === cheer.from) })).filter((cheer) => cheer.fromMember)
+    .map(({ emoji, fromMember }) => `<span>${buildAvatarHtml(fromMember, { size: 24 })}${escapeHtml(emoji)}</span>`).join("");
 
-  const recentHtml = (member.recent ?? []).slice(0, 8).map((workout) => `
-    <div class="recent-workout"><span class="type-pill" style="background:${escapeHtml(findActivityType(workout.typeId) ? getTrainingLook(workout.typeId, workout.title).color : workout.color)}">${escapeHtml(workout.typeName)}</span>
-      <span class="recent-title">${escapeHtml(workout.title)}</span><span class="muted">${escapeHtml(workout.day.slice(5).replace("-", "/"))}</span></div>`).join("");
+  const recentHtml = (member.recent ?? []).slice(0, 8).map((workout) => buildInfoRowHtml({
+    name: workout.title, color: getSharedWorkoutColor(workout), moveId: findMoveIdForActivityType(workout.typeId, workout.typeName),
+    detailHtml: escapeHtml([describeRecentDay(workout.day), workout.minutes && `${Math.round(workout.minutes)} min`].filter(Boolean).join(" · ")), rightHtml: "",
+  })).join("");
 
-  const sharedWorkoutsHtml = isMe ? "" : getSharedWorkoutsFrom(crew.code, member.id).map((shared, sharedIndex) => `
-    <div class="recent-workout shared-workout"><span class="type-pill" style="background:${getTrainingLook(shared.workout.activityTypeId, shared.workout.name).color}">${escapeHtml(findActivityType(shared.workout.activityTypeId)?.name ?? shared.workout.activityTypeName ?? "Workout")}</span>
-      <span class="recent-title">${escapeHtml(shared.workout.name)}</span>
-      <button class="copy-shared" data-action="copy-shared" data-index="${sharedIndex}" aria-label="Copy to my workouts">＋</button></div>`).join("");
-  if (!isMe) loadCrewSharedWorkouts(crew.code).then((hasChanged) => { if (hasChanged && openMemberSheetFor?.memberId === member.id) drawMemberSheet(); });
+  const sharedWorkoutsHtml = getSharedWorkoutsFrom(crew.code, member.id).map(({ workout }, sharedIndex) => {
+    const { name: typeName, color } = getTrainingLook(workout.activityTypeId, workout.name);
+    return `
+      <div class="session-row" style="--type-color:${color}">
+        <div class="session-row-main">${buildSoftFigureHtml(findMoveIdForActivityType(workout.activityTypeId, workout.activityTypeName), color)}
+          <span class="session-row-text"><strong>${escapeHtml(workout.name)}</strong><small>${escapeHtml(findActivityType(workout.activityTypeId) ? typeName : workout.activityTypeName ?? typeName)}</small></span></div>
+        <button class="pill-button copy-shared" data-action="copy-shared" data-index="${sharedIndex}">Copy</button>
+      </div>`;
+  }).join("");
+  loadCrewSharedWorkouts(crew.code).then((hasChanged) => { if (hasChanged && openMemberSheetFor?.memberId === member.id) drawMemberSheet(); });
 
-  openInfoSheet(isMe ? "You" : member.name, `
+  openInfoSheet(member.name, `
     <div class="member-hero">
       ${buildAvatarHtml(member, { size: 84, doneDays, goal, isOut })}
-      <div><div class="member-streak">${buildFlameSvg(theirStreak.count, isOut ? "out" : theirStreak.state, "medium")}
-        ${theirStreak.longest > theirStreak.count ? `<span class="streak-best">${buildIconSvg("trophy")} ${theirStreak.longest}</span>` : ""}</div></div>
+      <div class="member-facts">
+        <span><b>${isOut ? "Out" : `${doneDays}/${goal}`}</b><small>${isOut ? "this week" : "days"}</small></span>
+        <span>${buildFlameSvg(theirStreak.count, isOut ? "out" : theirStreak.state, "medium")}<small>${theirStreak.longest > theirStreak.count ? `best ${theirStreak.longest}` : theirStreak.count === 1 ? "week" : "weeks"}</small></span>
+      </div>
     </div>
-    <div class="member-week">${buildWeekDotsHtml(member.days ?? [], member.color)}</div>
-    ${cheersForThemHtml}
-    ${cheerButtonsHtml}
-    ${sharedWorkoutsHtml ? `<div class="recent-list">${sharedWorkoutsHtml}</div>` : ""}
-    ${recentHtml ? `<div class="recent-list">${recentHtml}</div>` : ""}`);
+    <div class="member-week">
+      <span class="week-dots letters">${DAY_LETTERS.map((dayLetter) => `<i>${dayLetter}</i>`).join("")}</span>
+      ${buildWeekDotsHtml(member.days ?? [], member.color)}
+    </div>
+    <div class="cheer-buttons">${cheerButtonsHtml}</div>
+    ${otherCheersHtml ? `<div class="cheers-received">${otherCheersHtml}</div>` : ""}
+    ${recentHtml ? `<p class="sheet-label">Lately</p><div class="member-list">${recentHtml}</div>` : ""}
+    ${sharedWorkoutsHtml ? `<p class="sheet-label">Workouts to copy</p><div class="member-list">${sharedWorkoutsHtml}</div>` : ""}`);
+}
+
+// "Today", "Yesterday", "Mon, Dec 14"
+function describeRecentDay(day) {
+  if (day === getTodayCentralDate()) return "Today";
+  if (day === addDaysToDate(getTodayCentralDate(), -1)) return "Yesterday";
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 }
 
 function computeWeeklyPersonalStreakOf(member) {
@@ -398,15 +513,69 @@ function computeWeeklyPersonalStreakOf(member) {
 // Buttons
 // ============================================================
 
-async function runCrewTask(task) {
+// Runs something that needs the server. While it runs its button is off; what goes wrong shows on the tab and in the open sheet.
+async function runCrewTask(task, taskButton = null) {
   crewMessage = "";
+  if (taskButton) taskButton.disabled = true;
   try {
     await task();
   } catch (error) {
     crewMessage = error.isOffline ? "You're offline" : error.message;
   }
+  if (taskButton) taskButton.disabled = false;
   redrawCurrentTab();
+  showCrewMessage();
 }
+
+function showCrewMessage() {
+  for (const messageElement of document.querySelectorAll(".crew-message")) messageElement.textContent = crewMessage;
+}
+
+function askNameThen(goOn) {
+  if (getMyProfile()) { goOn(); return; }
+  runAfterProfileSaved = goOn;
+  drawProfileSheet("Next");
+}
+
+function startCrew(taskButton) {
+  return runCrewTask(async () => {
+    openCrewCode = (await createCrew()).code;
+    drawInviteSheet();
+  }, taskButton);
+}
+
+// The button lights up right away and goes dark again if the server didn't get it.
+async function toggleCheer(cheerButton, crewCode, memberId, emoji) {
+  const isTurningOn = !cheerButton.classList.contains("sent");
+  cheerButton.classList.toggle("sent", isTurningOn);
+  buzz();
+  if (isTurningOn) popConfetti(cheerButton.getBoundingClientRect(), 10);
+  try {
+    await sendCheer(crewCode, memberId, emoji, isTurningOn);
+  } catch (error) {
+    cheerButton.classList.toggle("sent", !isTurningOn);
+    showToast(error.isOffline ? "You're offline" : "That didn't send");
+  }
+}
+
+// Press and hold a friend: all three cheers.
+setRowActionsFinder("crewmate", (rowId) => {
+  const [, crewCode, memberId] = rowId.split(":");
+  const crew = findMyCrew(crewCode);
+  const member = crew?.members?.find((eachMember) => eachMember.id === memberId);
+  if (!member) return null;
+  const sentEmojis = getMyCheersToday(crew, memberId);
+  return {
+    title: member.name, runDone: null,
+    actions: CHEERS.map(({ emoji, label }) => ({
+      id: `cheer-${emoji}`, label: `${emoji}  ${label}`, isPicked: sentEmojis.includes(emoji),
+      run: async () => {
+        try { await sendCheer(crewCode, memberId, emoji, !sentEmojis.includes(emoji)); } catch { showToast("That didn't send"); }
+        redrawCurrentTab({ onlyTab: "crew" });
+      },
+    })),
+  };
+});
 
 document.addEventListener("click", async (event) => {
   const actionButton = event.target.closest("[data-action]");
@@ -418,7 +587,7 @@ document.addEventListener("click", async (event) => {
   if (action === "toggle-out") { toggleMeOutThisWeek(); drawStreakSheet(); redrawCurrentTab(); refreshAllCrews(); }
   if (action === "close-info") closeInfoSheet();
 
-  if (action === "edit-profile") drawProfileSheet();
+  if (action === "edit-profile") { runAfterProfileSaved = null; drawProfileSheet(); }
   if (action === "pick-color") {
     for (const swatch of document.querySelectorAll(".swatch")) swatch.classList.toggle("selected", swatch === actionButton);
     document.querySelector(".profile-preview .avatar").style.setProperty("--avatar-color", actionButton.dataset.color);
@@ -428,67 +597,80 @@ document.addEventListener("click", async (event) => {
     if (!typedName) { document.getElementById("profile-name-input").focus(); return; }
     saveMyProfile(typedName, document.querySelector(".swatch.selected").dataset.color);
     closeInfoSheet();
-    runCrewTask(refreshAllCrews);
+    const goOn = runAfterProfileSaved ?? (() => runCrewTask(refreshAllCrews));
+    runAfterProfileSaved = null;
+    goOn();
   }
 
-  if (action === "toggle-sharing") { setSharingDetails(!isSharingDetails()); runCrewTask(refreshAllCrews); }
-  if (action === "start-crew") runCrewTask(async () => { openCrewCode = (await createCrew()).code; });
-  if (action === "show-join") { isJoiningWithCode = !isJoiningWithCode; redrawCurrentTab(); document.getElementById("crew-code-input")?.focus(); }
+  if (action === "open-crew") { openCrewCode = code; crewMessage = ""; redrawCurrentTab(); }
+  if (action === "open-crew-streak") drawCrewStreakSheet();
+  if (action === "open-invite") drawInviteSheet();
+  if (action === "open-crew-settings") { crewMessage = ""; drawCrewSettingsSheet(); }
+  if (action === "toggle-sharing") { setSharingDetails(!isSharingDetails()); drawCrewSettingsSheet(); runCrewTask(refreshAllCrews); }
+  if (action === "start-crew") askNameThen(() => startCrew(actionButton));
+  if (action === "show-join") askNameThen(() => { crewMessage = ""; drawJoinSheet(); });
   if (action === "join-crew") {
-    const typedCode = cleanCrewCode(document.getElementById("crew-code-input").value);
-    if (!isValidCrewCode(typedCode)) { crewMessage = "That code doesn't look right"; redrawCurrentTab(); return; }
     runCrewTask(async () => {
+      const typedCode = readTypedCrewCode();
+      if (!isValidCrewCode(typedCode)) throw new Error("That code doesn't look right");
       const joinedCrew = await joinCrew(typedCode);
       if (!joinedCrew) throw new Error("No crew has that code");
-      isJoiningWithCode = false;
       openCrewCode = joinedCrew.code;
-    });
+      closeInfoSheet();
+      celebrate(1);
+    }, actionButton);
   }
-  if (action === "open-crew") { openCrewCode = code; crewMessage = ""; redrawCurrentTab(); window.scrollTo(0, 0); }
-  if (action === "close-crew") { openCrewCode = null; crewMessage = ""; redrawCurrentTab(); }
-  if (action === "use-grace") runCrewTask(() => useGracePass(code));
+  if (action === "use-grace") runCrewTask(() => useGracePass(code), actionButton);
   if (action === "share-code") shareCrewCode(code);
-  if (action === "rename-crew") {
-    const newName = prompt("Crew name", findMyCrew(code)?.name ?? "");
-    if (newName !== null) runCrewTask(() => renameCrew(code, newName));
+  if (action === "copy-code") copyCrewCode(code);
+  if (action === "rename-crew") { crewMessage = ""; drawRenameSheet(); }
+  if (action === "save-crew-name") {
+    runCrewTask(async () => {
+      await renameCrew(code, document.getElementById("crew-name-input").value);
+      closeInfoSheet();
+    }, actionButton);
   }
   if (action === "leave-crew") {
     if (!actionButton.dataset.isSure) {
       actionButton.dataset.isSure = "1";
-      actionButton.textContent = "Tap again to leave";
+      actionButton.querySelector(".fold-label").textContent = "Tap again to leave";
       return;
     }
-    runCrewTask(async () => { await leaveCrew(code); openCrewCode = null; });
+    runCrewTask(async () => { await leaveCrew(code); openCrewCode = null; closeInfoSheet(); }, actionButton);
   }
 
   if (action === "open-member") { openMemberSheetFor = { crewCode: code, memberId: member }; drawMemberSheet(); }
-  if (action === "quick-cheer") {
-    const isAlreadySent = actionButton.classList.contains("sent");
-    actionButton.classList.toggle("sent", !isAlreadySent);
-    try { await sendCheer(code, member, "💪", !isAlreadySent); } catch { actionButton.classList.toggle("sent", isAlreadySent); }
+  if (action === "quick-cheer") toggleCheer(actionButton, code, member, emoji);
+  if (action === "cheer") {
+    await toggleCheer(actionButton, openMemberSheetFor.crewCode, openMemberSheetFor.memberId, emoji);
+    redrawCurrentTab({ onlyTab: "crew" });
   }
   if (action === "copy-shared") {
     const sharedList = getSharedWorkoutsFrom(openMemberSheetFor.crewCode, openMemberSheetFor.memberId);
     copySharedWorkoutToMine(sharedList[Number(actionButton.dataset.index)].workout);
-    actionButton.textContent = "✓";
+    actionButton.textContent = "Copied ✓";
     actionButton.disabled = true;
-  }
-  if (action === "cheer") {
-    const crewCode = openMemberSheetFor.crewCode;
-    const toMemberId = openMemberSheetFor.memberId;
-    const isAlreadySent = actionButton.classList.contains("sent");
-    actionButton.classList.toggle("sent", !isAlreadySent);
-    if (!isAlreadySent) popConfetti(actionButton.getBoundingClientRect(), 10);
-    try { await sendCheer(crewCode, toMemberId, emoji, !isAlreadySent); } catch { actionButton.classList.toggle("sent", isAlreadySent); }
   }
 });
 
+// Return on the keyboard does what the big button does.
+infoSheetElement().addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || !event.target.matches("#crew-code-input, #crew-name-input, #profile-name-input")) return;
+  event.preventDefault();
+  infoSheetElement().querySelector(".popup-bar .primary-button").click();
+});
+
+async function copyCrewCode(crewCode) {
+  try {
+    await navigator.clipboard.writeText(formatCrewCode(crewCode));
+    document.querySelector(".invite-code-big small").textContent = "Copied ✓";
+  } catch {}
+}
+
 async function shareCrewCode(crewCode) {
   const shareText = `Join my workout crew: ${formatCrewCode(crewCode)}\n${location.origin}${location.pathname}`;
-  try {
-    if (navigator.share) await navigator.share({ text: shareText });
-    else { await navigator.clipboard.writeText(formatCrewCode(crewCode)); crewMessage = "Code copied"; redrawCurrentTab(); }
-  } catch {}
+  if (!navigator.share) { copyCrewCode(crewCode); return; }
+  try { await navigator.share({ text: shareText }); } catch {}
 }
 
 // Tapping the dark area around the sheet closes it.

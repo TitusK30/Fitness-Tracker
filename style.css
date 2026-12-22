@@ -49,7 +49,7 @@ body {
 html { overflow-x: hidden; overscroll-behavior-x: none; }
 body { max-width: 100%; overflow-x: clip; }
 #side-menu-panel, .move-sheet-panel, #log-sheet, #goal-sheet, #race-sheet, #plan-sheet, #settings-sheet,
-#filter-sheet-body, #move-picker-list, #plan-workout-picker-list, #search-results, .recent-list {
+#filter-sheet-body, #move-picker-list, #plan-workout-picker-list, #search-results {
   overflow-x: hidden; overscroll-behavior-x: none;
 }
 
@@ -442,6 +442,7 @@ button.week-strip-day { color: #c4d6ea; }
 .flame.lit .flame-edge { stroke: #ffb54d; stroke-width: 0.8; }
 .flame.lit text { fill: #4a1d00; }
 .flame.lit { animation: flicker 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.flame.wait .flame-part-fill { fill: var(--flame); opacity: 0.9; }
 .flame.wait .flame-ember { fill: var(--flame); opacity: 0.4; animation: ember 3.6s ease-in-out infinite; }
 .flame.ice .flame-ice { fill: var(--ice-b); }
 .flame.ice .flame-edge { stroke: var(--ice-a); }
@@ -462,8 +463,8 @@ button.week-strip-day { color: #c4d6ea; }
   animation: fade-in 0.18s ease-out;
 }
 .info-sheet-body { padding: 18px 6px 4px; }
-.streak-hero, .crew-hero { display: flex; align-items: center; justify-content: center; gap: 18px; }
-.streak-hero > div, .crew-hero-side { display: flex; flex-direction: column; align-items: flex-start; }
+.streak-hero { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.streak-hero > div { display: flex; flex-direction: column; align-items: flex-start; }
 .streak-number { font: 700 calc(54px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
 .streak-unit { color: var(--muted); font-weight: 600; }
 .streak-best { margin-top: 6px; font-weight: 700; font-size: calc(15px * var(--text-scale)); color: #ffd25a; }
@@ -518,76 +519,111 @@ button.week-strip-day { color: #c4d6ea; }
 }
 .avatar-badge.out { background: #5b6b78; }
 
-/* Crew list */
-.glance-row { display: flex; gap: 14px; overflow-x: auto; margin-top: 14px; padding-bottom: 2px; scrollbar-width: none; }
-.glance-row::-webkit-scrollbar { display: none; }
-.glance-person { display: flex; flex-direction: column; align-items: center; gap: 5px; flex: none; max-width: 62px; font-size: calc(12px * var(--text-scale)); font-weight: 600; color: #c4d6ea; }
-.glance-person span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.glance-person .avatar { opacity: 0.45; }
-.glance-person.worked-out { color: #fff; }
-.glance-person.worked-out .avatar { opacity: 1; box-shadow: 0 0 0 2.5px var(--header-band), 0 0 0 5px #fff; }
-
-.crew-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; }
-.crew-card-avatars { display: flex; }
-.crew-card-avatars .avatar + .avatar { margin-left: -14px; }
-.crew-card-name { flex: 1; min-width: 0; font: 700 calc(20px * var(--text-scale))/1.15 "Barlow Semi Condensed", sans-serif; display: flex; flex-direction: column; }
-.crew-card-name small { font: 600 calc(14px * var(--text-scale)) "Barlow", sans-serif; color: var(--muted); letter-spacing: 0.08em; margin-top: 2px; }
-.join-card { display: flex; gap: 10px; align-items: center; }
-.join-card input { margin: 0; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; }
-.pill-button.wide { display: block; width: 100%; padding: 13px; }
-.nudge-banner {
-  display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 14px; border-radius: 14px;
-  background: rgba(242, 72, 47, 0.14); border: 1px solid rgba(242, 72, 47, 0.4); font-size: calc(22px * var(--text-scale));
-}
-
-/* One crew */
-.header-back { font-size: calc(44px * var(--text-scale)); line-height: 0.8; padding: 0 6px 4px 0; color: #fff; order: -1; }
-.header-band-row:has(.header-back) { justify-content: flex-start; }
-.header-band-row:has(.header-back) .menu-button { display: none; }
-.crew-hero { margin-top: 10px; }
-.crew-hero .streak-unit { color: #c4d6ea; }
-.grace-chip { margin-top: 6px; font-size: calc(22px * var(--text-scale)); filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.4)); }
-.grace-chip.used { filter: grayscale(1); opacity: 0.35; }
-.grace-button { background: var(--blue); box-shadow: 0 6px 18px color-mix(in srgb, var(--blue) 30%, transparent); margin-top: 0; }
-.crew-members { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; margin: 4px 0 14px; }
-.crew-member { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 82px; font-size: calc(13px * var(--text-scale)); font-weight: 600; }
-.crew-member > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-
-.week-board { display: flex; flex-direction: column; gap: 10px; }
-.week-board-row { display: flex; align-items: center; gap: 12px; }
-.week-board-row > span:first-child { width: 26px; }
-.week-dots { flex: 1; display: flex; justify-content: space-between; }
-.week-dots i { width: 22px; height: 22px; border-radius: 50%; background: #1c2d3a; display: block; }
+/* ---------- The Crew tab: one crew on one screen ---------- */
+.week-dots { display: flex; justify-content: space-between; }
+.week-dots i { width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); display: block; }
 .week-dots i.today:not(.on) { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
-.week-dots i.later { opacity: 0.4; }
-.week-dots.letters i { background: none; font: 700 calc(12px * var(--text-scale)) "Barlow", sans-serif; font-style: normal; color: var(--muted); text-align: center; line-height: 22px; }
+.week-dots i.later { opacity: 0.5; }
+.week-dots.letters i { background: none; font: 700 calc(12px * var(--text-scale)) "Barlow", sans-serif; color: var(--muted); text-align: center; line-height: 22px; }
 
-.code-card { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 14px; }
-.code-text { font: 700 calc(26px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; letter-spacing: 0.12em; }
-.code-share { padding: 8px 16px; border-radius: 12px; background: var(--action); color: #fff; font-weight: 700; }
-.crew-footer { display: flex; justify-content: space-between; }
-.quiet-button.danger { color: var(--danger); }
+.header-band:has(.crew-hero) .menu-button, .header-band:has(.crew-hero) .header-title { align-self: center; margin-block: 0; }
+.header-band:has(.crew-hero) h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crew-settings-button { margin: 0 -10px 0 -8px; }
+.crew-settings-button .icon { width: 24px; height: 24px; stroke-width: 1.9; }
+.crew-switch { overflow-x: auto; scrollbar-width: none; }
+.crew-switch button { flex: 1 0 auto; max-width: 60%; padding-inline: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.crew-hero { display: flex; align-items: center; gap: 20px; width: 100%; padding: 16px 0 6px; color: #fff; text-align: left; transition: transform 0.35s var(--spring); }
+.crew-hero:active { transform: scale(0.98); transition-duration: 0.08s; }
+.crew-hero-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: calc(16px * var(--text-scale)); color: rgba(255, 255, 255, 0.86); }
+.crew-hero-text strong { font-size: calc(32px * var(--text-scale)); line-height: 1; color: #fff; }
+.crew-bars { display: flex; gap: 5px; margin-top: 10px; }
+.crew-bars i { flex: 1; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(0, 0, 0, 0.28); }
+.crew-bars b { display: block; height: 100%; border-radius: 4px; filter: brightness(1.25); }
+.crew-bars i.is-out { opacity: 0.45; }
+
+.crew-body { padding-top: 8px; }
+.crew-message { margin: 8px 4px; }
+.crew-message:empty { display: none; }
+.crew-group-label { margin: 14px 4px 8px; font-size: calc(18px * var(--text-scale)); font-weight: 600; }
+.crew-note { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 8px; padding: 6px 6px 6px 16px; border-radius: 18px; background: color-mix(in srgb, var(--blue) 18%, transparent); font-weight: 600; }
+.crew-note > span:first-child:not(.cheer-avatars), .cheer-text { flex: 1; min-width: 0; }
+.crew-note .small-button { background: var(--blue); }
+.crew-note.is-cheers { padding-inline: 14px; background: rgba(255, 154, 31, 0.16); }
+.cheer-avatars { flex: none; display: flex; }
+.cheer-avatars .avatar + .avatar { margin-left: -9px; }
+.cheer-emojis { font-size: calc(22px * var(--text-scale)); }
+
+.crew-row .session-row-main { min-height: 74px; padding-left: 12px; }
+.crew-row .session-row-text { gap: 6px; }
+.crew-row strong { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.crew-row em { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: calc(15px * var(--text-scale)); font-style: normal; filter: brightness(1.3); }
+.crew-row small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.crew-row .week-dots { flex: none; gap: 4px; }
+.crew-row .week-dots i { width: 11px; height: 11px; }
+.crew-row .week-dots i:not(.on, .today) { background-color: rgba(255, 255, 255, 0.16); }
+.round-row-button { position: relative; flex: none; display: grid; place-items: center; width: 48px; height: 48px; margin: 0 12px 0 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.07); color: var(--blue); transition: transform 0.35s var(--spring), background-color 0.2s; }
+.round-row-button:active { transform: scale(0.84); transition-duration: 0.08s; }
+.round-row-button .icon { width: 22px; height: 22px; }
+.quick-cheer > span { font-size: calc(22px * var(--text-scale)); line-height: 1; filter: grayscale(0.4); opacity: 0.8; transition: filter 0.2s, opacity 0.2s; }
+.quick-cheer.sent { background: rgba(255, 154, 31, 0.26); box-shadow: inset 0 0 0 2px var(--flame); }
+.quick-cheer.sent > span { filter: none; opacity: 1; }
+
+.invite-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; margin-top: 4px; padding: 0 16px 0 12px; border: 1.5px dashed var(--card-edge); border-radius: 22px; text-align: left; font-weight: 600; transition: transform 0.35s var(--spring); }
+.invite-row:active { transform: scale(0.98); transition-duration: 0.08s; }
+.invite-plus { display: grid; place-items: center; width: 42px; height: 42px; margin: 0 6px; border-radius: 50%; background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
+.invite-text { flex: 1; }
+.invite-code { color: var(--muted); font: 700 calc(16px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; letter-spacing: 0.08em; }
+
+.crew-welcome { display: flex; flex-direction: column; align-items: center; padding: 40px 12px 0; text-align: center; }
+.crew-welcome .flame { width: 116px; height: 134px; margin-bottom: 26px; }
+.crew-welcome h2 { font-size: calc(36px * var(--text-scale)); }
+.crew-welcome p { max-width: 300px; margin: 10px 0 18px; color: var(--muted); }
+.crew-second-button { width: 100%; min-height: 54px; border-radius: 14px; background: var(--card-light); font-size: calc(18px * var(--text-scale)); font-weight: 700; }
+
+/* Crew sheets: streak, invite, settings, name, join */
+.sheet-share-button { display: block; width: 100%; margin-top: 10px; }
+.crew-sheet-line { margin: 14px 0 0; color: var(--muted); text-align: center; }
+.crew-sheet-line .icon { color: var(--blue); }
+.crew-sheet-line.is-used .icon { color: var(--muted); }
+.invite-code-big { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 22px 8px 16px; border-radius: 20px; background: var(--card-inner); }
+.invite-code-big:active { opacity: 0.7; }
+.invite-code-big b { font: 700 calc(44px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; letter-spacing: 0.08em; }
+.invite-code-big small { color: var(--blue); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
+#crew-code-input { padding: 16px; text-align: center; text-transform: uppercase; letter-spacing: 0.12em; font: 700 calc(28px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; }
+.crew-settings .fold-toggle { min-height: 58px; padding: 0 4px; }
+.crew-settings .fold-toggle + .fold-toggle { border-top: 1px solid var(--line); }
+.crew-settings .icon { flex: none; width: 22px; height: 22px; color: var(--muted); }
+.crew-settings .fold-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crew-settings .fold-label { flex: 0 1 auto; min-width: 0; }
+.crew-settings .fold-label small { display: block; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 400; }
+.crew-settings .switch { margin-left: auto; }
+.crew-settings .is-danger, .crew-settings .is-danger .icon { color: var(--danger); }
 
 /* A friend's sheet */
-.member-hero { display: flex; align-items: center; gap: 18px; }
-.member-streak { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.member-week { margin: 18px 0 8px; display: flex; }
-.cheer-buttons { display: flex; justify-content: center; gap: 14px; margin: 16px 0 6px; }
-.cheer {
-  width: 64px; height: 64px; border-radius: 50%; font-size: calc(30px * var(--text-scale));
-  background: var(--card-inner); border: 2px solid var(--card-edge); transition: transform 0.15s;
-}
-.cheer.sent { border-color: var(--action); background: rgba(242, 72, 47, 0.18); transform: scale(1.08); }
-.cheers-received { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.cheers-received > span { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 3px; border-radius: 999px; background: var(--card-inner); font-size: calc(15px * var(--text-scale)); }
-.recent-list { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; }
-.recent-workout { display: flex; align-items: center; gap: 10px; }
-.recent-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-hero { display: flex; align-items: center; justify-content: center; gap: 28px; }
+.member-facts { display: flex; align-items: flex-end; gap: 24px; }
+.member-facts > span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.member-facts b { font: 700 calc(40px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
+.member-facts small { color: var(--muted); font-size: calc(15px * var(--text-scale)); }
+.member-week { display: flex; flex-direction: column; gap: 2px; margin: 20px 0 18px; }
+.cheer-buttons { display: flex; gap: 10px; }
+.cheer { position: relative; flex: 1; min-height: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 18px; background: var(--card-inner); transition: transform 0.35s var(--spring), background-color 0.2s; }
+.cheer:active { transform: scale(0.92); transition-duration: 0.08s; }
+.cheer b { font-size: calc(28px * var(--text-scale)); font-weight: 400; line-height: 1; }
+.cheer small { color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 600; }
+.cheer.sent { background: rgba(255, 154, 31, 0.22); box-shadow: inset 0 0 0 2px var(--flame); }
+.cheer.sent small { color: var(--text); }
+.cheers-received { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.cheers-received > span { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--card-inner); }
+.member-list .session-row + .session-row { border-top: 1px solid var(--line); }
+.member-list .session-row-main { min-height: 62px; padding-left: 0; }
+.copy-shared { flex: none; margin-left: 10px; }
 
 /* Name and color */
 .profile-form { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.color-swatches { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-.swatch { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; }
+.color-swatches { display: flex; gap: 8px; width: 100%; justify-content: center; }
+.swatch { flex: 1; max-width: 40px; aspect-ratio: 1; border-radius: 50%; border: 3px solid transparent; }
 .swatch.selected { border-color: #fff; }
 
 /* Confetti */
@@ -1222,11 +1258,11 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 /* ============================================================
    Plan, Goals + Awards, Crew polish: fold the detail away, keep one big thing per card
    ============================================================ */
-.goal-card-summary, .my-week-card, .crew-card, .crew-action-tile, .done-goals-toggle, .crew-member, .weekday-chip, .add-workout-button, .glance-person {
+.goal-card-summary, .done-goals-toggle, .weekday-chip, .add-workout-button {
   transition: transform 0.35s var(--spring), background-color 0.2s, border-color 0.2s, opacity 0.2s;
 }
-.goal-card-summary:active, .my-week-card:active, .crew-card:active, .done-goals-toggle:active, .add-workout-button:active { transform: scale(0.985); transition-duration: 0.08s; }
-.crew-action-tile:active, .crew-member:active, .weekday-chip:active, .glance-person:active { transform: scale(0.92); transition-duration: 0.08s; }
+.goal-card-summary:active, .done-goals-toggle:active, .add-workout-button:active { transform: scale(0.985); transition-duration: 0.08s; }
+.weekday-chip:active { transform: scale(0.92); transition-duration: 0.08s; }
 .card { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.18); }
 
 /* Folding details (goal cards, plan goal cards, award cards) slide open */
@@ -1288,31 +1324,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .next-session-chip b { font: 700 calc(20px * var(--text-scale))/1.1 "Barlow Semi Condensed", sans-serif; color: var(--text); }
 .plan-goal-card .goal-numbers span.next-session-chip { color: var(--text); }
 
-/* ---------- Crew tab ---------- */
-.my-week-card { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; }
-.my-week-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.my-week-title { font: 700 calc(20px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
-.my-week-card .week-dots { justify-content: flex-start; gap: 6px; }
-.my-week-card .week-dots i { width: 16px; height: 16px; }
-.my-week-count { display: flex; align-items: baseline; }
-.my-week-count b { font: 700 calc(34px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
-.my-week-count small { color: var(--muted); font-weight: 700; font-size: calc(16px * var(--text-scale)); }
-.crew-card-name small { letter-spacing: 0; font-size: calc(13px * var(--text-scale)); }
-.crew-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
-.crew-action-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 16px;
-  background: var(--card); border: 1px solid var(--card-edge); font-weight: 700; font-size: calc(15px * var(--text-scale)); color: var(--text);
-}
-.crew-action-tile b {
-  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
-  background: color-mix(in srgb, var(--blue) 16%, transparent); color: var(--blue); font: 700 calc(22px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif;
-}
-.crew-action-tile:first-child b { background: rgba(242, 72, 47, 0.16); color: var(--action); }
-.crew-action-tile.selected { border-color: var(--blue); }
-.member-to-go { font-size: calc(12px * var(--text-scale)); font-weight: 700; color: #ffb54d; }
-.member-to-go.is-in { color: #43d07f; }
-.week-dots.letters i.today { color: #fff; background: color-mix(in srgb, var(--blue) 22%, transparent); border-radius: 50%; box-shadow: none; }
-
 @media (prefers-reduced-motion: reduce) {
   #screen.is-entering .tab-body > *, .check-circle.just-tapped, .done-banner, .copy-day-row { animation: none; }
   .goal-details, .goal-details-inner { transition: none; }
@@ -1362,16 +1373,7 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .recap-notes { display: flex; align-items: center; gap: 14px; margin-top: 4px; color: var(--muted); font-size: calc(14px * var(--text-scale)); }
 .recap-notes button { margin-left: auto; min-height: 40px; padding: 0 6px; color: var(--blue); font-weight: 600; }
 
-/* ---------- Soft cheer on someone who worked out today ---------- */
-.glance-wrap { position: relative; flex: none; }
-.glance-cheer { position: absolute; top: 0; right: -2px; width: 26px; height: 26px; border-radius: 50%; border: 0; font-size: calc(13px * var(--text-scale)); line-height: 26px; padding: 0; background: rgba(255, 255, 255, 0.16); opacity: 0.7; transition: transform 0.2s var(--ease-out), opacity 0.2s, background 0.2s; -webkit-tap-highlight-color: transparent; }
-.glance-cheer:active { transform: scale(0.85); }
-.glance-cheer.sent { opacity: 1; background: #fff; }
-
-.copy-shared { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--card-inner); color: var(--text); font-size: calc(20px * var(--text-scale)); line-height: 34px; padding: 0; flex: none; -webkit-tap-highlight-color: transparent; }
-.copy-shared:disabled { opacity: 0.6; }
 .pill-button.is-shared { opacity: 0.7; }
-.glance-row { padding-right: 6px; }
 
 .icon-button.small { width: 30px; height: 30px; font-size: calc(14px * var(--text-scale)); }
 
@@ -1522,7 +1524,6 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 }
 
 /* ---------- Share my week (week-share.js) ---------- */
-.share-week-button { display: block; min-height: 44px; margin: -6px auto 8px; }
 .week-share-image { display: block; width: auto; max-width: 100%; max-height: 60vh; margin: 36px auto 0; border-radius: 20px; }
 
 /* ============================================================
