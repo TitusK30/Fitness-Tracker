@@ -19,7 +19,7 @@ const POPUPS = [
   { overlayId: "builder-sheet", movingPartSelector: null, closeButtonSelector: "#builder-close-button",     dragBarParentSelector: ".sheet-header" },
   { overlayId: "goal-sheet",   movingPartSelector: null, closeButtonSelector: "[data-goal-action='cancel-goal']", dragBarParentSelector: ".sheet-header" },
   { overlayId: "race-sheet",   movingPartSelector: null, closeButtonSelector: "[data-race-action='cancel-setup']", dragBarParentSelector: ".sheet-header" },
-  { overlayId: "plan-sheet",   movingPartSelector: null, closeButtonSelector: "[data-builder-action='cancel']", dragBarParentSelector: ".sheet-header" },
+  { overlayId: "plan-sheet",   movingPartSelector: null, closeButtonSelector: "#plan-close-button", dragBarParentSelector: ".sheet-header" },
   { overlayId: "settings-sheet", movingPartSelector: null, closeButtonSelector: "[data-setting='close']", dragBarParentSelector: ".sheet-header" },
 ];
 
@@ -207,7 +207,7 @@ export function openInfoSheet(title, innerHtml) {
 // The panel starts exactly over the tapped row (clipped to its size) and opens up to its own spot.
 // The row's figure flies to the big figure. Closing plays the same thing backwards.
 
-const THINGS_THAT_GROW = ".session-row, .focus-card, .move-tile, .exercise-row, .today-goal, .flame-button, .crew-hero";
+const THINGS_THAT_GROW = ".session-row, .focus-card, .move-tile, .exercise-row, .today-goal, .plan-day-name, .flame-button, .crew-hero";
 const SMALL_FIGURES = ".soft-figure, .focus-card-figure, .figure-stage, .goal-ring, .avatar";
 const BIG_FIGURES = ".session-sheet-figure, #move-sheet-figure, .member-hero .avatar, .streak-hero .flame";
 const GROW_TIMING = { duration: 360, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };

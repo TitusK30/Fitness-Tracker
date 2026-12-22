@@ -98,6 +98,7 @@ function forgetHeldRow() {
 
 function pressCard(event) {
   if (draggedCard || !event.isPrimary) return;
+  if (!event.target.closest(CARD_SELECTOR)) return; // the plan builder has grips of its own (plan-drag.js)
   const grip = event.target.closest(".line-grip");
   if (grip) { event.preventDefault(); startDrag(grip, event); return; }
   const row = event.target.closest(".build-row");

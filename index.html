@@ -150,10 +150,21 @@
   <!-- Plan builder: a week grid or a workout list (filled in by plan-builder.js) -->
   <div id="plan-sheet" hidden>
     <header class="sheet-header">
-      <h2 class="display-title">Edit plan</h2>
-      <button type="button" class="close-button" data-builder-action="cancel" aria-label="Close"><i data-icon="close"></i></button>
+      <h2 id="plan-sheet-title" class="display-title">Your plan</h2>
+      <button type="button" class="close-button" data-plan-tap="more" aria-label="More"><i data-icon="more"></i></button>
+      <button type="button" id="plan-close-button" class="close-button" aria-label="Close"><i data-icon="close"></i></button>
     </header>
-    <div id="plan-sheet-body" class="sheet-body"></div>
+    <div class="sheet-body">
+      <div id="plan-facts"></div>
+      <div id="plan-weeks"></div>
+      <div id="plan-body"></div>
+    </div>
+    <div class="popup-bar">
+      <div class="builder-bar-buttons">
+        <button type="button" id="plan-add-button" data-plan-tap="library"><i data-icon="plus"></i>Workout</button>
+        <button type="button" id="plan-save-button" class="primary-button" data-plan-tap="save">Save</button>
+      </div>
+    </div>
   </div>
 
   <!-- Settings: colors, Today cards, units, text size (filled in by settings-screens.js) -->

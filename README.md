@@ -17,7 +17,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **History:** newest first, grouped by day in Central time
 - **Workouts:** save a named workout like Push Day, with targets, notes and supersets per exercise. Quick-add shows your last weights. The ones on your plan come first
 - **Workout builder:** name, type and one list. Tap an exercise for number wheels (sets, reps or time, weight, rest), hold and drag to reorder, swipe left to remove. Ready-made workouts to start from, supersets, swaps, notes, and a time worked out for you
-- **Plan:** a Mon-Sun week grid, or just a list of workouts for any order and any day. The plan builder has drag and drop, templates, and weeks that differ from the usual one. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
+- **Plan:** a Mon-Sun week grid, or just a list of workouts for any order and any day. In the plan builder you tap a day to add to it, tap a workout to pick its days, and hold one to drag it. It has templates, and weeks that differ from the usual one. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
 - **Touch:** swipe a workout right for done, left for edit and delete, or press and hold for everything. Deletes have Undo and stay in Recently deleted for 30 days
 - **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size
 - **Moves:** animated stick figures for each exercise. Tap any exercise to watch it, pause, or slow it down
@@ -31,7 +31,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `app.js` | The screens and all button logic |
 | `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
 | `search.js` | The one search and where each result goes |
-| `plan-builder.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
+| `plan-builder.js`, `plan-drag.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
 | `log-screen.js` | The log screen: a new workout, or changing an old one |
 | `workout-builder.js` | The workout builder |
 | `exercise-list.js`, `distance-dials.js`, `type-buttons.js`, `workout-draft.js`, `wheel-picker.js` | What the builder and the log screen share: the exercise list and page, the distance and time wheels, the types, the draft |

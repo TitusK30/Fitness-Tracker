@@ -31,7 +31,9 @@ const infoBody = infoSheet.querySelector(".info-sheet-body");
 const OWN_WORKOUTS_TO_START_FROM = 3;
 
 let draft = null;          // see makeDraft
+let unsavedWorkout = null; // the workout as it was handed over, for one that isn't in your saved workouts yet
 let savedWorkoutId = null; // the workout being changed, or null for a new one
+let whenSaved = null;      // set when another screen asked for this workout: it hears about the save and nothing else moves
 let draftWhenOpened = "";  // to tell if anything changed
 let isTypeStripOpen = false;
 let exerciseCountBefore = 0;
@@ -77,8 +79,11 @@ function suggestName() {
 // ============================================================
 
 // workoutToEdit changes that one; workoutToCopy starts a new one from it. Neither: a blank one.
-export function openWorkoutBuilder({ workoutToEdit = null, workoutToCopy = null } = {}) {
+// whenSaved(savedWorkout): for a screen underneath (the plan builder). workoutToEdit may then be one it hasn't saved yet.
+export function openWorkoutBuilder({ workoutToEdit = null, workoutToCopy = null, whenSaved: tellWhenSaved = null } = {}) {
   savedWorkoutId = workoutToEdit?.id ?? null;
+  unsavedWorkout = workoutToEdit;
+  whenSaved = tellWhenSaved;
   draft = makeDraft(workoutToEdit ?? workoutToCopy);
   draftWhenOpened = JSON.stringify(draft);
   isTypeStripOpen = !workoutToEdit && !workoutToCopy;
@@ -103,12 +108,14 @@ function closeBuilder() {
   const keptDraft = draft;
   const keptId = savedWorkoutId;
   const keptStart = draftWhenOpened;
+  const keptUnsaved = unsavedWorkout;
+  const keptWhenSaved = whenSaved;
   sheet.hidden = true;
   hideToast();
   if (!wasWorthKeeping) return;
   showToast("Not saved", {
-    buttonLabel: "Keep building",
-    onTap: () => { draft = keptDraft; savedWorkoutId = keptId; draftWhenOpened = keptStart; showSheet(); },
+    buttonLabel: "Keep building", isOverSheet: Boolean(keptWhenSaved),
+    onTap: () => { draft = keptDraft; savedWorkoutId = keptId; unsavedWorkout = keptUnsaved; whenSaved = keptWhenSaved; draftWhenOpened = keptStart; showSheet(); },
   });
 }
 
@@ -127,13 +134,14 @@ function saveBuilder() {
     name: name || findFreeWorkoutName(suggestName()), activityTypeId: draft.activityTypeId,
     targetDurationMinutes: getMinutes(), targetDetails: details,
   };
-  let savedWorkout = data.savedWorkouts.find((each) => each.id === savedWorkoutId);
+  let savedWorkout = data.savedWorkouts.find((each) => each.id === savedWorkoutId) ?? (whenSaved && unsavedWorkout);
   const isNew = !savedWorkout;
   if (isNew) { savedWorkout = { id: newId(), ...fieldsToSave }; data.savedWorkouts.push(savedWorkout); }
   else Object.assign(savedWorkout, fieldsToSave);
   saveData();
   buzz(12);
   sheet.hidden = true;
+  if (whenSaved) { whenSaved(savedWorkout); return; }
   if (isNew) goToTab("week", "workouts"); else redrawCurrentTab();
   showToast(`Saved ${savedWorkout.name}`, isNew ? { buttonLabel: "Add to plan", onTap: () => openAddToPlanMenu(savedWorkout) } : {});
 }
