@@ -1,6 +1,6 @@
 // Small totals and pictures for a set of workouts: big-number tiles and a Mon-Sun activity grid.
 // Used by Today ("This week") and History (each week's totals, the 12-week grid on top).
-import { findActivityType, getSwimYards } from "./store.js";
+import { getWorkoutLook, getSwimYards } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 
 // The Monday (Central time) of the week a "YYYY-MM-DD" date falls in.
@@ -29,18 +29,18 @@ export function formatMinutesShort(totalMinutes) {
   return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
 }
 
-// Big numbers with a tiny word under each. Tiles with nothing in them are left out (except workouts).
+// Big numbers with a small grey word by each. Ones with nothing in them are left out (except workouts).
 export function buildTotalsTilesHtml(totals, { isCompact = false } = {}) {
   const tiles = [
-    { value: totals.workoutCount, unit: totals.workoutCount === 1 ? "workout" : "workouts", color: "var(--action)" },
-    totals.minutes && { value: formatMinutesShort(totals.minutes), unit: "time", color: "var(--blue)" },
-    totals.miles && { value: Math.round(totals.miles * 10) / 10, unit: "miles", color: "#1fa35b" },
-    totals.swimYards && { value: totals.swimYards.toLocaleString("en-US"), unit: "yards", color: "#2382e0" },
+    { value: totals.workoutCount, unit: totals.workoutCount === 1 ? "workout" : "workouts" },
+    totals.minutes && { value: formatMinutesShort(totals.minutes), unit: "time" },
+    totals.miles && { value: Math.round(totals.miles * 10) / 10, unit: "miles" },
+    totals.swimYards && { value: totals.swimYards.toLocaleString("en-US"), unit: "yards" },
   ].filter(Boolean);
   return `
     <div class="totals-tiles ${isCompact ? "is-compact" : ""}">
       ${tiles.map((tile) => `
-        <div class="totals-tile" style="--tile-color:${tile.color}">
+        <div class="totals-tile">
           <b>${tile.value}</b><small>${tile.unit}</small>
         </div>`).join("")}
     </div>`;
@@ -62,7 +62,7 @@ export function buildActivityGridHtml(workouts, numberOfWeeks = 12) {
     for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
       const cellDate = addDaysToDate(firstMonday, weekIndex * 7 + dayIndex);
       const workoutsThatDay = workoutsByDate.get(cellDate) ?? [];
-      const typeColor = workoutsThatDay.length ? findActivityType(workoutsThatDay[0].activityTypeId)?.color ?? "#5b6b78" : "";
+      const typeColor = workoutsThatDay.length ? getWorkoutLook(workoutsThatDay[0]).color : "";
       const cellStyle = typeColor ? `style="background:${typeColor};opacity:${Math.min(0.65 + workoutsThatDay.length * 0.2, 1)}"` : "";
       const cellClass = [cellDate === todayDate && "is-today", cellDate > todayDate && "is-future"].filter(Boolean).join(" ");
       cellsHtml += `<span class="activity-cell ${cellClass}" ${cellStyle}></span>`;

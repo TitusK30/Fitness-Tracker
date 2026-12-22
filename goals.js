@@ -1,6 +1,6 @@
 // All goal, award and personal-record math lives here, so every screen shows the same numbers.
 // Nothing in this file draws anything; goal-screens.js does the drawing.
-import { data, findActivityType, getSwimYards, isSwimType, POOL_LAP_YARDS } from "./store.js";
+import { data, findActivityType, getSwimYards, isSwimType, POOL_LAP_YARDS, SPORT_COLORS } from "./store.js";
 import { getCentralDate, getTodayCentralDate, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
 import { getMondayOfDate, computePersonalStreak } from "./streaks.js";
 import { findMoveIdByName } from "./figures.js";
@@ -78,6 +78,12 @@ function meetsSetConditions(goal, exerciseSet) {
   if (minReps != null && !((exerciseSet.reps ?? 0) >= minReps)) return false;
   if (minWeight != null && !((exerciseSet.weight_lbs ?? 0) >= minWeight)) return false;
   return true;
+}
+
+// A goal wears its sport's color (lifts are strength); an "any workout" goal wears its metric's color.
+export function getGoalColor(goal) {
+  if (goal.exerciseName) return SPORT_COLORS.strength;
+  return findActivityType(goal.activityTypeId)?.color ?? findGoalKind(goal.kind).color;
 }
 
 export function findGoalKind(kindId) {
@@ -316,9 +322,9 @@ export const AWARD_LADDERS = [
       workoutDates: data.workouts.map((workout) => getCentralDate(workout.performedAt)),
       weeklyGoals: data.weeklyGoals, outWeeks: data.outWeeks,
     }).longest },
-  { id: "miles", name: "Miles", moveId: "bike", color: "#ee8a1f", unit: "mi", steps: [10, 26.2, 50, 100, 250, 500, 1000],
+  { id: "miles", name: "Miles", moveId: "bike", color: SPORT_COLORS.bike, unit: "mi", steps: [10, 26.2, 50, 100, 250, 500, 1000],
     measure: () => sumWorkoutField((workout) => workout.details?.distance_miles) },
-  { id: "longest-run", name: "Longest run", moveId: "run", color: "#1fa35b", unit: "mi",
+  { id: "longest-run", name: "Longest run", moveId: "run", color: SPORT_COLORS.run, unit: "mi",
     steps: RACE_DISTANCES.map((raceDistance) => raceDistance.miles), stepLabels: RACE_DISTANCES.map((raceDistance) => raceDistance.label),
     measure: () => Math.max(0, ...data.workouts.filter((workout) => workout.activityTypeId === "run").map((workout) => workout.details?.distance_miles ?? 0)) },
   { id: "heaviest", name: "Heaviest lift", moveId: "deadlift", color: "#6c4ee6", unit: "lb", steps: [95, 135, 185, 225, 315, 405, 495],

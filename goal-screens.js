@@ -4,7 +4,7 @@ import { data, saveData, getAllActivityTypes, findActivityType, isSwimType, POOL
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
-  GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalUnit, getGoalSubjectName, measureGoal, measureGoalStart,
+  GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalColor, getGoalUnit, getGoalSubjectName, measureGoal, measureGoalStart,
   hasStartingPoint, findStartFromLogs, getGoalStart, getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
   computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, findGoalCondition, getConditionsForGoal, getSwimGoalUnit,
 } from "./goals.js";
@@ -175,7 +175,7 @@ function buildGoalCardHtml(goal, { isPreview = false } = {}) {
     </span>`;
 
   return `
-    <div class="card goal-card ${isCompleted ? "is-done" : ""} ${isOpen ? "is-expanded" : ""}" style="--goal-color:${goalKind.color}">
+    <div class="card goal-card ${isCompleted ? "is-done" : ""} ${isOpen ? "is-expanded" : ""}" style="--goal-color:${getGoalColor(goal)}">
       <button class="goal-card-top goal-card-summary" ${isPreview ? "" : `data-goal-action="toggle-goal" data-goal-id="${goal.id}"`} aria-expanded="${isOpen}">
         ${ringHtml}
         <div class="goal-card-title">
@@ -240,7 +240,7 @@ export function buildGoalStripHtml() {
         const progress = getGoalProgress(goal);
         const filledLength = ringCircumference * (progress.isDone ? 1 : progress.fraction);
         return `
-          <button class="goal-mini" data-action="go-tab" data-tab="goals" style="--goal-color:${findGoalKind(goal.kind).color}">
+          <button class="goal-mini" data-action="go-tab" data-tab="goals" style="--goal-color:${getGoalColor(goal)}">
             <span class="goal-mini-ring">
               <svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="25" class="ring-track"/>
                 ${filledLength ? `<circle cx="28" cy="28" r="25" class="goal-ring-fill" stroke-dasharray="${filledLength} ${ringCircumference}"/>` : ""}</svg>

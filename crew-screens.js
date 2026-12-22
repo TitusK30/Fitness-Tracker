@@ -1,6 +1,6 @@
 // The streak flame, the streak sheet, the Crew tab and the confetti, modeled on the Holy Bible app's
 // streaks and "Together" page. Mostly pictures: flames, rings, avatars and dots, with very few words.
-import { data, saveData, findActivityType } from "./store.js";
+import { data, saveData, findActivityType, getTrainingLook } from "./store.js";
 import { getMondayOfThisCentralWeek, getTodayCentralDate, addDaysToDate } from "./dates.js";
 import {
   computePersonalStreak, computeCrewStreak, getGoalForWeek, countWorkoutDaysInWeek,
@@ -12,6 +12,8 @@ import {
   cleanCrewCode, isValidCrewCode, formatCrewCode,
 } from "./crew.js";
 import { getSharedWorkoutsFrom, loadCrewSharedWorkouts, copySharedWorkoutToMine } from "./shared-workouts.js";
+import { buildRingAttributes } from "./ring-animation.js";
+import "./week-share.js";
 import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
 
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -52,11 +54,14 @@ export function getMyPersonalStreak() {
 // Pictures: flame, avatar, ring, dots
 // ============================================================
 
-const FLAME_PATH = "M16 1.6c1.2 6.1 5.2 9.6 8.1 13.4 2 2.6 3.3 5.4 3.3 9.1A11.4 11.4 0 0 1 16 35.5 11.4 11.4 0 0 1 4.6 24.1c0-4.6 2.1-7.8 4.6-10.4.4 2.7 1.5 4.6 3.4 5.6-.8-6.4.4-12 3.4-17.7z";
-const FLAME_CORE_PATH = "M16 16.5c.9 3 3 4.6 4.3 6.4 1 1.4 1.6 2.8 1.6 4.4a5.9 5.9 0 0 1-11.8 0c0-2.6 1.5-4.4 3-5.9.3 1.2.8 2 1.6 2.5-.2-2.6.3-5.1 1.3-7.4z";
+export const FLAME_PATH = "M16 1.6c1.2 6.1 5.2 9.6 8.1 13.4 2 2.6 3.3 5.4 3.3 9.1A11.4 11.4 0 0 1 16 35.5 11.4 11.4 0 0 1 4.6 24.1c0-4.6 2.1-7.8 4.6-10.4.4 2.7 1.5 4.6 3.4 5.6-.8-6.4.4-12 3.4-17.7z";
+export const FLAME_CORE_PATH = "M16 16.5c.9 3 3 4.6 4.3 6.4 1 1.4 1.6 2.8 1.6 4.4a5.9 5.9 0 0 1-11.8 0c0-2.6 1.5-4.4 3-5.9.3 1.2.8 2 1.6 2.5-.2-2.6.3-5.1 1.3-7.4z";
+const FULL_GROWN_WEEKS = 12;
+const SPARK_SPOTS = [{ weeks: 4, x: 27, y: 9 }, { weeks: 8, x: 5, y: 7 }, { weeks: 12, x: 23, y: 1 }];
 let flameIdCounter = 0;
 
-// A flame with the streak number inside. state: "done" lit, "risk" ice, "out" dashed, "due" waiting ember.
+// A flame with the streak number inside. It grows a little every week up to 12, and a lit one throws a spark at 4, 8 and 12 weeks.
+// state: "done" lit, "risk" ice, "out" dashed, "due" waiting ember.
 export function buildFlameSvg(count, state, extraClass = "") {
   const clipId = `flame-clip-${++flameIdCounter}`;
   const look = { done: "lit", risk: "ice", out: "paused" }[state] ?? "wait";
@@ -67,10 +72,13 @@ export function buildFlameSvg(count, state, extraClass = "") {
     : look === "ice"
       ? `<path class="flame-ice" d="${FLAME_PATH}"/><path class="flame-crack" d="M16.4 2.4l-1.5 5.2 2.1 3-2.6 4.4 2.2 2.8-1.9 3.4"/>`
       : look === "wait" ? `<ellipse class="flame-ember" cx="16" cy="33" rx="3.6" ry="1.5"/>` : "";
+  const sparksHtml = look !== "lit" ? "" : SPARK_SPOTS.filter((spark) => count >= spark.weeks)
+    .map((spark, sparkIndex) => `<circle class="flame-spark" cx="${spark.x}" cy="${spark.y}" r="1.3" style="animation-delay:${sparkIndex * 0.7}s"/>`).join("");
   return `
-    <svg viewBox="0 0 32 37" class="flame ${look} ${extraClass}" aria-hidden="true">
+    <svg viewBox="0 0 32 37" class="flame ${look} ${extraClass}" style="--flame-growth:${Math.min(count / FULL_GROWN_WEEKS, 1).toFixed(2)}" aria-hidden="true">
       <defs><clipPath id="${clipId}"><path d="${FLAME_PATH}"/></clipPath></defs>
       ${insideHtml}
+      ${sparksHtml}
       <path class="flame-edge" d="${FLAME_PATH}"/>
       <text x="16" y="27.4" font-size="${fontSize}" text-anchor="middle" dominant-baseline="middle">${numberText}</text>
     </svg>`;
@@ -86,7 +94,7 @@ function buildAvatarHtml(member, { size = 44, doneDays = 0, goal = 0, isOut = fa
     <span class="avatar ${isOut ? "is-out" : ""}" style="--avatar-color:${escapeHtml(member.color)};width:${size}px;height:${size}px">
       ${goal ? `<svg viewBox="0 0 ${size} ${size}" class="avatar-ring">
         <circle cx="${size / 2}" cy="${size / 2}" r="${ringRadius}" class="avatar-ring-track"/>
-        ${filledLength ? `<circle cx="${size / 2}" cy="${size / 2}" r="${ringRadius}" class="avatar-ring-fill" stroke-dasharray="${filledLength} ${ringLength}"/>` : ""}
+        ${filledLength ? `<circle cx="${size / 2}" cy="${size / 2}" r="${ringRadius}" class="avatar-ring-fill" ${buildRingAttributes(`avatar:${member.id}:${size}`, doneDays / goal)} stroke-dasharray="${filledLength} ${ringLength}"/>` : ""}
       </svg>` : ""}
       <span class="avatar-letter" style="font-size:${Math.round(size * 0.4)}px">${escapeHtml((member.name || "?").trim().charAt(0).toUpperCase())}</span>
       ${isGoalMet ? `<span class="avatar-badge">✓</span>` : isOut ? `<span class="avatar-badge out">✈</span>` : ""}
@@ -114,7 +122,7 @@ function buildMilestoneBadgesHtml(longestWeeks) {
 // The bottom sheet (streak, member, profile)
 // ============================================================
 
-function openInfoSheet(innerHtml) {
+export function openInfoSheet(innerHtml) {
   infoSheetElement().querySelector(".info-sheet-body").innerHTML = innerHtml;
   infoSheetElement().hidden = false;
 }
@@ -283,7 +291,8 @@ function buildMyWeekCardHtml(profile) {
         ${buildWeekDotsHtml(myDates, profile.color)}
       </span>
       <span class="my-week-count"><b>${doneDays}</b><small>/${weeklyGoal}</small></span>
-    </button>`;
+    </button>
+    ${doneDays > 0 ? `<button class="quiet-button accent share-week-button" data-week-share="open" data-monday="${getMondayOfThisCentralWeek()}">Share my week</button>` : ""}`;
 }
 
 function drawOneCrew(crew) {
@@ -361,11 +370,11 @@ function drawMemberSheet() {
       }).join("")}</div>` : "";
 
   const recentHtml = (member.recent ?? []).slice(0, 8).map((workout) => `
-    <div class="recent-workout"><span class="type-pill" style="background:${escapeHtml(workout.color)}">${escapeHtml(workout.typeName)}</span>
+    <div class="recent-workout"><span class="type-pill" style="background:${escapeHtml(findActivityType(workout.typeId) ? getTrainingLook(workout.typeId, workout.title).color : workout.color)}">${escapeHtml(workout.typeName)}</span>
       <span class="recent-title">${escapeHtml(workout.title)}</span><span class="muted">${escapeHtml(workout.day.slice(5).replace("-", "/"))}</span></div>`).join("");
 
   const sharedWorkoutsHtml = isMe ? "" : getSharedWorkoutsFrom(crew.code, member.id).map((shared, sharedIndex) => `
-    <div class="recent-workout shared-workout"><span class="type-pill" style="background:${escapeHtml(findActivityType(shared.workout.activityTypeId)?.color ?? "#5b6b78")}">${escapeHtml(findActivityType(shared.workout.activityTypeId)?.name ?? shared.workout.activityTypeName ?? "Workout")}</span>
+    <div class="recent-workout shared-workout"><span class="type-pill" style="background:${getTrainingLook(shared.workout.activityTypeId, shared.workout.name).color}">${escapeHtml(findActivityType(shared.workout.activityTypeId)?.name ?? shared.workout.activityTypeName ?? "Workout")}</span>
       <span class="recent-title">${escapeHtml(shared.workout.name)}</span>
       <button class="copy-shared" data-action="copy-shared" data-index="${sharedIndex}" aria-label="Copy to my workouts">＋</button></div>`).join("");
   if (!isMe) loadCrewSharedWorkouts(crew.code).then((hasChanged) => { if (hasChanged && openMemberSheetFor?.memberId === member.id) drawMemberSheet(); });
@@ -542,16 +551,17 @@ export function showCheerWord(text) {
   ], { duration: 2000, easing: "ease-out" }).onfinish = () => word.remove();
 }
 
-// Call with the week's workout-day count before and after a log.
-export function celebrateLoggedWorkout(doneDaysBefore, doneDaysAfter) {
+// Call with the week's workout-day count before and after a log, and whether it finished the race plan's week.
+export function celebrateLoggedWorkout(doneDaysBefore, doneDaysAfter, isRaceWeekJustDone = false) {
   const weeklyGoal = getMyWeeklyGoal();
   const middleOfScreen = { left: innerWidth / 2, top: innerHeight * 0.55, width: 0, height: 0 };
   navigator.vibrate?.(15);
-  if (doneDaysBefore < weeklyGoal && doneDaysAfter >= weeklyGoal) {
+  const isWeeklyGoalJustHit = doneDaysBefore < weeklyGoal && doneDaysAfter >= weeklyGoal;
+  if (isWeeklyGoalJustHit || isRaceWeekJustDone) {
     popConfetti({ ...middleOfScreen, left: innerWidth * 0.25 }, 24);
     popConfetti({ ...middleOfScreen, left: innerWidth * 0.75 }, 24);
     setTimeout(() => popConfetti(middleOfScreen, 28), 160);
-    showCheerWord(`${buildFlameSvg(getMyPersonalStreak().count, "done", "medium")}<span>Week done!</span>`);
+    showCheerWord(`${buildFlameSvg(getMyPersonalStreak().count, "done", "medium")}<span>${isRaceWeekJustDone ? "Week done!" : "Weekly goal hit!"}</span>`);
   } else {
     popConfetti(middleOfScreen, 22);
     showCheerWord(`<span>💪</span>`);

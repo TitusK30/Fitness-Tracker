@@ -14,6 +14,7 @@
 //   sheetButtonsHtml  extra quiet buttons at the bottom of the sheet, optional
 import { getCentralDate, getTodayCentralDate } from "./dates.js";
 import { buildFigureSvg } from "./figures.js";
+import { buildRingAttributes } from "./ring-animation.js";
 import { buildDoneAndEditButtonsHtml } from "./app.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -33,23 +34,33 @@ export function buildSoftFigureHtml(moveId, color) {
 }
 
 // A ring that fills with shareDone (0 to 1). Full = a solid circle with a check.
-export function buildCheckRingHtml(shareDone) {
+// With a ringKey, a part-filled ring glides to its new share.
+export function buildCheckRingHtml(shareDone, ringKey = "") {
   const ringLength = 2 * Math.PI * 16;
   const isFull = shareDone >= 1;
   return `
     <svg class="check-ring ${isFull ? "is-full" : ""}" viewBox="0 0 40 40" aria-hidden="true">
       <circle class="check-ring-track" cx="20" cy="20" r="16"/>
-      ${shareDone > 0 && !isFull ? `<circle class="check-ring-fill" cx="20" cy="20" r="16" stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}
+      ${shareDone > 0 && !isFull ? `<circle class="check-ring-fill" ${ringKey ? buildRingAttributes(ringKey, shareDone) : ""} cx="20" cy="20" r="16" stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}
       <path class="check-ring-mark" d="M13.5 20.5l4.5 4.5 8.5-9.5"/>
     </svg>`;
+}
+
+// ["8 × 50 yd", "15–18 min"] as big numbers, each with its small grey word under it. Text with no number stays small.
+export function buildBigNumbersHtml(texts) {
+  return `<span class="big-numbers">${texts.filter(Boolean).map((text) => {
+    const [, number, unit] = String(text).match(/^([\d.,:–× ]*\d) ?(.*)$/) ?? [];
+    return number ? `<span class="big-number"><b>${escapeHtml(number)}</b><small>${escapeHtml(unit)}</small></span>`
+      : `<small class="big-numbers-word">${escapeHtml(text)}</small>`;
+  }).join("")}</span>`;
 }
 
 // The ring as a button. Open: logs the item as planned. Done: opens its sheet. Not loggable (another week): just the ring.
 export function buildRingButtonHtml(item, { shareDone = item.doneWorkout ? 1 : 0, ringId = item.id } = {}) {
   if (item.doneWorkout) return `<button class="ring-button" data-open-session="${item.id}" aria-label="${escapeHtml(item.name)}, done">${buildCheckRingHtml(1)}</button>`;
-  if (!item.logAttributes) return `<span class="ring-button is-quiet">${buildCheckRingHtml(shareDone)}</span>`;
+  if (!item.logAttributes) return `<span class="ring-button is-quiet">${buildCheckRingHtml(shareDone, ringId)}</span>`;
   return `<button class="ring-button" ${item.logAttributes} data-quick="1" data-ring-id="${ringId}" data-label="${escapeHtml(item.name)}" data-color="${item.color}"
-    aria-label="Done: ${escapeHtml(item.name)}">${buildCheckRingHtml(shareDone)}</button>`;
+    aria-label="Done: ${escapeHtml(item.name)}">${buildCheckRingHtml(shareDone, ringId)}</button>`;
 }
 
 // "Today · 45 min" or "Mon · 45 min" for a finished item.
@@ -95,7 +106,7 @@ export function buildFocusCardHtml(item, label) {
         <span class="focus-card-text">
           <small>${escapeHtml(label)}</small>
           <strong class="display-title">${escapeHtml(item.name)}</strong>
-          <span>${escapeHtml(item.detail)}</span>
+          ${buildBigNumbersHtml(item.detail.split(" · "))}
         </span>
         <span class="focus-card-figure">${buildFigureSvg(item.moveId, { isStill: true })}</span>
       </button>
@@ -140,7 +151,7 @@ function drawSessionSheet(item) {
     <div class="session-sheet" style="--type-color:${item.color}">
       <span class="session-sheet-figure">${buildFigureSvg(item.moveId)}</span>
       <h2 class="display-title">${escapeHtml(item.name)}</h2>
-      <p class="session-sheet-detail">${escapeHtml(doneWorkout ? `Done ${describeWhenDone(doneWorkout).replace("Today", "today")}` : item.detail)}</p>
+      <div class="session-sheet-detail">${doneWorkout ? escapeHtml(`Done ${describeWhenDone(doneWorkout).replace("Today", "today")}`) : buildBigNumbersHtml(item.detail.split(" · "))}</div>
       ${item.buildSheetHtml?.() ?? ""}
       ${buttonsHtml}
       ${item.sheetButtonsHtml ? `<div class="session-sheet-links">${item.sheetButtonsHtml}</div>` : ""}

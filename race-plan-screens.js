@@ -2,7 +2,7 @@
 // forecast, today's sessions for the Today tab, the setup sheet, and the recovery tap in the log sheet.
 // All the math is in race-plan.js; rows, rings and the details sheet are in session-list.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
-import { data } from "./store.js";
+import { data, SPORT_COLORS } from "./store.js";
 import { getTodayCentralDate, getCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 import {
@@ -13,17 +13,18 @@ import {
   getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession,
 } from "./race-plan.js";
 import { redrawCurrentTab, openLogSheetPrefilled, logAsPlanned, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
+import { buildRingAttributes } from "./ring-animation.js";
 import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
 
 const SPORT_LOOKS = {
-  swim:     { label: "Swim",     color: "#2382e0", moveId: "swim" },
-  bike:     { label: "Bike",     color: "#ee8a1f", moveId: "bike" },
-  run:      { label: "Run",      color: "#1fa35b", moveId: "run" },
-  strength: { label: "Strength", color: "#6c4ee6", moveId: null },
-  saved:    { label: "KOT",      color: "#159c92", moveId: null },
+  swim:     { label: "Swim",     color: SPORT_COLORS.swim, moveId: "swim" },
+  bike:     { label: "Bike",     color: SPORT_COLORS.bike, moveId: "bike" },
+  run:      { label: "Run",      color: SPORT_COLORS.run, moveId: "run" },
+  strength: { label: "Strength", color: SPORT_COLORS.strength, moveId: null },
+  saved:    { label: "KOT",      color: SPORT_COLORS.kot, moveId: null },
 };
 const PACE_LABELS = { on: "On track", ahead: "Ahead" };
 
@@ -349,8 +350,8 @@ export function getRaceToday() {
     weekLinkHtml: `
       <button class="week-link" data-action="go-tab" data-tab="week">
         <span>This week</span>
-        <span class="week-link-bar"><span style="width:${(weekProgress.doneSessionCount / weekProgress.requiredSessionCount) * 100}%"></span></span>
-        <span class="week-link-count">${weekProgress.doneSessionCount} of ${weekProgress.requiredSessionCount}</span>
+        <span class="week-link-bar"><span ${buildRingAttributes("week-link", weekProgress.doneSessionCount / weekProgress.requiredSessionCount)} style="width:${(weekProgress.doneSessionCount / weekProgress.requiredSessionCount) * 100}%"></span></span>
+        <span class="week-link-count"><b>${weekProgress.doneSessionCount}</b> of ${weekProgress.requiredSessionCount}</span>
         <span class="chevron">›</span>
       </button>`,
   };
@@ -447,7 +448,7 @@ function drawRaceSetup() {
   const baseline = raceDraft.baseline;
 
   const raceTypeTilesHtml = Object.values(RACE_TYPES).map((race) => `
-    <button type="button" class="chip type-tile ${raceDraft.raceType === race.id ? "selected" : ""}" style="--type-color:#1fa35b" data-race-action="pick-race" data-race="${race.id}">
+    <button type="button" class="chip type-tile ${raceDraft.raceType === race.id ? "selected" : ""}" style="--type-color:var(--blue)" data-race-action="pick-race" data-race="${race.id}">
       <b class="race-type-name">${race.label}</b><span>${race.runMiles} mi run</span>
     </button>`).join("");
 

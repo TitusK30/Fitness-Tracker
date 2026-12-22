@@ -8,6 +8,7 @@
 :root {
   --background: #0b141a;
   --card: #111e28;
+  --card-light: #182c3a; /* the soft light at the top of a card */
   --card-edge: #1e3443;
   --card-inner: #0d1820;
   --figure-stage: #0a1217;
@@ -98,6 +99,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 21px;
 }
 .progress-ring small { font-size: 13px; opacity: 0.7; }
+.progress-ring.is-full .ring-fill { stroke: #7be0a6; filter: drop-shadow(0 0 5px rgba(123, 224, 166, 0.55)); }
 
 .week-strip { display: flex; justify-content: space-between; margin-top: 16px; }
 .week-strip-day { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #c4d6ea; }
@@ -158,7 +160,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* ---------- Cards ---------- */
 .card {
-  background: var(--card);
+  background: linear-gradient(170deg, var(--card-light), var(--card) 65%);
   border: 1px solid var(--card-edge);
   border-radius: 18px;
   padding: 14px;
@@ -179,12 +181,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .time-tag { font-size: 14px; font-weight: 700; color: var(--text); }
 
-.stat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.stat-chip {
-  padding: 5px 10px; border-radius: 10px;
-  background: var(--card-inner); border: 1px solid var(--card-edge);
-  font-size: 14px; font-weight: 600;
-}
+/* Big number, small grey word under it (session-list.js) */
+.big-numbers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 20px; }
+.big-number { display: flex; flex-direction: column; }
+.big-number b { font: 700 28px/1.05 "Barlow Semi Condensed", sans-serif; color: var(--text); white-space: nowrap; }
+.big-numbers small { color: var(--muted); font-size: 14px; line-height: 1.25; }
+.big-numbers-word { padding-bottom: 1px; }
+.workout-card .big-numbers { margin-top: 12px; }
+.workout-card .big-number b { font-size: 24px; }
 
 .done-banner {
   margin-top: 12px; padding: 14px; border-radius: 14px; text-align: center;
@@ -439,10 +443,16 @@ button.week-strip-day { color: #c4d6ea; }
 .flame-button { display: grid; place-items: center; }
 
 /* The flame with the number inside */
-.flame { width: 40px; height: 46px; flex: none; overflow: visible; }
-.flame.medium { width: 36px; height: 42px; }
-.flame.big { width: 74px; height: 86px; }
-.flame.huge { width: 92px; height: 106px; filter: drop-shadow(0 6px 18px rgba(255, 154, 31, 0.35)); }
+.flame {
+  --flame-size: calc(0.88 + 0.37 * var(--flame-growth, 0)); /* a new streak is small, 12 weeks is full grown */
+  width: calc(40px * var(--flame-size)); height: calc(46px * var(--flame-size)); flex: none; overflow: visible;
+}
+.flame.medium { width: calc(36px * var(--flame-size)); height: calc(42px * var(--flame-size)); }
+.flame.big { width: calc(74px * var(--flame-size)); height: calc(86px * var(--flame-size)); }
+.flame.huge { width: calc(92px * var(--flame-size)); height: calc(106px * var(--flame-size)); }
+.flame.lit { filter: drop-shadow(0 2px calc(4px + 10px * var(--flame-growth, 0)) rgba(255, 154, 31, 0.5)); }
+.flame-spark { fill: var(--flame-core); animation: spark-rise 2.1s ease-out infinite both; }
+@keyframes spark-rise { 0% { opacity: 0; transform: translateY(5px); } 35% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5px); } }
 .flame text { font: 700 11px "Barlow Semi Condensed", sans-serif; fill: #fff; stroke: none; }
 .flame .flame-edge { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.4; stroke-linejoin: round; }
 .flame.lit .flame-fill { fill: var(--flame); }
@@ -459,7 +469,7 @@ button.week-strip-day { color: #c4d6ea; }
 .flame.paused text { fill: var(--muted); }
 @keyframes flicker { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04, 0.98); } }
 @keyframes ember { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.6; } }
-@media (prefers-reduced-motion: reduce) { .flame.lit, .flame .flame-ember { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .flame.lit, .flame .flame-ember, .flame-spark { animation: none; } }
 
 /* Streak sheet */
 #info-sheet {
@@ -1007,7 +1017,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 /* Mon-Sun strip: ✓ only when logged or marked done; a planned day that passed empty is dim; D# under the day */
 .week-strip-tag { min-height: 12px; font-size: 10px; font-weight: 700; color: #c4d6ea; line-height: 1; }
 button.week-strip-day { padding: 0; background: none; border: 0; font: inherit; }
-.week-strip-day.is-marked .week-strip-dot { background: rgba(31, 163, 91, 0.25); border-color: #1fa35b; border-style: dashed; }
+.week-strip-day.is-marked .week-strip-dot { background: rgba(255, 255, 255, 0.24); }
 .week-strip-day.is-missed .week-strip-dot { opacity: 0.45; border-style: dashed; }
 .week-strip-day.is-done .week-strip-dot { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85); }
 
@@ -1273,18 +1283,14 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 
 /* Big numbers (Today "This week", History week headings) */
 .this-week-card { padding: 14px 14px 12px; }
-.totals-tiles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.totals-tile {
-  display: flex; flex-direction: column; align-items: center; padding: 10px 4px 8px; border-radius: 14px;
-  background: color-mix(in srgb, var(--tile-color) 13%, var(--card-inner));
-  border: 1px solid color-mix(in srgb, var(--tile-color) 26%, transparent);
-}
-.totals-tile b { font: 700 26px/1 "Barlow Semi Condensed", sans-serif; }
-.totals-tile small { margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-.totals-tiles.is-compact { display: flex; gap: 6px; }
-.totals-tiles.is-compact .totals-tile { flex-direction: row; align-items: baseline; gap: 4px; padding: 3px 8px; border-radius: 999px; }
-.totals-tiles.is-compact .totals-tile b { font-size: 15px; }
-.totals-tiles.is-compact .totals-tile small { margin: 0; font-size: 10px; letter-spacing: 0.04em; }
+.totals-tiles { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; }
+.totals-tile { display: flex; flex-direction: column; min-width: 0; }
+.totals-tile b { font: 700 32px/1 "Barlow Semi Condensed", sans-serif; white-space: nowrap; }
+.totals-tile small { margin-top: 3px; color: var(--muted); font-size: 14px; }
+.totals-tiles.is-compact { justify-content: flex-start; gap: 4px 14px; }
+.totals-tiles.is-compact .totals-tile { flex-direction: row; align-items: baseline; gap: 4px; }
+.totals-tiles.is-compact .totals-tile b { font-size: 21px; }
+.totals-tiles.is-compact .totals-tile small { margin: 0; font-size: 13px; font-family: "Barlow", sans-serif; font-weight: 400; }
 
 /* ---------- History ---------- */
 .activity-grid-wrap { display: flex; gap: 6px; margin-top: 14px; }
@@ -1319,7 +1325,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .workout-card .saved-workout-details-inner { padding: 0 14px 0 18px; }
 .workout-card.is-expanded .saved-workout-details { grid-template-rows: 1fr; }
 .workout-card .saved-workout-details .exercise-list { margin: 12px -14px 0 -18px; }
-.workout-card .stat-chip { background: color-mix(in srgb, var(--type-color) 10%, var(--card-inner)); }
 .felt-dots { display: inline-flex; gap: 3px; margin-left: auto; }
 .felt-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); }
 .felt-dots i.on { background: var(--type-color); }
@@ -1501,7 +1506,8 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 
 .recap-card { position: relative; }
 .recap-dismiss { position: absolute; top: 8px; right: 10px; color: var(--muted); padding: 4px 8px; }
-.recap-notes { display: flex; gap: 14px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+.recap-notes { display: flex; align-items: center; gap: 14px; margin-top: 4px; color: var(--muted); font-size: 14px; }
+.recap-notes button { margin-left: auto; min-height: 40px; padding: 0 6px; color: var(--blue); font-weight: 600; }
 
 /* ---------- Soft cheer on someone who worked out today ---------- */
 .glance-wrap { position: relative; flex: none; }
@@ -1612,13 +1618,18 @@ button.ring-button:active { transform: scale(0.86); transition-duration: 0.08s; 
 .week-bar.is-shown .week-bar-fill { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55); }
 
 /* ---------- Today: one card, one thing first ---------- */
-.today-card { padding: 0; border-color: transparent; border-radius: 24px; overflow: hidden; }
-.focus-card { padding: 20px 18px 18px; background: linear-gradient(180deg, color-mix(in srgb, var(--type-color) 16%, var(--card)), var(--card)); }
+.today-card { padding: 0; background: var(--card); border-color: transparent; border-radius: 24px; overflow: hidden; }
+.focus-card {
+  padding: 20px 18px 18px;
+  background:
+    radial-gradient(90% 100% at 100% 0%, color-mix(in srgb, var(--type-color) 30%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--type-color) 14%, var(--card)), var(--card));
+}
 .focus-card-main { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; }
 .focus-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.focus-card-text small { color: var(--soft-color); font-size: 15px; font-weight: 600; }
+.focus-card-text > small { color: var(--soft-color); font-size: 15px; font-weight: 600; }
 .focus-card-text strong { font-size: 32px; }
-.focus-card-text > span { color: var(--muted); font-size: 17px; }
+.focus-card-text .big-numbers { margin-top: 6px; }
 .focus-card-figure { flex: none; width: 104px; height: 104px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--type-color) 18%, transparent); }
 .focus-card-figure .figure { width: 78px; height: 78px; }
 .focus-card .done-edit-row { margin: 18px 0 0; }
@@ -1633,20 +1644,18 @@ button.ring-button:active { transform: scale(0.86); transition-duration: 0.08s; 
 .week-link-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
 .week-link-bar span { display: block; height: 100%; border-radius: 3px; background: var(--blue); }
 .week-link-count { color: var(--muted); font-weight: 400; }
+.week-link-count b { font: 700 22px/1 "Barlow Semi Condensed", sans-serif; color: var(--text); }
 .today-later-toggle { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 48px; color: var(--muted); font-size: 15px; }
 .today-later-chevron { transition: transform 0.3s var(--ease-out); }
 .today-later.is-expanded .today-later-chevron { transform: rotate(90deg); }
 
-.totals-tile b { font-size: 22px; white-space: nowrap; }
 .recap-card { margin-top: 14px; border-color: transparent; }
-.recap-card .totals-tiles.is-compact { flex-wrap: wrap; gap: 4px 16px; }
-.recap-card .totals-tiles.is-compact .totals-tile { padding: 0; border: 0; background: none; }
 
-/* The strip in the blue band: logged days solid white, everything else just an outline */
+/* The strip in the blue band: a logged day wears its sport's color, everything else is a faint dot */
 button.week-strip-day { font-size: 12px; font-weight: 600; }
 .week-strip-dot { border-color: transparent; background: rgba(255, 255, 255, 0.1); }
 .week-strip-day.is-planned .week-strip-dot { background: rgba(255, 255, 255, 0.24); }
-.week-strip-day.is-logged .week-strip-dot { background: rgba(255, 255, 255, 0.92); color: var(--header-band); }
+.week-strip-day.is-logged .week-strip-dot { background: rgba(255, 255, 255, 0.3); border-color: rgba(255, 255, 255, 0.75); background-origin: border-box; }
 .week-strip-day.is-today .week-strip-dot, .week-strip-day.is-picked .week-strip-dot { border-color: #fff; box-shadow: none; }
 .week-strip-day.is-missed .week-strip-dot { border-style: solid; }
 
@@ -1676,6 +1685,7 @@ button.week-strip-day { font-size: 12px; font-weight: 600; }
 .session-sheet-figure { align-self: center; width: 128px; height: 128px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--type-color) 18%, transparent); }
 .session-sheet-figure .figure { width: 98px; height: 98px; }
 .session-sheet h2 { margin-top: 16px; font-size: 30px; }
+.session-sheet-detail .big-numbers { justify-content: center; margin-top: 12px; }
 .session-sheet-detail { margin: 6px 0 18px; color: var(--muted); font-size: 18px; }
 .session-goal { padding: 14px 16px; border-radius: 16px; background: var(--card-inner); }
 .session-goal small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
@@ -1688,3 +1698,7 @@ button.week-strip-day { font-size: 12px; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   .today-card.is-fresh, .ring-button.just-tapped { animation: none; }
 }
+
+/* ---------- Share my week (week-share.js) ---------- */
+.share-week-button { display: block; min-height: 44px; margin: -6px auto 8px; }
+.week-share-image { display: block; width: auto; max-width: 100%; max-height: 60vh; margin: 36px auto 0; border-radius: 20px; }

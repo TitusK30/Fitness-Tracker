@@ -4,7 +4,7 @@
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, addDaysToDate } from "./dates.js";
-import { findGoalKind, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnit } from "./goals.js";
+import { findGoalKind, getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnit } from "./goals.js";
 import {
   getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
@@ -101,7 +101,7 @@ function buildPlanGoalCardHtml(goal) {
   const isChangeWaiting = Boolean(goal.planning.pendingChange) || goalBeingEditedInlineId === goal.id;
 
   return `
-    <div class="card goal-card plan-goal-card ${isOpen ? "is-expanded" : ""}" style="--goal-color:${goalKind.color}">
+    <div class="card goal-card plan-goal-card ${isOpen ? "is-expanded" : ""}" style="--goal-color:${getGoalColor(goal)}">
       <button class="goal-card-top goal-card-summary" data-plan-goal-action="toggle-open" data-goal-id="${goal.id}" aria-expanded="${isOpen}">
         ${buildFigureStageHtml(getGoalMoveId(goal))}
         <div class="goal-card-title">
@@ -227,7 +227,7 @@ export function getGoalSessionItems(centralDate, savedWorkoutsThatDay, { canLog 
       id: `goal:${goal.id}:${centralDate}`,
       name: getGoalSubjectName(goal),
       detail: `Goal · ${describeSessionTarget(goal, session.value)}`,
-      color: findGoalKind(goal.kind).color,
+      color: getGoalColor(goal),
       moveId: getGoalMoveId(goal),
       doneWorkout,
       logAttributes: canLog && !doneWorkout ? `data-plan-goal-action="log-session" data-goal-id="${goal.id}"` : "",
