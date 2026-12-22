@@ -1,6 +1,7 @@
 // The move picker: every move in a list with its stick figure, narrowed by search and the filter sheet.
 // Used to pick an exercise in a workout and to pick the lift for a goal. The Exercises tab uses the same filter sheet.
 import { data, saveData } from "./store.js";
+import { buildIconSvg } from "./icons.js";
 import { MOVES, findMove, buildFigureSvg, findMoveIdForExercise } from "./figures.js";
 import { listLastTimeSets, describeLastTime } from "./lift-hints.js";
 import { buzz } from "./haptics.js";
@@ -229,7 +230,7 @@ function buildPickerRowHtml(exerciseName, moveId, subtitle) {
     <button type="button" class="picker-row" data-pick-name="${escapeHtml(exerciseName)}" data-pick-move="${moveId}">
       <span class="figure-stage small">${buildFigureSvg(moveId, { isStill: true })}</span>
       <span class="exercise-row-text"><strong>${escapeHtml(exerciseName)}</strong><span class="muted">${escapeHtml(subtitle)}</span></span>
-      <span class="picker-plus">+</span>
+      <span class="picker-plus">${buildIconSvg("plus")}</span>
     </button>`;
 }
 
@@ -275,7 +276,7 @@ element("move-picker").addEventListener("click", (event) => {
     // A quick wiggle so you see the figure move before the sheet closes.
     pickerRow.querySelector("svg")?.removeAttribute("data-still");
     pickerRow.classList.add("is-picked");
-    pickerRow.querySelector(".picker-plus").textContent = "✓";
+    pickerRow.querySelector(".picker-plus").innerHTML = buildIconSvg("check");
     if (pickerOptions.isMultiPick) { pickMove(pickerRow.dataset.pickName, pickerRow.dataset.pickMove); return; }
     setTimeout(() => pickMove(pickerRow.dataset.pickName, pickerRow.dataset.pickMove), 260);
     return;

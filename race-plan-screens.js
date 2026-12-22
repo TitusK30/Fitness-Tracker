@@ -2,6 +2,9 @@
 // forecast, today's sessions for the Today tab, the setup sheet, and the recovery tap in the log sheet.
 // All the math is in race-plan.js; rows, rings and the details sheet are in session-list.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
+import { buildIconSvg } from "./icons.js";
+import { openInfoSheet } from "./sheets.js";
+import { turnPage } from "./swipe-pages.js";
 import { data, SPORT_COLORS } from "./store.js";
 import { getSwimUnit, toShownSwim, toStoredSwim, toShownSwimPace } from "./units.js";
 import { getTodayCentralDate, getCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
@@ -165,6 +168,20 @@ export function showCurrentRaceWeek() {
   viewedWeekNumber = null;
 }
 
+// Swiping sideways on the race plan turns the week (swipe-pages.js).
+export const RACE_WEEK_TURNER = {
+  partSelector: ".tab-body",
+  canTurn(step) {
+    const weeks = getEffectiveWeeks(data.racePlan);
+    const nextWeekNumber = getShownWeekNumber(weeks) + step;
+    return nextWeekNumber >= 1 && nextWeekNumber <= weeks.length;
+  },
+  turn(step) {
+    viewedWeekNumber = getShownWeekNumber(getEffectiveWeeks(data.racePlan)) + step;
+    redrawCurrentTab();
+  },
+};
+
 // For the blue band: "Olympic tri · 121 days", and done / planned for the week on screen.
 export function getRaceHeader() {
   const racePlan = data.racePlan;
@@ -271,7 +288,7 @@ export function buildRaceDayFoldHtml() {
     bodyHtml: `
       ${buildProjectionHtml(racePlan)}
       ${buildWeekBarsHtml(weeks, getCurrentWeekNumber(racePlan), getShownWeekNumber(weeks))}
-      <div class="fold-buttons"><button class="pill-button" data-race-action="open-setup">✎ Edit plan</button></div>`,
+      <div class="fold-buttons"><button class="pill-button" data-race-action="open-setup">${buildIconSvg("edit")} Edit plan</button></div>`,
   });
 }
 
@@ -352,6 +369,7 @@ export function getRaceToday() {
     items: [...usualToday, ...doneToday].map(makeItem),
     nextItem: nextSession ? makeItem(nextSession) : null,
     isWeekDone,
+    weekCounts: { doneCount: weekProgress.doneSessionCount, totalCount: weekProgress.requiredSessionCount },
     weekLinkHtml: buildWeekLinkHtml(weekProgress.doneSessionCount, weekProgress.requiredSessionCount),
   };
 }
@@ -377,7 +395,7 @@ export function countSavedWorkoutInRaceWeek(savedWorkoutId) {
 let raceCheckDraft = {};
 
 const CHECK_ROWS = [
-  { key: "recovery", icon: "🔋", choices: [["good", "Good"], ["ok", "OK"], ["poor", "Poor"]] },
+  { key: "recovery", icon: buildIconSvg("battery"), choices: [["good", "Good"], ["ok", "OK"], ["poor", "Poor"]] },
 ];
 
 function drawRaceCheckFields() {
@@ -453,24 +471,24 @@ function drawRaceSetup() {
 
   const whenHtml = isImported ? `
     <div class="card race-readout">
-      <span>🏁 ${new Date(`${raceDraft.raceDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" })}</span>
+      <span>${buildIconSvg("flag")} ${new Date(`${raceDraft.raceDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" })}</span>
       <span>${RACE_TYPES[raceDraft.raceType].label} · ${totalWeeks} wk · 5 days</span>
     </div>` : `
     <div class="chips three">${raceTypeTilesHtml}</div>
-    <p class="sheet-label">🏁 Race day</p>
+    <p class="sheet-label">${buildIconSvg("flag")} Race day</p>
     <div class="deadline-chips">
-      <label class="date-chip selected">📅 ${formatShortDate(raceDraft.raceDate)}
+      <label class="date-chip selected">${buildIconSvg("calendar")} ${formatShortDate(raceDraft.raceDate)}
         <input type="date" id="race-date-input" min="${addDaysToDate(raceDraft.startDate, 20)}" value="${raceDraft.raceDate}"></label>
     </div>
     <p class="deadline-readout">${totalWeeks} weeks <span>from ${formatShortDate(raceDraft.startDate)}</span></p>
-    <p class="sheet-label">📅 Days a week</p>
+    <p class="sheet-label">${buildIconSvg("calendar")} Days a week</p>
     <div class="goal-picker">${[3, 4, 5, 6].map((days) => `<button type="button" class="${raceDraft.daysPerWeek === days ? "on" : ""}" data-race-action="pick-days" data-days="${days}">${days}</button>`).join("")}</div>`;
 
   const goalSplits = raceDraft.goalMinutes ? getGoalSplits(raceDraft.raceType, raceDraft.goalMinutes) : null;
   const goalHtml = `
     <div class="segmented">
-      <button type="button" class="${raceDraft.goalMinutes ? "" : "selected"}" data-race-action="pick-goal" data-goal="finish">🏁 Finish</button>
-      <button type="button" class="${raceDraft.goalMinutes ? "selected" : ""}" data-race-action="pick-goal" data-goal="time">⏱ Time</button>
+      <button type="button" class="${raceDraft.goalMinutes ? "" : "selected"}" data-race-action="pick-goal" data-goal="finish">${buildIconSvg("flag")} Finish</button>
+      <button type="button" class="${raceDraft.goalMinutes ? "selected" : ""}" data-race-action="pick-goal" data-goal="time">${buildIconSvg("clock")} Time</button>
     </div>
     ${raceDraft.goalMinutes ? `
       <div class="big-stepper race-goal-stepper">
@@ -504,14 +522,14 @@ function drawRaceSetup() {
 
   const shortBuildWarnings = isImported ? [] : buildWeekRowsFromAnswers(raceDraft).warnings;
   const warningNames = { swimYards: "swim", bikeMiles: "ride", longRunMiles: "long run", easyRunMiles: "easy run", brickMinutes: "brick" };
-  const shortBuildHtml = shortBuildWarnings.length ? `<div class="plan-warning"><span>⚠️ Short build: ${[...new Set(shortBuildWarnings.map((name) => warningNames[name]))].join(", ")} peak lower</span></div>` : "";
+  const shortBuildHtml = shortBuildWarnings.length ? `<div class="plan-warning"><span>${buildIconSvg("warning")} Short build: ${[...new Set(shortBuildWarnings.map((name) => warningNames[name]))].join(", ")} peak lower</span></div>` : "";
 
   element("race-sheet-body").innerHTML = `
     ${whenHtml}
     ${buildWeekdayPickerHtml()}
-    <p class="sheet-label">🎯 Goal</p>
+    <p class="sheet-label">${buildIconSvg("target")} Goal</p>
     ${goalHtml}
-    <p class="sheet-label">📍 Where you are now</p>
+    <p class="sheet-label">${buildIconSvg("pin")} Where you are now</p>
     ${startingPointHtml}
     ${shortBuildHtml}
     <p class="sheet-label">Preview</p>
@@ -531,7 +549,7 @@ function buildWeekdayPickerHtml() {
       </button>`;
   }).join("");
   return `
-    <p class="sheet-label">📅 Usual days ${pickedWeekdays.length === daysPerWeek ? "" : `<span class="race-pick-warn">${pickedWeekdays.length}/${daysPerWeek}</span>`}</p>
+    <p class="sheet-label">${buildIconSvg("calendar")} Usual days ${pickedWeekdays.length === daysPerWeek ? "" : `<span class="race-pick-warn">${pickedWeekdays.length}/${daysPerWeek}</span>`}</p>
     <div class="weekday-chips">${chipsHtml}</div>`;
 }
 
@@ -574,16 +592,13 @@ element("race-sheet-body").addEventListener("number-typed", (event) => {
 // ============================================================
 
 function openSafetySheet() {
-  const infoSheet = element("info-sheet");
-  infoSheet.querySelector(".info-sheet-body").innerHTML = `
-    <h2 class="display-title">Safety</h2>
+  openInfoSheet("Safety", `
     <div class="race-safety-list">
-      <p><b>🛑 Stop</b> for chest pain, fainting, dizziness, unusual breathlessness, or palpitations that won't settle.</p>
-      <p><b>🚑 Call 911</b> for severe or sudden symptoms.</p>
-      <p><b>↻ Missed days</b> are never doubled up.</p>
+      <p><b>Stop</b> for chest pain, fainting, dizziness, unusual breathlessness, or palpitations that won't settle.</p>
+      <p><b>Call 911</b> for severe or sudden symptoms.</p>
+      <p><b>Missed days</b> are never doubled up.</p>
       <p class="muted">A training aid, not medical advice. Your doctor's limits come first.</p>
-    </div>`;
-  infoSheet.hidden = false;
+    </div>`);
 }
 
 
@@ -653,6 +668,7 @@ document.addEventListener("click", (event) => {
   }
 
   // Card taps redraw the tab.
+  if (raceAction === "show-week" && actionButton.matches(".week-nav-arrow")) { turnPage(RACE_WEEK_TURNER, actionButton.getAttribute("aria-label") === "Week after" ? 1 : -1); return; }
   if (raceAction === "show-week") {
     viewedWeekNumber = Number(actionButton.dataset.week);
     window.scrollTo({ top: 0, behavior: "smooth" }); // from the week bars further down

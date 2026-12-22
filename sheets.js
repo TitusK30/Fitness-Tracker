@@ -2,6 +2,8 @@
 //   1. While any popup is open, the page behind it is frozen (it can't scroll).
 //   2. Each popup gets a drag bar at the top. Tap it, or drag it down, to close.
 //   3. Scrolling inside a popup never closes it and never scrolls the page.
+//   4. A row you tap grows into its detail page, and closing shrinks it back into the row.
+//      Anything else slides up, and slides down again.
 // Closing always goes through the popup's own close button, so each popup's own
 // clean-up code still runs.
 
@@ -105,7 +107,7 @@ function addDragBar(popup) {
     movingElement.style.transform = "";
   }
 
-  function closePopupWithSlide() {
+  popup.closeWithSlide = function closePopupWithSlide() {
     const easing = `${SLIDE_AWAY_MILLISECONDS}ms cubic-bezier(0.4, 0, 1, 1)`;
     movingElement.style.transition = `transform ${easing}`;
     movingElement.style.transform = "translate3d(0, 100%, 0)";
@@ -121,7 +123,7 @@ function addDragBar(popup) {
         element.style.opacity = "";
       }
     }, SLIDE_AWAY_MILLISECONDS);
-  }
+  };
 
   function startDrag(event) {
     startedOnDragBar = dragBar.contains(event.target);
@@ -156,7 +158,7 @@ function addDragBar(popup) {
     dragStartY = null;
     const wasTapOnDragBar = startedOnDragBar && totalMovement < MOVEMENT_THAT_IS_STILL_A_TAP;
     const pulledFarOrFast = finalPull > DRAG_DISTANCE_THAT_CLOSES || (finalPull > 20 && downwardSpeed > FLICK_SPEED_THAT_CLOSES);
-    if (wasTapOnDragBar || pulledFarOrFast) closePopupWithSlide();
+    if (wasTapOnDragBar || pulledFarOrFast) popup.closeWithSlide();
     else springBack();
   }
 
@@ -175,3 +177,127 @@ function addDragBar(popup) {
 }
 
 POPUPS.forEach(addDragBar);
+
+
+// ------------------------------------------------------------
+// 3. The shared detail page (#info-sheet): a title, then whatever the screen hands over
+// ------------------------------------------------------------
+
+const infoSheet = document.getElementById("info-sheet");
+
+export function openInfoSheet(title, innerHtml) {
+  const isAlreadyOpen = !infoSheet.hidden;
+  document.getElementById("info-sheet-title").textContent = title;
+  infoSheet.querySelector(".info-sheet-body").innerHTML = innerHtml;
+  if (!isAlreadyOpen) infoSheet.querySelector(".move-sheet-panel").scrollTop = 0;
+  infoSheet.hidden = false;
+}
+
+
+// ------------------------------------------------------------
+// 4. Rows grow into their detail page
+// ------------------------------------------------------------
+// The panel starts exactly over the tapped row (clipped to its size) and opens up to its own spot.
+// The row's figure flies to the big figure. Closing plays the same thing backwards.
+
+const THINGS_THAT_GROW = ".session-row, .focus-card, .move-tile, .exercise-row, .goal-mini, .my-week-card, .flame-button, .crew-member, .glance-person";
+const SMALL_FIGURES = ".soft-figure, .focus-card-figure, .figure-stage, .goal-ring, .goal-mini-ring, .avatar";
+const BIG_FIGURES = ".session-sheet-figure, #move-sheet-figure, .member-hero .avatar, .streak-hero .flame";
+const GROW_TIMING = { duration: 360, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+const SHRINK_TIMING = { duration: 280, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+
+const isMotionReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let tappedThing = null;         // what the finger just tapped, until the tap is over
+const thingsOpened = new Map(); // popup -> { thing, rowId } it grew out of
+
+window.addEventListener("click", (event) => {
+  tappedThing = event.target.closest?.(THINGS_THAT_GROW) ?? null;
+  setTimeout(() => { tappedThing = null; });
+}, { capture: true });
+
+const isOnScreen = (rectangle) => rectangle.width > 0 && rectangle.bottom > 0 && rectangle.top < innerHeight;
+
+// The row may have been redrawn while its page was open, so it is looked up again by its id.
+function findThing({ thing, rowId }) {
+  if (thing.isConnected) return thing;
+  return rowId ? document.querySelector(`[data-row-id="${CSS.escape(rowId)}"]`) : null;
+}
+
+function playGrow(panel, thing, timing, isShrinking) {
+  const rowBox = thing.getBoundingClientRect();
+  const panelBox = panel.getBoundingClientRect();
+  const lift = rowBox.top - panelBox.top;
+  const cutRight = Math.max(panelBox.right - rowBox.right, 0);
+  const cutBottom = Math.max(panelBox.height - rowBox.height, 0);
+  const cutLeft = Math.max(rowBox.left - panelBox.left, 0);
+  const play = (element, rowLook, pageLook) => element.animate(isShrinking ? [pageLook, rowLook] : [rowLook, pageLook], { ...timing, fill: "both" });
+
+  const animations = [play(panel,
+    { transform: `translateY(${lift}px)`, clipPath: `inset(0px ${cutRight}px ${cutBottom}px ${cutLeft}px round 20px)`, opacity: 1 },
+    { transform: "translateY(0px)", clipPath: "inset(0px 0px 0px 0px round 24px)", opacity: 1 })];
+
+  const smallFigure = thing.matches(SMALL_FIGURES) ? thing : thing.querySelector(SMALL_FIGURES);
+  const bigFigure = panel.querySelector(BIG_FIGURES);
+  if (smallFigure && bigFigure) {
+    const from = smallFigure.getBoundingClientRect();
+    const to = bigFigure.getBoundingClientRect();
+    const moveX = from.left + from.width / 2 - (to.left + to.width / 2);
+    const moveY = from.top + from.height / 2 - (to.top + to.height / 2 + lift);
+    animations.push(play(bigFigure, { transform: `translate(${moveX}px, ${moveY}px) scale(${from.height / to.height})` }, { transform: "none" }));
+  }
+  for (const part of panel.querySelectorAll(".drag-bar, .picker-header, .info-sheet-body > *, .session-sheet > *, .move-sheet-panel > *")) {
+    if (part.contains(bigFigure)) continue;
+    animations.push(part.animate(isShrinking ? [{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: timing.duration, fill: "both" }));
+  }
+  return animations;
+}
+
+function growWhenOpened(popup) {
+  const overlay = document.getElementById(popup.overlayId);
+  const panel = overlay.querySelector(popup.movingPartSelector);
+  new MutationObserver(() => {
+    if (overlay.hidden) { thingsOpened.delete(popup); panel.style.animation = ""; return; }
+    if (!tappedThing || isMotionReduced() || !isOnScreen(tappedThing.getBoundingClientRect())) return;
+    thingsOpened.set(popup, { thing: tappedThing, rowId: tappedThing.dataset.rowId ?? tappedThing.closest("[data-row-id]")?.dataset.rowId });
+    panel.style.animation = "none"; // instead of the usual slide up
+    const animations = playGrow(panel, tappedThing, GROW_TIMING, false);
+    animations[0].finished.then(() => animations.forEach((animation) => animation.cancel())).catch(() => {});
+  }).observe(overlay, { attributes: true, attributeFilter: ["hidden"] });
+}
+POPUPS.filter((popup) => ["info-sheet", "move-sheet"].includes(popup.overlayId)).forEach(growWhenOpened);
+
+// The ✕ and the dim area around a popup: play the way out first, then really close it.
+function closeNicely(popup) {
+  const overlay = document.getElementById(popup.overlayId);
+  const opened = thingsOpened.get(popup);
+  const thing = opened && findThing(opened);
+  if (!thing || !isOnScreen(thing.getBoundingClientRect())) { popup.closeWithSlide(); return; }
+  const animations = playGrow(overlay.querySelector(popup.movingPartSelector), thing, SHRINK_TIMING, true);
+  const fade = overlay.animate([{ backgroundColor: getComputedStyle(overlay).backgroundColor, backdropFilter: "blur(4px)" }, { backgroundColor: "transparent", backdropFilter: "blur(0px)" }], { ...SHRINK_TIMING, fill: "both" });
+  setTimeout(() => {
+    overlay.querySelector(popup.closeButtonSelector).click();
+    [...animations, fade].forEach((animation) => animation.cancel());
+  }, SHRINK_TIMING.duration);
+}
+
+let popupOnItsWayOut = null;
+let whereFingerWentDown = null; // a finger that pressed a row before its menu opened isn't a tap on the dim area
+document.addEventListener("pointerdown", (event) => { whereFingerWentDown = event.target; }, { capture: true });
+
+window.addEventListener("click", (event) => {
+  if (!event.isTrusted || isMotionReduced()) return; // the click that really closes it comes from the code above
+  const popup = POPUPS.find(({ overlayId, movingPartSelector, closeButtonSelector }) => {
+    const overlay = document.getElementById(overlayId);
+    if (overlay.hidden || !overlay.contains(event.target)) return false;
+    const isDimArea = movingPartSelector && event.target === overlay && whereFingerWentDown === overlay;
+    return overlay === popupOnItsWayOut || isDimArea || event.target.closest(closeButtonSelector);
+  });
+  if (!popup) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const overlay = document.getElementById(popup.overlayId);
+  if (overlay === popupOnItsWayOut) return;
+  popupOnItsWayOut = overlay;
+  setTimeout(() => { popupOnItsWayOut = null; }, SHRINK_TIMING.duration);
+  closeNicely(popup);
+}, { capture: true });

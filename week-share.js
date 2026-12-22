@@ -6,7 +6,8 @@ import { data, getWorkoutLook } from "./store.js";
 import { getCentralDate, addDaysToDate } from "./dates.js";
 import { getMyProfile, isSharingDetails } from "./crew.js";
 import { addUpWorkouts, formatMinutesShort } from "./week-stats.js";
-import { getMyPersonalStreak, openInfoSheet, FLAME_PATH, FLAME_CORE_PATH } from "./crew-screens.js";
+import { openInfoSheet } from "./sheets.js";
+import { getMyPersonalStreak, FLAME_PATH, FLAME_CORE_PATH } from "./crew-screens.js";
 
 const IMAGE_WIDTH = 1080;
 const IMAGE_HEIGHT = 1350;
@@ -180,9 +181,9 @@ async function openWeekShareSheet(mondayDate) {
   shareableFile = new File([imageBlob], `my-week-${mondayDate}.png`, { type: "image/png" });
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = URL.createObjectURL(imageBlob);
-  openInfoSheet(`
+  openInfoSheet("My week", `
     <img class="week-share-image" src="${previewUrl}" alt="Picture of my week">
-    <button class="primary-button" data-week-share="send">Share</button>`);
+    <div class="popup-bar"><button class="primary-button" data-week-share="send">Share</button></div>`);
 }
 
 async function sendWeekImage() {

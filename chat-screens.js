@@ -2,6 +2,7 @@
 // Chats are kept on this phone only. A reply that changed something has an Undo.
 // Two views: the conversation, and the list of old chats.
 import { buildHeaderBandHtml, logWorkoutFromChat, redrawCurrentTab } from "./app.js";
+import { buildIconSvg } from "./icons.js";
 import { canListen, isListening, startListening, stopListening } from "./voice-input.js";
 import {
   getChatKey, setChatKey, getChatModel, loadChats, saveChats, makeChatTitle, askModel, runActions, runConfirmedAction, setUpTools,
@@ -17,10 +18,10 @@ let animatedMessageCount = 0;        // bubbles before this index have already p
 const undoFunctions = new Map();     // undoId -> function (latest reply only, this visit only: an older Undo would also wipe newer changes)
 
 const SUGGESTIONS = [
-  ["🏃", "Log a run", "I just ran 3 miles in 30 minutes, log it"],
-  ["💪", "Build a workout", "Build me a push workout focused on strength"],
-  ["🏁", "Race check", "How are my race times and what do I need to improve?"],
-  ["📅", "Plan my week", "Help me plan my training week"],
+  [buildIconSvg("check"), "Log a run", "I just ran 3 miles in 30 minutes, log it"],
+  [buildIconSvg("template"), "Build a workout", "Build me a push workout focused on strength"],
+  [buildIconSvg("flag"), "Race check", "How are my race times and what do I need to improve?"],
+  [buildIconSvg("calendar"), "Plan my week", "Help me plan my training week"],
 ];
 
 const ICONS = {
@@ -64,13 +65,13 @@ function describeAge(isoTime) {
 
 function buildResultsHtml(message, messageIndex) {
   const resultsHtml = (message.results ?? []).map((result, resultIndex) => {
-    if (result.problem) return `<div class="agent-result is-problem">⚠ ${escapeHtml(result.problem)}</div>`;
+    if (result.problem) return `<div class="agent-result is-problem">${buildIconSvg("warning")} ${escapeHtml(result.problem)}</div>`;
     if (result.summary) return `<div class="agent-result"><span class="agent-result-check">${icon("check")}</span>${escapeHtml(result.summary)}</div>`;
     return `<div class="agent-result is-pending"><span>${escapeHtml(result.label)}</span>
       <button class="small-button" data-chat-action="confirm" data-message="${messageIndex}" data-result="${resultIndex}">Do it</button></div>`;
   }).join("");
   const undoHtml = message.undoId && undoFunctions.has(message.undoId)
-    ? `<button class="agent-undo" data-chat-action="undo" data-message="${messageIndex}">↩ Undo</button>` : "";
+    ? `<button class="agent-undo" data-chat-action="undo" data-message="${messageIndex}">${buildIconSvg("undo")} Undo</button>` : "";
   return resultsHtml + undoHtml;
 }
 

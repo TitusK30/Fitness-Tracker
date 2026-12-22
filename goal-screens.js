@@ -1,6 +1,7 @@
 // The Goals tab (goals, awards, records), the goal builder sheet, and the goal strip on Today and Plan.
 // Tap-first: tiles, chips, steppers and a date picker. The only typing is optional.
 import { data, saveData, getAllActivityTypes, findActivityType, isSwimType, POOL_LAP_YARDS } from "./store.js";
+import { buildIconSvg, buildActionRowHtml } from "./icons.js";
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
@@ -14,18 +15,19 @@ import { openMovePicker } from "./move-picker.js";
 import { spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart } from "./plan-progression.js";
 import { buildStartingPointHtml, readStartingPointTap, readStartingPointTyped } from "./starting-point.js";
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
-import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab } from "./app.js";
-import { popConfetti, showCheerWord } from "./crew-screens.js";
+import { buildHeaderBandHtml, buildFigureStageHtml, redrawCurrentTab, celebrateSavedChange, takeWeekSnapshot } from "./app.js";
+import { openInfoSheet } from "./sheets.js";
+import { buildInfoRowHtml, buildBigNumbersHtml } from "./session-list.js";
+import { buildRingAttributes } from "./ring-animation.js";
+import { setRowActionsFinder } from "./row-gestures.js";
 import { deleteWithUndo } from "./trash.js";
-import { buildBestsViewHtml, buildBodyViewHtml, buildRaceForecastHtml, takeNewBestCheer } from "./insights-screens.js";
+import { buildBestsViewHtml, buildRaceForecastHtml, takeNewBests } from "./insights-screens.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
 const GRAY = "#5b6b78";
 
-let goalsTabView = "goals"; // "goals", "awards", "bests" or "body"
-const openGoalIds = new Set();     // goal cards opened to show checkpoints and dates
-const openAwardNames = new Set();  // award cards opened to show every medal
+let goalsTabView = "goals"; // "goals", "awards" or "bests"
 let isShowingDoneGoals = false;
 let goalDraft = null;       // the goal being built in the sheet
 let goalBeingEditedId = null;
@@ -84,7 +86,7 @@ function describeGoalConditions(goal) {
 }
 
 function getScopeTag(goal) {
-  if (goal.planning) return "📅 Plan";
+  if (goal.planning) return "On plan";
   if (goal.kind === "farther" || goal.kind === "time") return goal.scope === "total" ? "Total" : "One go";
   if (goal.kind === "showup") return goal.scope === "total" ? "Total" : `${goal.perWeek}×/wk`;
   return "";
@@ -95,6 +97,10 @@ function getScopeTag(goal) {
 // Goals tab
 // ============================================================
 
+export function showGoalsView(view) {
+  goalsTabView = view;
+}
+
 export function drawGoalsTab() {
   const earnedMedalCount = getEarnedAwardKeys().length;
   const viewSwitchHtml = `
@@ -102,12 +108,11 @@ export function drawGoalsTab() {
       <button class="${goalsTabView === "goals" ? "selected" : ""}" data-goal-action="switch-view" data-view="goals">Goals</button>
       <button class="${goalsTabView === "awards" ? "selected" : ""}" data-goal-action="switch-view" data-view="awards">Awards</button>
       <button class="${goalsTabView === "bests" ? "selected" : ""}" data-goal-action="switch-view" data-view="bests">Bests</button>
-      <button class="${goalsTabView === "body" ? "selected" : ""}" data-goal-action="switch-view" data-view="body">Body</button>
     </div>`;
   const medalCountHtml = `<button class="medal-count" data-goal-action="switch-view" data-view="awards">${buildMedalIconSvg()}<b>${earnedMedalCount}</b></button>`;
   return `
     ${buildHeaderBandHtml("Goals", "", medalCountHtml, viewSwitchHtml)}
-    <div class="tab-body">${{ goals: () => buildRaceForecastHtml() + buildGoalListHtml(), awards: buildAwardsHtml, bests: buildBestsViewHtml, body: buildBodyViewHtml }[goalsTabView]()}</div>`;
+    <div class="tab-body">${{ goals: () => buildRaceForecastHtml() + buildGoalListHtml(), awards: buildAwardsHtml, bests: buildBestsViewHtml }[goalsTabView]()}</div>`;
 }
 
 function buildMedalIconSvg() {
@@ -127,80 +132,93 @@ function buildGoalListHtml() {
         <button class="primary-button" data-goal-action="new-goal">+ New goal</button>
       </div>`;
   }
+  const buildRowsHtml = (someGoals) => `<div class="card session-card">${someGoals.map(buildGoalRowHtml).join("")}</div>`;
   return `
-    ${activeGoals.map((goal) => buildGoalCardHtml(goal)).join("")}
+    ${activeGoals.length ? buildRowsHtml(activeGoals) : ""}
     <button class="add-workout-button" data-goal-action="new-goal">+ New goal</button>
     ${doneGoals.length ? `
       <button class="done-goals-toggle ${isShowingDoneGoals ? "is-open" : ""}" data-goal-action="toggle-done-goals">
-        <span>🏆 Done</span><b>${doneGoals.length}</b><span class="chevron">›</span>
+        <span>Done</span><b>${doneGoals.length}</b><span class="chevron">›</span>
       </button>
-      ${isShowingDoneGoals ? doneGoals.map((goal) => buildGoalCardHtml(goal)).join("") : ""}` : ""}`;
+      ${isShowingDoneGoals ? buildRowsHtml(doneGoals) : ""}` : ""}`;
 }
 
-// One goal, folded: progress ring around its figure, the name, "now / target", and days left.
-// Tap to open: the track with checkpoints, dates, conditions, Edit and Delete.
-function buildGoalCardHtml(goal, { isPreview = false } = {}) {
-  const goalKind = findGoalKind(goal.kind);
+// One goal on one line: a ring filling around its figure, the name, "150 / 185 lb", and the days left.
+// Tap it for its page: the track with checkpoints, the dates, Edit and Delete.
+function buildGoalRowHtml(goal) {
   const progress = getGoalProgress(goal);
   const isCompleted = Boolean(goal.completedDate) || progress.isDone;
-  const scopeTag = getScopeTag(goal);
-  const isOpen = isPreview || openGoalIds.has(goal.id);
+  const daysLeftHtml = isCompleted ? `<b class="goal-days done">✓</b>`
+    : progress.daysLeft == null ? `<span class="chevron">›</span>`
+    : `<b class="goal-days ${progress.paceState}">${progress.daysLeft < 0 ? "Past" : `${progress.daysLeft}<small>${progress.daysLeft === 1 ? "day" : "days"}</small>`}</b>`;
+  return buildInfoRowHtml({
+    name: getGoalSubjectName(goal), detailHtml: buildGoalNumbersHtml(goal, progress), color: getGoalColor(goal),
+    figureHtml: buildGoalRingHtml(goal, progress, isCompleted), rightHtml: daysLeftHtml,
+    rowId: `goal-row:${goal.id}`, attributes: `data-goal-action="open-goal" data-goal-id="${goal.id}"`,
+  });
+}
 
-  const statusHtml = isCompleted
-    ? `<span class="goal-status done">✓</span>`
-    : progress.daysLeft != null ? `<span class="goal-status ${progress.paceState}">${progress.daysLeft < 0 ? "Past" : `${progress.daysLeft}d`}</span>` : "";
+function buildGoalNumbersHtml(goal, progress) {
+  if (goal.kind === "faster") return `<b>${formatGoalValue(goal, progress.current)}</b> → ${escapeHtml(describeGoalTarget(goal))}`;
+  if (goal.kind === "showup" && goal.scope === "week") return `<b>${progress.current ?? 0}</b> / ${progress.target} wk at ${goal.perWeek}×`;
+  return `<b>${formatGoalValue(goal, progress.current ?? 0)}</b> / ${formatGoalValue(goal, progress.target)} ${progress.unit}`;
+}
 
-  const numbersHtml = goal.kind === "faster"
-    ? `<b>${formatGoalValue(goal, progress.current)}</b><span>→ ${describeGoalTarget(goal)}</span>`
-    : goal.kind === "showup" && goal.scope === "week"
-      ? `<b>${progress.current ?? 0}</b><span>/ ${progress.target} wk at ${goal.perWeek}×</span>`
-      : `<b>${formatGoalValue(goal, progress.current ?? 0)}</b><span>/ ${formatGoalValue(goal, progress.target)} ${progress.unit}</span>`;
-  const conditionTagsHtml = describeGoalConditions(goal).map((conditionText) => `<span class="goal-condition-tag">${conditionText}</span>`).join("");
+function buildGoalRingHtml(goal, progress, isCompleted) {
+  const ringLength = 2 * Math.PI * 27;
+  const shareDone = isCompleted ? 1 : progress.fraction;
+  return `
+    <span class="goal-ring" style="--goal-color:${getGoalColor(goal)}">
+      <svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" class="ring-track"/>
+        ${shareDone ? `<circle cx="30" cy="30" r="27" class="goal-ring-fill" ${goal.id ? buildRingAttributes(`goal:${goal.id}`, shareDone) : ""} stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}</svg>
+      ${buildFigureSvg(getGoalMoveId(goal), { isStill: true })}
+    </span>`;
+}
 
+// The goal's page (and the preview while you build one): numbers, track, checkpoints, dates.
+function buildGoalDetailsHtml(goal) {
+  const progress = getGoalProgress(goal);
+  const isCompleted = Boolean(goal.completedDate) || progress.isDone;
+  const tags = [findGoalKind(goal.kind).label, getScopeTag(goal), ...describeGoalConditions(goal),
+    !isCompleted && progress.daysLeft != null && (progress.daysLeft < 0 ? "Past its date" : `${progress.daysLeft} days left`)].filter(Boolean);
   const checkpointChipsHtml = progress.checkpoints.map((checkpoint) => `
     <span class="checkpoint-chip ${checkpoint.isHit ? "hit" : ""}">
       <i></i>${formatGoalValue(goal, checkpoint.value)}${checkpoint.date ? `<small>${formatShortDate(checkpoint.date)}</small>` : ""}
     </span>`).join("");
-
-  const buttonsHtml = isPreview ? "" : `
-    <div class="goal-card-actions">
-      <button class="pill-button" data-goal-action="edit-goal" data-goal-id="${goal.id}">✎ Edit</button>
-      <button class="pill-button danger-text" data-goal-action="delete-goal" data-goal-id="${goal.id}">Delete</button>
-    </div>`;
-
-  const ringCircumference = 2 * Math.PI * 27;
-  const filledLength = ringCircumference * (isCompleted ? 1 : progress.fraction);
-  const ringHtml = `
-    <span class="goal-ring">
-      <svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" class="ring-track"/>
-        ${filledLength ? `<circle cx="30" cy="30" r="27" class="goal-ring-fill" stroke-dasharray="${filledLength} ${ringCircumference}"/>` : ""}</svg>
-      ${buildFigureSvg(getGoalMoveId(goal), { isStill: true })}
-    </span>`;
-
   return `
-    <div class="card goal-card ${isCompleted ? "is-done" : ""} ${isOpen ? "is-expanded" : ""}" style="--goal-color:${getGoalColor(goal)}">
-      <button class="goal-card-top goal-card-summary" ${isPreview ? "" : `data-goal-action="toggle-goal" data-goal-id="${goal.id}"`} aria-expanded="${isOpen}">
-        ${ringHtml}
-        <div class="goal-card-title">
-          <strong>${escapeHtml(getGoalSubjectName(goal))}</strong>
-          <span class="goal-numbers small">${numbersHtml}</span>
-        </div>
-        ${statusHtml}
-        ${isPreview ? "" : `<span class="chevron goal-chevron">›</span>`}
-      </button>
-      <div class="goal-details"><div class="goal-details-inner">
-        <span class="goal-tags"><span class="goal-kind-tag">${goalKind.label}</span>${scopeTag ? `<span class="goal-scope-tag">${scopeTag}</span>` : ""}${conditionTagsHtml}</span>
-        ${buildGoalTrackHtml(progress, isCompleted)}
-        ${checkpointChipsHtml ? `<div class="checkpoint-chips">${checkpointChipsHtml}</div>` : ""}
-        ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
-        ${buttonsHtml}
-      </div></div>
+    <div class="goal-page" style="--goal-color:${getGoalColor(goal)}">
+      <div class="goal-page-numbers">${buildGoalNumbersHtml(goal, progress)}</div>
+      <p class="goal-page-tags">${escapeHtml(tags.join(" · "))}</p>
+      ${buildGoalTrackHtml(progress, isCompleted)}
+      ${checkpointChipsHtml ? `<div class="checkpoint-chips">${checkpointChipsHtml}</div>` : ""}
+      ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>${buildIconSvg("flag")} ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
     </div>`;
 }
 
+function openGoalPage(goal) {
+  const attributes = (action) => `data-goal-action="${action}" data-goal-id="${goal.id}" data-closes-sheet`;
+  openInfoSheet(getGoalSubjectName(goal), `
+    <div class="session-sheet" style="--type-color:${getGoalColor(goal)}">
+      <span class="session-sheet-figure">${buildFigureSvg(getGoalMoveId(goal))}</span>
+      ${buildGoalDetailsHtml(goal)}
+      ${buildActionRowHtml([
+        { icon: "edit", label: "Edit", attributes: attributes("edit-goal") },
+        { icon: "trash", label: "Delete", isDanger: true, attributes: attributes("delete-goal") },
+      ])}
+    </div>`);
+}
+
+setRowActionsFinder("goal-row", (rowId) => {
+  const goal = findGoal(rowId.slice("goal-row:".length));
+  return goal ? { title: getGoalSubjectName(goal), runDone: null, actions: [
+    { id: "edit", label: "Edit", run: () => openGoalSheet(goal) },
+    { id: "delete", label: "Delete", isDanger: true, run: () => deleteGoal(goal.id) },
+  ] } : null;
+});
+
 // "▶ 185 ·" in front of the start date, for goals that start from a number.
 export function buildStartTagHtml(goal, progress) {
-  return hasStartingPoint(goal) ? `▶ ${formatGoalValue(goal, progress.start)} · ` : "";
+  return hasStartingPoint(goal) ? `${buildIconSvg("play")} ${formatGoalValue(goal, progress.start)} · ` : "";
 }
 
 export function buildGoalTrackHtml(progress, isCompleted) {
@@ -210,7 +228,7 @@ export function buildGoalTrackHtml(progress, isCompleted) {
     <div class="goal-track">
       <span class="goal-fill" style="width:${(isCompleted ? 1 : progress.fraction) * 100}%"></span>
       ${markersHtml}
-      <i class="track-flag ${isCompleted ? "hit" : ""}">🏁</i>
+      <i class="track-flag ${isCompleted ? "hit" : ""}">${buildIconSvg("flag")}</i>
     </div>`;
 }
 
@@ -231,7 +249,7 @@ function shortenGoalCaption(fullCaption) {
 export function buildGoalStripHtml() {
   const activeGoals = getGoals().filter((goal) => !goal.completedDate);
   if (activeGoals.length === 0) {
-    return `<button class="goal-strip-empty" data-action="go-tab" data-tab="goals"><span>🎯</span> Set a goal</button>`;
+    return `<button class="goal-strip-empty" data-action="go-tab" data-tab="goals"><span>${buildIconSvg("target")}</span> Set a goal</button>`;
   }
   const ringCircumference = 2 * Math.PI * 25;
   return `
@@ -262,87 +280,87 @@ export function buildGoalStripHtml() {
 // A medal's number, in kilograms for the weight ladder when you picked them.
 const formatStep = (ladder, step) => formatNumber(ladder.unit === "lb" ? Math.round(toShownWeight(step)) : step);
 
-function buildAwardsHtml() {
-  const laddersHtml = computeAwardLadders().map((ladder) => {
-    const medalsHtml = ladder.steps.map((step, stepIndex) => {
-      const label = ladder.stepLabels?.[stepIndex] ?? formatStep(ladder, step);
-      if (stepIndex < ladder.earnedStepCount) return `<span class="medal earned">${label}</span>`;
-      if (stepIndex === ladder.earnedStepCount) {
-        const previousStep = ladder.steps[stepIndex - 1] ?? 0;
-        const shareToNext = Math.min(Math.max((ladder.value - previousStep) / (step - previousStep), 0), 1);
-        return `<span class="medal next" style="--share:${shareToNext * 360}deg"><span>${label}</span></span>`;
-      }
-      return `<span class="medal">${label}</span>`;
-    }).join("");
-    const valueText = ladder.unit === "lb" ? formatWeight(ladder.value) : `${formatNumber(ladder.value)}${ladder.unit ? ` ${ladder.unit}` : ""}`;
-    // Folded: figure, name, your number, and a ring filling toward the next medal. Open: the whole ladder.
-    const nextStep = ladder.steps[ladder.earnedStepCount];
-    const previousStep = ladder.steps[ladder.earnedStepCount - 1] ?? 0;
-    const shareToNext = nextStep == null ? 1 : Math.min(Math.max((ladder.value - previousStep) / (nextStep - previousStep), 0), 1);
-    const nextLabel = nextStep == null ? "★" : ladder.stepLabels?.[ladder.earnedStepCount] ?? formatStep(ladder, nextStep);
-    const isOpen = openAwardNames.has(ladder.name);
-    return `
-      <div class="card award-card ${isOpen ? "is-expanded" : ""}" style="--medal-color:${ladder.color}">
-        <button class="award-card-top" data-goal-action="toggle-award" data-award="${escapeHtml(ladder.name)}" aria-expanded="${isOpen}">
-          ${buildFigureStageHtml(ladder.moveId)}
-          <span class="award-card-title"><strong>${ladder.name}</strong><small>${valueText}</small></span>
-          <span class="award-earned-count">${buildMedalIconSvg()}<b>${ladder.earnedStepCount}</b></span>
-          <span class="medal next mini ${nextStep == null ? "earned" : ""}" style="--share:${shareToNext * 360}deg"><span>${nextLabel}</span></span>
-        </button>
-        <div class="goal-details"><div class="goal-details-inner"><div class="medal-row">${medalsHtml}</div></div></div>
-      </div>`;
-  }).join("");
+// The next medal of a ladder, and how far along you are (0 to 1). A finished ladder is full.
+function getNextMedal(ladder) {
+  const nextStep = ladder.steps[ladder.earnedStepCount];
+  if (nextStep == null) return { label: "★", shareDone: 1 };
+  const previousStep = ladder.steps[ladder.earnedStepCount - 1] ?? 0;
+  return {
+    label: ladder.stepLabels?.[ladder.earnedStepCount] ?? formatStep(ladder, nextStep),
+    shareDone: Math.min(Math.max((ladder.value - previousStep) / (nextStep - previousStep), 0), 1),
+  };
+}
 
+const formatLadderValue = (ladder) => (ladder.unit === "lb" ? formatWeight(ladder.value) : `${formatNumber(ladder.value)}${ladder.unit ? ` ${ladder.unit}` : ""}`);
+
+// One line per kind of medal: your number, and a ring filling toward the next one. Tap it to see them all.
+function buildAwardRowHtml(ladder) {
+  const { label, shareDone } = getNextMedal(ladder);
+  return buildInfoRowHtml({
+    name: ladder.name, color: ladder.color, moveId: ladder.moveId,
+    detailHtml: `${formatLadderValue(ladder)}${ladder.earnedStepCount ? ` · ${ladder.earnedStepCount} ${ladder.earnedStepCount === 1 ? "medal" : "medals"}` : ""}`,
+    rightHtml: `<span class="medal next mini ${shareDone === 1 ? "earned" : ""}" style="--medal-color:${ladder.color};--share:${shareDone * 360}deg"><span>${label}</span></span>`,
+    attributes: `data-goal-action="open-award" data-award="${escapeHtml(ladder.name)}"`,
+  });
+}
+
+function openAwardPage(ladder) {
+  const nextMedal = getNextMedal(ladder);
+  const medalsHtml = ladder.steps.map((step, stepIndex) => {
+    const label = ladder.stepLabels?.[stepIndex] ?? formatStep(ladder, step);
+    if (stepIndex < ladder.earnedStepCount) return `<span class="medal earned">${label}</span>`;
+    if (stepIndex === ladder.earnedStepCount) return `<span class="medal next" style="--share:${nextMedal.shareDone * 360}deg"><span>${label}</span></span>`;
+    return `<span class="medal">${label}</span>`;
+  }).join("");
+  openInfoSheet(ladder.name, `
+    <div class="session-sheet" style="--type-color:${ladder.color};--medal-color:${ladder.color}">
+      <span class="session-sheet-figure">${buildFigureSvg(ladder.moveId)}</span>
+      <div class="session-sheet-detail">${buildBigNumbersHtml([ladder.unit ? formatLadderValue(ladder) : `${formatLadderValue(ladder)} so far`, `${ladder.earnedStepCount} of ${ladder.steps.length} medals`])}</div>
+      <div class="medal-row">${medalsHtml}</div>
+    </div>`);
+}
+
+function buildAwardsHtml() {
   const recordsHtml = findPersonalRecords().map((record) => {
     const moveId = record.exerciseName ? findMoveIdForExercise(record.exerciseName)
       : findMoveIdForActivityType(record.activityTypeId, findActivityType(record.activityTypeId)?.name);
-    return `
-      <div class="record-row">
-        ${buildFigureStageHtml(moveId)}
-        <span class="exercise-row-text"><strong>${escapeHtml(record.name)}</strong></span>
-        <span class="record-value">${escapeHtml(record.valueText)}</span>
-      </div>`;
+    return buildInfoRowHtml({
+      name: record.name, color: findActivityType(record.exerciseName ? "lift" : record.activityTypeId)?.color ?? "#5b6b78", moveId,
+      rightHtml: `<b class="row-value">${escapeHtml(record.valueText)}</b>`,
+    });
   }).join("");
-
   return `
-    ${laddersHtml}
-    <div class="day-heading">🙌 Personal records</div>
-    ${recordsHtml ? `<div class="card record-list">${recordsHtml}</div>` : `<div class="card hero-card">${buildFigureStageHtml("deadlift", "medium")}</div>`}`;
+    <div class="card session-card">${computeAwardLadders().map(buildAwardRowHtml).join("")}</div>
+    ${recordsHtml ? `<h2 class="list-label">Personal records</h2><div class="card session-card">${recordsHtml}</div>` : ""}`;
 }
 
 
 // ============================================================
-// Celebrations: goal hit, checkpoint hit, new medal (after logging or saving a goal)
+// What a new log finished: goals hit, checkpoints, medals, new bests (what-moved.js shows them)
 // ============================================================
 
-export function celebrateNewGoalsAndAwards({ delayMilliseconds = 1500 } = {}) {
-  const cheers = [];
+// Marks everything new as seen, so it is only celebrated once, and hands it back.
+export function settleGoalsAndAwards() {
+  const goalsHit = [];
+  const checkpoints = [];
   for (const goal of getGoals().filter((eachGoal) => !eachGoal.completedDate)) {
     const progress = getGoalProgress(goal);
-    const hitCheckpointCount = progress.checkpoints.filter((checkpoint) => checkpoint.isHit).length;
+    const hitCount = progress.checkpoints.filter((checkpoint) => checkpoint.isHit).length;
     if (progress.isDone) {
       goal.completedDate = getTodayCentralDate();
-      cheers.push({ html: `<span>🏆</span><span>Goal hit!</span>`, isBig: true });
-    } else if (hitCheckpointCount > (goal.celebratedCheckpointCount ?? 0)) {
-      cheers.push({ html: `<span>◆</span><span>Checkpoint ${hitCheckpointCount}/${progress.checkpoints.length}</span>`, isBig: false });
+      goalsHit.push(goal);
+    } else if (hitCount > (goal.celebratedCheckpointCount ?? 0)) {
+      checkpoints.push({ goal, hitCount, totalCount: progress.checkpoints.length });
     }
-    goal.celebratedCheckpointCount = hitCheckpointCount;
+    goal.celebratedCheckpointCount = hitCount;
   }
 
-  const earnedKeys = getEarnedAwardKeys();
-  const newMedalKeys = earnedKeys.filter((awardKey) => !data.seenAwardKeys.includes(awardKey));
-  if (newMedalKeys.length) cheers.push({ html: `${buildMedalIconSvg()}<span>New medal${newMedalKeys.length > 1 ? `s ×${newMedalKeys.length}` : ""}</span>`, isBig: true });
-  data.seenAwardKeys = earnedKeys;
+  const newMedals = computeAwardLadders().flatMap((ladder) => ladder.steps.slice(0, ladder.earnedStepCount)
+    .map((step, stepIndex) => ({ key: `${ladder.id}:${step}`, name: `${ladder.name} ${ladder.stepLabels?.[stepIndex] ?? formatStep(ladder, step)}` })))
+    .filter((medal) => !data.seenAwardKeys.includes(medal.key));
+  data.seenAwardKeys = getEarnedAwardKeys();
   saveData();
-  const newBestCheer = takeNewBestCheer();
-  if (newBestCheer) cheers.push(newBestCheer);
-
-  // One cheer after another, after the workout's own 💪 has had its moment.
-  cheers.forEach((cheer, cheerIndex) => setTimeout(() => {
-    const middleOfScreen = { left: innerWidth / 2, top: innerHeight * 0.5, width: 0, height: 0 };
-    popConfetti(middleOfScreen, cheer.isBig ? 40 : 18);
-    showCheerWord(cheer.html);
-  }, delayMilliseconds + cheerIndex * 2100));
+  return { goalsHit, checkpoints, medals: newMedals.map((medal) => medal.name), bests: takeNewBests() };
 }
 
 // Medals you already had before this update arrive quietly, not as a burst of confetti.
@@ -400,7 +418,7 @@ function buildTrainingDaysHtml() {
   const weekdayChipsHtml = WEEKDAY_LETTERS.map((letter, dayIndex) => `
     <button type="button" class="weekday-chip ${weekdays.includes(dayIndex + 1) ? "on" : ""}" data-goal-action="toggle-weekday" data-day="${dayIndex + 1}">${letter}</button>`).join("");
   return `
-    <p class="sheet-label">📅 Days</p>
+    <p class="sheet-label">${buildIconSvg("calendar")} Days</p>
     <div class="goal-picker">${countCirclesHtml}</div>
     <div class="weekday-chips">${weekdayChipsHtml}</div>`;
 }
@@ -427,7 +445,7 @@ function setDraftStartByHand(value) {
 function buildDraftStartingPointHtml(draftGoal) {
   if (!hasStartingPoint(draftGoal)) return "";
   return `
-    <p class="sheet-label">▶ Start</p>
+    <p class="sheet-label">${buildIconSvg("play")} Start</p>
     ${buildStartingPointHtml({
       key: "goal-start",
       value: toShownGoalValue(draftGoal, getGoalStart(draftGoal)),
@@ -546,10 +564,10 @@ function buildMetricChipsHtml(subjectColor) {
 }
 
 function drawGoalBuilder() {
+  element("goal-message").textContent = "";
   if (!goalDraft.kind) {
     element("goal-sheet-body").innerHTML = `
-      ${buildSubjectTilesHtml()}
-      <p id="goal-message" class="error"></p>`;
+      ${buildSubjectTilesHtml()}`;
     return;
   }
   const goalKind = findGoalKind(goalDraft.kind);
@@ -599,22 +617,21 @@ function drawGoalBuilder() {
     ${swimUnitHtml}
     ${scopeHtml}
     ${buildDraftStartingPointHtml(draftGoal)}
-    <p class="sheet-label">🎯 Target</p>
+    <p class="sheet-label">${buildIconSvg("target")} Target</p>
     ${buildTargetPickerHtml(draftGoal)}
     ${buildConditionsHtml()}
-    <p class="sheet-label">🏁 By</p>
+    <p class="sheet-label">${buildIconSvg("flag")} By</p>
     <div class="deadline-chips">${deadlineChipsHtml}
-      <label class="date-chip ${goalDraft.deadlineDate && !DEADLINE_CHOICES.some((choice) => addDaysToDate(draftGoal.startDate, choice.days) === goalDraft.deadlineDate) ? "selected" : ""}">📅
+      <label class="date-chip ${goalDraft.deadlineDate && !DEADLINE_CHOICES.some((choice) => addDaysToDate(draftGoal.startDate, choice.days) === goalDraft.deadlineDate) ? "selected" : ""}">${buildIconSvg("calendar")}
         <input type="date" id="goal-deadline-input" min="${addDaysToDate(getTodayCentralDate(), 1)}" value="${goalDraft.deadlineDate ?? ""}"></label>
     </div>
     ${goalDraft.deadlineDate ? `<p class="deadline-readout">${new Date(`${goalDraft.deadlineDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" })}
       <span>${countDaysBetween(getTodayCentralDate(), goalDraft.deadlineDate)} days</span></p>` : ""}
     ${isGoalSheetForPlan ? buildTrainingDaysHtml() : ""}
-    <p class="sheet-label">◆ Checkpoints</p>
+    <p class="sheet-label">${buildIconSvg("checkpoint")} Checkpoints</p>
     <div class="goal-picker">${checkpointCirclesHtml}</div>
     <p class="sheet-label">Preview</p>
-    ${goalDraft.kind && (goalKind.needs !== "exercise" || goalDraft.exerciseName) ? buildGoalCardHtml(draftGoal, { isPreview: true }) : ""}
-    <p id="goal-message" class="error"></p>`;
+    ${goalDraft.kind && (goalKind.needs !== "exercise" || goalDraft.exerciseName) ? `<div class="card">${buildGoalDetailsHtml(draftGoal)}</div>` : ""}`;
 }
 
 function buildTargetPickerHtml(draftGoal) {
@@ -674,7 +691,7 @@ function buildConditionsHtml() {
         ${emptySlot}${stepButtons(-1)}
         <span class="condition-value"><b>${valueHtml}</b><small>${conditionType.isClock || conditionType.unit === conditionType.label.toLowerCase() ? "" : condition.id === "weight" ? getWeightUnit() : conditionType.unit}</small></span>
         ${stepButtons(1)}${emptySlot}
-        <button type="button" class="condition-remove" data-goal-action="remove-condition" data-condition-id="${condition.id}" aria-label="Remove">✕</button>
+        <button type="button" class="condition-remove" data-goal-action="remove-condition" data-condition-id="${condition.id}" aria-label="Remove">${buildIconSvg("trash")}</button>
       </div>`;
   }).join("");
 
@@ -682,7 +699,7 @@ function buildConditionsHtml() {
     <button type="button" class="pill-button" data-goal-action="add-condition" data-condition-id="${condition.id}">+ ${condition.label}</button>`).join("");
 
   return `
-    ${rowsHtml ? `<p class="sheet-label">➕ And</p>${rowsHtml}` : ""}
+    ${rowsHtml ? `<p class="sheet-label">And</p>${rowsHtml}` : ""}
     ${addChipsHtml ? `<div class="deadline-chips condition-add-chips">${addChipsHtml}</div>` : ""}`;
 }
 
@@ -708,13 +725,14 @@ function saveGoalDraft() {
   delete savedGoal.subjectId;
   delete savedGoal.pickedExerciseName;
 
+  const progressBefore = takeWeekSnapshot();
   if (existingGoal) Object.assign(existingGoal, savedGoal);
   else getGoals().push({ ...savedGoal, id: crypto.randomUUID() });
   saveData();
   closeGoalSheet();
   goalsTabView = "goals";
   redrawCurrentTab();
-  celebrateNewGoalsAndAwards({ delayMilliseconds: 200 });
+  celebrateSavedChange(progressBefore);
 }
 
 
@@ -754,15 +772,8 @@ document.addEventListener("click", (event) => {
   const { goalAction, goalId } = actionButton.dataset;
 
   if (goalAction === "switch-view") { goalsTabView = actionButton.dataset.view; redrawCurrentTab(); return; }
-  if (goalAction === "toggle-goal" || goalAction === "toggle-award") {
-    const openSet = goalAction === "toggle-goal" ? openGoalIds : openAwardNames;
-    const key = goalId ?? actionButton.dataset.award;
-    const isNowOpen = !openSet.has(key);
-    if (isNowOpen) openSet.add(key); else openSet.delete(key);
-    actionButton.closest(".card").classList.toggle("is-expanded", isNowOpen);
-    actionButton.setAttribute("aria-expanded", isNowOpen);
-    return;
-  }
+  if (goalAction === "open-goal") { openGoalPage(findGoal(goalId)); return; }
+  if (goalAction === "open-award") { openAwardPage(computeAwardLadders().find((ladder) => ladder.name === actionButton.dataset.award)); return; }
   if (goalAction === "toggle-done-goals") { isShowingDoneGoals = !isShowingDoneGoals; redrawCurrentTab(); return; }
   if (goalAction === "new-goal") { openGoalSheet(); return; }
   if (goalAction === "edit-goal") { openGoalSheet(findGoal(goalId)); return; }

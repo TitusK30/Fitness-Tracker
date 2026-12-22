@@ -1,6 +1,8 @@
 // The streak flame, the streak sheet, the Crew tab and the confetti, modeled on the Holy Bible app's
 // streaks and "Together" page. Mostly pictures: flames, rings, avatars and dots, with very few words.
 import { data, saveData, findActivityType, getTrainingLook } from "./store.js";
+import { buildIconSvg } from "./icons.js";
+import { openInfoSheet } from "./sheets.js";
 import { getMondayOfThisCentralWeek, getTodayCentralDate, addDaysToDate } from "./dates.js";
 import {
   computePersonalStreak, computeCrewStreak, getGoalForWeek, countWorkoutDaysInWeek,
@@ -98,7 +100,7 @@ function buildAvatarHtml(member, { size = 44, doneDays = 0, goal = 0, isOut = fa
         ${filledLength ? `<circle cx="${size / 2}" cy="${size / 2}" r="${ringRadius}" class="avatar-ring-fill" ${buildRingAttributes(`avatar:${member.id}:${size}`, doneDays / goal)} stroke-dasharray="${filledLength} ${ringLength}"/>` : ""}
       </svg>` : ""}
       <span class="avatar-letter" style="font-size:${Math.round(size * 0.4)}px">${escapeHtml((member.name || "?").trim().charAt(0).toUpperCase())}</span>
-      ${isGoalMet ? `<span class="avatar-badge">✓</span>` : isOut ? `<span class="avatar-badge out">✈</span>` : ""}
+      ${isGoalMet ? `<span class="avatar-badge">✓</span>` : isOut ? `<span class="avatar-badge out">${buildIconSvg("plane")}</span>` : ""}
     </span>`;
 }
 
@@ -123,11 +125,6 @@ function buildMilestoneBadgesHtml(longestWeeks) {
 // The bottom sheet (streak, member, profile)
 // ============================================================
 
-export function openInfoSheet(innerHtml) {
-  infoSheetElement().querySelector(".info-sheet-body").innerHTML = innerHtml;
-  infoSheetElement().hidden = false;
-}
-
 function closeInfoSheet() {
   infoSheetElement().hidden = true;
   openMemberSheetFor = null;
@@ -139,18 +136,18 @@ function drawStreakSheet() {
   const streak = getMyPersonalStreak();
   const weeklyGoal = getMyWeeklyGoal();
   const isOut = isMeOutThisWeek();
-  openInfoSheet(`
+  openInfoSheet("Streak", `
     <div class="streak-hero">
       ${buildFlameSvg(streak.count, isOut ? "out" : streak.state, "big")}
       <div><b class="streak-number">${streak.count}</b><span class="streak-unit">${streak.count === 1 ? "week" : "weeks"}</span>
-      ${streak.longest > streak.count ? `<span class="streak-best">🏆 ${streak.longest}</span>` : ""}</div>
+      ${streak.longest > streak.count ? `<span class="streak-best">${buildIconSvg("trophy")} ${streak.longest}</span>` : ""}</div>
     </div>
     ${buildMilestoneBadgesHtml(streak.longest)}
     <p class="sheet-label">Days a week</p>
     <div class="goal-picker">${[1, 2, 3, 4, 5, 6, 7].map((goalDays) => `
       <button class="${goalDays <= weeklyGoal ? "on" : ""}" data-action="set-goal" data-goal="${goalDays}">${goalDays}</button>`).join("")}</div>
     <button class="switch-row" data-action="toggle-out">
-      <span class="switch-icon">✈</span><span class="switch-text">Out this week</span>
+      <span class="switch-icon">${buildIconSvg("plane")}</span><span class="switch-text">Out this week</span>
       <span class="switch ${isOut ? "on" : ""}"></span>
     </button>`);
 }
@@ -158,14 +155,14 @@ function drawStreakSheet() {
 function drawProfileSheet() {
   const profile = getMyProfile();
   const chosenColor = profile?.color ?? PROFILE_COLORS[Math.floor(Math.random() * PROFILE_COLORS.length)];
-  openInfoSheet(`
+  openInfoSheet("You", `
     <div class="profile-form">
       <div class="profile-preview">${buildAvatarHtml({ name: profile?.name || "?", color: chosenColor }, { size: 72 })}</div>
       <input id="profile-name-input" placeholder="Your name" maxlength="30" value="${escapeHtml(profile?.name ?? "")}">
       <div class="color-swatches">${PROFILE_COLORS.map((color) => `
         <button class="swatch ${color === chosenColor ? "selected" : ""}" style="background:${color}" data-action="pick-color" data-color="${color}" aria-label="Color"></button>`).join("")}</div>
-      <button class="primary-button" data-action="save-profile">Save</button>
-    </div>`);
+    </div>
+    <div class="popup-bar"><button class="primary-button" data-action="save-profile">Save</button></div>`);
 }
 
 // ============================================================
@@ -288,7 +285,7 @@ function buildMyWeekCardHtml(profile) {
     <button class="card my-week-card" data-action="open-streak">
       ${buildFlameSvg(streak.count, isOut ? "out" : streak.state, "medium")}
       <span class="my-week-middle">
-        <span class="my-week-title">${isOut ? "Out this week ✈" : doneDays >= weeklyGoal ? "Week done ✓" : `${weeklyGoal - doneDays} to go`}</span>
+        <span class="my-week-title">${isOut ? `Out this week ${buildIconSvg("plane")}` : doneDays >= weeklyGoal ? "Week done ✓" : `${weeklyGoal - doneDays} to go`}</span>
         ${buildWeekDotsHtml(myDates, profile.color)}
       </span>
       <span class="my-week-count"><b>${doneDays}</b><small>/${weeklyGoal}</small></span>
@@ -307,8 +304,8 @@ function drawOneCrew(crew) {
       ${buildFlameSvg(streak.count, streak.state, "huge")}
       <div class="crew-hero-side">
         <span class="streak-number">${streak.count}</span><span class="streak-unit">${streak.count === 1 ? "week" : "weeks"}</span>
-        ${streak.longest > streak.count ? `<span class="streak-best">🏆 ${streak.longest}</span>` : ""}
-        <span class="grace-chip ${graceUsedThisMonth ? "used" : ""}" title="Grace pass">🛟</span>
+        ${streak.longest > streak.count ? `<span class="streak-best">${buildIconSvg("trophy")} ${streak.longest}</span>` : ""}
+        <span class="grace-chip ${graceUsedThisMonth ? "used" : ""}" title="Grace pass">${buildIconSvg("lifebuoy")}</span>
       </div>
     </div>`;
 
@@ -329,7 +326,7 @@ function drawOneCrew(crew) {
   return `
     ${buildHeaderBandHtml(escapeHtml(crew.name || "Crew"), "", `<button class="header-back" data-action="close-crew" aria-label="Back">‹</button>`, heroHtml)}
     <div class="tab-body">
-      ${streak.canUseGracePass ? `<button class="primary-button grace-button" data-action="use-grace" data-code="${crew.code}">🛟 Save last week</button>` : ""}
+      ${streak.canUseGracePass ? `<button class="primary-button grace-button" data-action="use-grace" data-code="${crew.code}">${buildIconSvg("lifebuoy")} Save last week</button>` : ""}
       <div class="crew-members">${membersHtml}</div>
       ${weekBoardHtml}
       ${buildMilestoneBadgesHtml(streak.longest)}
@@ -338,7 +335,7 @@ function drawOneCrew(crew) {
       </button>
       ${crewMessage ? `<p class="error">${escapeHtml(crewMessage)}</p>` : ""}
       <div class="crew-footer">
-        <button class="quiet-button" data-action="rename-crew" data-code="${crew.code}">✎ Name</button>
+        <button class="quiet-button" data-action="rename-crew" data-code="${crew.code}">${buildIconSvg("edit")} Name</button>
         <button class="quiet-button danger" data-action="leave-crew" data-code="${crew.code}">Leave</button>
       </div>
     </div>`;
@@ -380,12 +377,11 @@ function drawMemberSheet() {
       <button class="copy-shared" data-action="copy-shared" data-index="${sharedIndex}" aria-label="Copy to my workouts">＋</button></div>`).join("");
   if (!isMe) loadCrewSharedWorkouts(crew.code).then((hasChanged) => { if (hasChanged && openMemberSheetFor?.memberId === member.id) drawMemberSheet(); });
 
-  openInfoSheet(`
+  openInfoSheet(isMe ? "You" : member.name, `
     <div class="member-hero">
       ${buildAvatarHtml(member, { size: 84, doneDays, goal, isOut })}
-      <div><h2 class="display-title">${escapeHtml(isMe ? "You" : member.name)}</h2>
-        <div class="member-streak">${buildFlameSvg(theirStreak.count, isOut ? "out" : theirStreak.state, "medium")}
-        ${theirStreak.longest > theirStreak.count ? `<span class="streak-best">🏆 ${theirStreak.longest}</span>` : ""}</div></div>
+      <div><div class="member-streak">${buildFlameSvg(theirStreak.count, isOut ? "out" : theirStreak.state, "medium")}
+        ${theirStreak.longest > theirStreak.count ? `<span class="streak-best">${buildIconSvg("trophy")} ${theirStreak.longest}</span>` : ""}</div></div>
     </div>
     <div class="member-week">${buildWeekDotsHtml(member.days ?? [], member.color)}</div>
     ${cheersForThemHtml}
@@ -539,32 +535,12 @@ export function popConfetti(fromRectangle, pieceCount) {
   }
 }
 
-export function showCheerWord(text) {
-  const word = document.createElement("div");
-  word.className = "cheer-word";
-  word.innerHTML = text;
-  document.body.append(word);
-  word.animate([
-    { transform: "translate(-50%,-30%) scale(.5)", opacity: 0 },
-    { transform: "translate(-50%,-50%) scale(1.08)", opacity: 1, offset: 0.2 },
-    { transform: "translate(-50%,-50%) scale(1)", opacity: 1, offset: 0.8 },
-    { transform: "translate(-50%,-80%) scale(.95)", opacity: 0 },
-  ], { duration: 2000, easing: "ease-out" }).onfinish = () => word.remove();
-}
-
-// Call with the week's workout-day count before and after a log, and whether it finished the race plan's week.
-export function celebrateLoggedWorkout(doneDaysBefore, doneDaysAfter, isRaceWeekJustDone = false) {
-  const weeklyGoal = getMyWeeklyGoal();
+// How big a burst a log gets: 0 a small one, 1 a medium one, 2 a big one from three spots.
+export function celebrate(size) {
   const middleOfScreen = { left: innerWidth / 2, top: innerHeight * 0.55, width: 0, height: 0 };
-  const isWeeklyGoalJustHit = doneDaysBefore < weeklyGoal && doneDaysAfter >= weeklyGoal;
-  buzz(isWeeklyGoalJustHit || isRaceWeekJustDone ? [15, 60, 40] : 15); // a bigger bump when the week's ring fills
-  if (isWeeklyGoalJustHit || isRaceWeekJustDone) {
-    popConfetti({ ...middleOfScreen, left: innerWidth * 0.25 }, 24);
-    popConfetti({ ...middleOfScreen, left: innerWidth * 0.75 }, 24);
-    setTimeout(() => popConfetti(middleOfScreen, 28), 160);
-    showCheerWord(`${buildFlameSvg(getMyPersonalStreak().count, "done", "medium")}<span>${isRaceWeekJustDone ? "Week done!" : "Weekly goal hit!"}</span>`);
-  } else {
-    popConfetti(middleOfScreen, 22);
-    showCheerWord(`<span>💪</span>`);
-  }
+  buzz(size === 2 ? [15, 60, 40] : 15);
+  if (size < 2) { popConfetti(middleOfScreen, size ? 32 : 18); return; }
+  popConfetti({ ...middleOfScreen, left: innerWidth * 0.25 }, 24);
+  popConfetti({ ...middleOfScreen, left: innerWidth * 0.75 }, 24);
+  setTimeout(() => popConfetti(middleOfScreen, 28), 160);
 }

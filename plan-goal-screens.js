@@ -2,6 +2,7 @@
 // the latest change with Undo / Edit, auto-adjust switch) and the goal sessions on Today and Plan.
 // All the math is in plan-progression.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
+import { buildIconSvg } from "./icons.js";
 import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate } from "./dates.js";
 import { findGoalKind, getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, toShownGoalValue, toStoredGoalValue } from "./goals.js";
@@ -41,7 +42,7 @@ export function buildPlanGoalSectionHtml() {
 
   const planAutoSwitchHtml = planGoals.some(isRampGoal) ? `
     <button class="switch-row plan-auto-row" data-plan-goal-action="toggle-plan-auto">
-      <span class="switch-icon">⟳</span><span class="switch-text">Auto-adjust</span>
+      <span class="switch-icon">${buildIconSvg("auto")}</span><span class="switch-text">Auto-adjust</span>
       <span class="switch ${data.plan?.autoAdjust ?? true ? "on" : ""}"></span>
     </button>` : "";
 
@@ -81,7 +82,7 @@ function buildPlanGoalCardHtml(goal) {
           <small>${getSessionLabel(session, sessionIndex)}</small>
           <b>${session.value == null ? "✓" : formatGoalValue(goal, session.value)}</b>
         </span>`).join("")}
-      ${sessions.length > shownSessions.length ? `<span class="ramp-chip more"><small>+${sessions.length - shownSessions.length}</small><b>🏁</b></span>` : ""}
+      ${sessions.length > shownSessions.length ? `<span class="ramp-chip more"><small>+${sessions.length - shownSessions.length}</small><b>${buildIconSvg("flag")}</b></span>` : ""}
     </div>` : `<p class="muted ramp-empty">No sessions left</p>`;
 
   // The weekdays it trains on (M T W...).
@@ -111,12 +112,12 @@ function buildPlanGoalCardHtml(goal) {
       ${buildRealismWarningHtml(goal)}
       ${isChangeWaiting && isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
       <div class="goal-details"><div class="goal-details-inner">
-        ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>🏁 ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
+        ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>${buildIconSvg("flag")} ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
         <div class="weekday-chips">${weekdayChipsHtml}</div>
         ${rampHtml}
         ${!isChangeWaiting && isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
         <div class="goal-card-actions">
-          <button class="pill-button" data-plan-goal-action="edit-plan-goal" data-goal-id="${goal.id}">✎ Edit</button>
+          <button class="pill-button" data-plan-goal-action="edit-plan-goal" data-goal-id="${goal.id}">${buildIconSvg("edit")} Edit</button>
           <button class="pill-button" data-plan-goal-action="detach-goal" data-goal-id="${goal.id}">Take off plan</button>
         </div>
       </div></div>
@@ -129,8 +130,8 @@ function buildRealismWarningHtml(goal) {
   if (!isTooFast) return "";
   return `
     <div class="plan-warning">
-      <span>⚠️ Tough pace</span>
-      <button class="pill-button" data-plan-goal-action="move-deadline" data-goal-id="${goal.id}" data-date="${suggestedDate}">🏁 ${formatShortDate(suggestedDate)}</button>
+      <span>${buildIconSvg("warning")} Tough pace</span>
+      <button class="pill-button" data-plan-goal-action="move-deadline" data-goal-id="${goal.id}" data-date="${suggestedDate}">${buildIconSvg("flag")} ${formatShortDate(suggestedDate)}</button>
     </div>`;
 }
 
@@ -138,7 +139,7 @@ function buildRealismWarningHtml(goal) {
 // or the inline stepper while editing. The auto switch for this goal sits on the right.
 function buildChangeLineHtml(goal) {
   const goalAutoHtml = `
-    <button class="auto-pill ${isAutoAdjustOn(goal) ? "on" : ""}" data-plan-goal-action="toggle-goal-auto" data-goal-id="${goal.id}">⟳ Auto</button>`;
+    <button class="auto-pill ${isAutoAdjustOn(goal) ? "on" : ""}" data-plan-goal-action="toggle-goal-auto" data-goal-id="${goal.id}">${buildIconSvg("auto")} Auto</button>`;
 
   if (goalBeingEditedInlineId === goal.id) {
     const step = getStepSize(goal);
@@ -167,15 +168,15 @@ function buildChangeLineHtml(goal) {
   }
 
   const latestChange = getLatestChange(goal);
-  const arrow = latestChange ? (latestChange.toValue === latestChange.fromValue ? "＝" : (latestChange.toValue > latestChange.fromValue) !== (goal.kind === "faster") ? "▲" : "▼") : "";
+  const arrow = latestChange ? (latestChange.toValue === latestChange.fromValue ? "＝" : (latestChange.toValue > latestChange.fromValue) !== (goal.kind === "faster") ? buildIconSvg("up") : buildIconSvg("down")) : "";
   return `
     <div class="change-line">
       ${latestChange ? `
         <span class="change-arrow">${arrow} ${formatGoalValue(goal, latestChange.fromValue)} → <b>${formatGoalValue(goal, latestChange.toValue)}</b></span>
         <span class="change-reason">${escapeHtml(latestChange.reason)}</span>` : ""}
       <div class="change-buttons">
-        ${latestChange ? `<button class="pill-button" data-plan-goal-action="undo-change" data-goal-id="${goal.id}">↶ Undo</button>` : ""}
-        <button class="pill-button" data-plan-goal-action="edit-next" data-goal-id="${goal.id}">✎ Next</button>
+        ${latestChange ? `<button class="pill-button" data-plan-goal-action="undo-change" data-goal-id="${goal.id}">${buildIconSvg("undo")} Undo</button>` : ""}
+        <button class="pill-button" data-plan-goal-action="edit-next" data-goal-id="${goal.id}">${buildIconSvg("edit")} Next</button>
         ${goalAutoHtml}
       </div>
     </div>`;
@@ -191,7 +192,7 @@ export function findGoalTargetTextForExercise(exerciseName, centralDate) {
   for (const goal of getPlanGoals()) {
     if (!goal.exerciseName || !isSameExercise(goal.exerciseName, exerciseName)) continue;
     const session = findSessionTargetOnDate(goal, centralDate);
-    if (session) return `🎯 ${describeSessionTarget(goal, session.value)}`;
+    if (session) return `Goal ${describeSessionTarget(goal, session.value)}`;
   }
   return null;
 }

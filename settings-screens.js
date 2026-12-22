@@ -1,5 +1,6 @@
 // Settings (side menu): colors, what Today shows, units, text size. Saved in data.settings, applied right away.
 import { data, saveData, SPORT_COLORS, DEFAULT_SPORT_COLORS } from "./store.js";
+import { buildIconSvg } from "./icons.js";
 import { getWeightUnit, getSwimUnit } from "./units.js";
 import { redrawCurrentTab, closeSideMenu } from "./app.js";
 import { openTrashSheet } from "./trash.js";
@@ -111,8 +112,8 @@ function buildTodayCardsHtml() {
   return cards.map((card, cardIndex) => `
     <div class="settings-row">
       <span class="settings-row-name">${card.name}</span>
-      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="-1" ${cardIndex === 0 ? "disabled" : ""} aria-label="Move ${card.name} up">▲</button>
-      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="1" ${cardIndex === cards.length - 1 ? "disabled" : ""} aria-label="Move ${card.name} down">▼</button>
+      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="-1" ${cardIndex === 0 ? "disabled" : ""} aria-label="Move ${card.name} up">${buildIconSvg("up")}</button>
+      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="1" ${cardIndex === cards.length - 1 ? "disabled" : ""} aria-label="Move ${card.name} down">${buildIconSvg("down")}</button>
       <button type="button" class="settings-switch" role="switch" aria-checked="${!card.isHidden}" data-setting="toggle-card" data-index="${cardIndex}" aria-label="Show ${card.name}"><span class="switch ${card.isHidden ? "" : "on"}"></span></button>
     </div>`).join("");
 }
