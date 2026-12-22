@@ -11,6 +11,7 @@ const POPUPS = [
   { overlayId: "move-sheet",   movingPartSelector: ".move-sheet-panel", closeButtonSelector: "[data-action='close-move']" },
   { overlayId: "info-sheet",   movingPartSelector: ".move-sheet-panel", closeButtonSelector: "[data-action='close-info']" },
   { overlayId: "move-picker",  movingPartSelector: ".picker-panel",     closeButtonSelector: "[data-picker-close]" },
+  { overlayId: "search-sheet", movingPartSelector: ".picker-panel",     closeButtonSelector: "[data-search-close]" },
   { overlayId: "filter-sheet", movingPartSelector: ".picker-panel",     closeButtonSelector: "[data-filter-close]" },
   { overlayId: "plan-workout-picker", movingPartSelector: ".picker-panel", closeButtonSelector: "[data-action='close-plan-workout-picker']" },
   // Full-screen popups: the whole popup slides down, and the drag bar sits in the header.
@@ -58,6 +59,11 @@ function lockOrUnlockPage() {
     bodyStyle.right = "";
     window.scrollTo(0, pageScrollPositionBeforeLock);
   }
+}
+
+// Going to another tab from a popup: the page opens at its top, not at the old spot.
+export function forgetPageScroll() {
+  pageScrollPositionBeforeLock = 0;
 }
 
 // Watch every popup open and close, so no open/close function has to remember to do this.
@@ -200,8 +206,8 @@ export function openInfoSheet(title, innerHtml) {
 // The panel starts exactly over the tapped row (clipped to its size) and opens up to its own spot.
 // The row's figure flies to the big figure. Closing plays the same thing backwards.
 
-const THINGS_THAT_GROW = ".session-row, .focus-card, .move-tile, .exercise-row, .goal-mini, .my-week-card, .flame-button, .crew-member, .glance-person";
-const SMALL_FIGURES = ".soft-figure, .focus-card-figure, .figure-stage, .goal-ring, .goal-mini-ring, .avatar";
+const THINGS_THAT_GROW = ".session-row, .focus-card, .move-tile, .exercise-row, .today-goal, .my-week-card, .flame-button, .crew-member, .glance-person";
+const SMALL_FIGURES = ".soft-figure, .focus-card-figure, .figure-stage, .goal-ring, .avatar";
 const BIG_FIGURES = ".session-sheet-figure, #move-sheet-figure, .member-hero .avatar, .streak-hero .flame";
 const GROW_TIMING = { duration: 360, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
 const SHRINK_TIMING = { duration: 280, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };

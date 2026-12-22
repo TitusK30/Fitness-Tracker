@@ -250,7 +250,7 @@ function drawPlanBuilder() {
     <div class="popup-bar">
       ${trayWorkouts.length ? `
         <small>${escapeHtml(hintText)}</small>
-        <div class="plan-tray-chips">${trayWorkouts.map((savedWorkout) => buildChipHtml(savedWorkout.id, "data-tray")).join("")}</div>` : `<small>No workouts yet. Start from a template, or build one on the Workouts tab.</small>`}
+        <div class="plan-tray-chips">${trayWorkouts.map((savedWorkout) => buildChipHtml(savedWorkout.id, "data-tray")).join("")}</div>` : `<small>No workouts yet. Start from a template, or build one with the + button.</small>`}
       <button type="button" class="primary-button" data-builder-action="save">Save plan</button>
     </div>`;
   if (sheetBody.querySelector(".plan-tray-chips")) sheetBody.querySelector(".plan-tray-chips").scrollLeft = trayScroll;

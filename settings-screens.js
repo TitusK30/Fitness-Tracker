@@ -48,10 +48,11 @@ applyLook();
 // What Today shows, in your order
 // ============================================================
 
+// "plan" is the top of the screen, so it stays first; the rest go in your order.
 const TODAY_CARDS = [
   { id: "plan", name: "Today's workouts" },
   { id: "recap", name: "Weekly recap" },
-  { id: "totals", name: "This week's totals" },
+  { id: "totals", name: "This week's totals", isOffAtFirst: true },
   { id: "goals", name: "Goals" },
 ];
 
@@ -59,7 +60,8 @@ const TODAY_CARDS = [
 function getTodayCards() {
   const savedCards = (data.settings.todayCards ?? []).filter((saved) => TODAY_CARDS.some((card) => card.id === saved.id));
   const missingCards = TODAY_CARDS.filter((card) => !savedCards.some((saved) => saved.id === card.id));
-  return [...savedCards, ...missingCards].map(({ id, isHidden = false }) => ({ ...TODAY_CARDS.find((card) => card.id === id), isHidden }));
+  return [...savedCards, ...missingCards].map((card) => ({ ...TODAY_CARDS.find(({ id }) => id === card.id), isHidden: card.isHidden ?? Boolean(card.isOffAtFirst) }))
+    .sort((a, b) => (b.id === "plan") - (a.id === "plan"));
 }
 
 export function getShownTodayCardIds() {
@@ -112,8 +114,8 @@ function buildTodayCardsHtml() {
   return cards.map((card, cardIndex) => `
     <div class="settings-row">
       <span class="settings-row-name">${card.name}</span>
-      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="-1" ${cardIndex === 0 ? "disabled" : ""} aria-label="Move ${card.name} up">${buildIconSvg("up")}</button>
-      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="1" ${cardIndex === cards.length - 1 ? "disabled" : ""} aria-label="Move ${card.name} down">${buildIconSvg("down")}</button>
+      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="-1" ${cardIndex <= 1 ? "disabled" : ""} aria-label="Move ${card.name} up">${buildIconSvg("up")}</button>
+      <button type="button" class="settings-arrow" data-setting="move-card" data-index="${cardIndex}" data-step="1" ${card.id === "plan" || cardIndex === cards.length - 1 ? "disabled" : ""} aria-label="Move ${card.name} down">${buildIconSvg("down")}</button>
       <button type="button" class="settings-switch" role="switch" aria-checked="${!card.isHidden}" data-setting="toggle-card" data-index="${cardIndex}" aria-label="Show ${card.name}"><span class="switch ${card.isHidden ? "" : "on"}"></span></button>
     </div>`).join("");
 }

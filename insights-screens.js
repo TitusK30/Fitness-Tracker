@@ -1,4 +1,4 @@
-// The quiet extras: new-bests feed (a view on the Goals tab), the race forecast line (Goals tab),
+// The quiet extras: new-bests feed (the Bests page of Progress), the race forecast line (its Goals page),
 // and the weekly recap card (Today). All soft, folded or small; none of it asks for attention.
 import { findActivityType } from "./store.js";
 import { buildIconSvg } from "./icons.js";

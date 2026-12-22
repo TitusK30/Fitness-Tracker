@@ -9,7 +9,10 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - Crews join with an 8-letter code, like the Bible app's streak circles. That is the only part that uses an online database (Supabase, `supabase/crew.sql`). No accounts: each phone keeps a private member secret.
 
 ## What's built
-- **Today:** the one thing to do now with a ✓ Done button, today's other sessions as quiet rows, and a line to the whole week
+- **Six tabs:** Today, Plan (Schedule, Workouts), Progress (History, Goals, Awards, Bests), Exercises, Agent, Crew
+- **+ button** in the middle of the bar: log a workout, new workout, new goal, ask the Agent
+- **Search** (magnifier on every tab): saved workouts, goals, exercises and past logs in one list
+- **Today:** the one thing to do now fills the top in its sport's color with a ✓ Done button, then today's other sessions, the week at a glance, and goal rings
 - **Log workout:** pick a type (Lift, Run, Bike, Swim, Basketball, Other, or your own) and the fields change. Duration, how it felt (1-5), a note, and a 24-hour backfill.
 - **History:** newest first, grouped by day in Central time
 - **Workouts:** save a named workout like Push Day, with targets, notes and supersets per exercise. Quick-add shows your last weights. The ones on your plan come first
@@ -26,6 +29,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `index.html` | The page shell and the log sheet |
 | `app.js` | The screens and all button logic |
 | `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
+| `search.js` | The one search and where each result goes |
 | `plan-builder.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |
 | `supersets.js` | Exercises done back to back |
 | `row-gestures.js`, `action-menu.js`, `haptics.js` | Swipes, the press and hold menu, and the tap feel |

@@ -166,12 +166,12 @@ function drawProfileSheet() {
 }
 
 // ============================================================
-// Today: the flame next to the ring
+// Today: the flame and its weeks
 // ============================================================
 
 export function buildTodayStreakButtonHtml() {
   const streak = getMyPersonalStreak();
-  return `<button class="flame-button" data-action="open-streak" aria-label="Streak">${buildFlameSvg(streak.count, isMeOutThisWeek() ? "out" : streak.state)}</button>`;
+  return `<button class="flame-button" data-action="open-streak" aria-label="Streak, ${streak.count} weeks">${buildFlameSvg(streak.count, isMeOutThisWeek() ? "out" : streak.state)}<span>${streak.count} ${streak.count === 1 ? "week" : "weeks"}</span></button>`;
 }
 
 // ============================================================

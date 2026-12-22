@@ -18,7 +18,7 @@ import {
 } from "./race-plan.js";
 import { redrawCurrentTab, openLogSheetPrefilled, logAsPlanned, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
 import { deleteWithUndo } from "./trash.js";
-import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, buildWeekLinkHtml, toggleFold, rememberSessionItem } from "./session-list.js";
+import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const element = (id) => document.getElementById(id);
@@ -351,7 +351,7 @@ function buildProjectionHtml(racePlan) {
 // ============================================================
 
 // items: today's usual sessions still open, then the ones you did today. nextItem: the next one up after those.
-// weekLinkHtml: "This week 4 of 11 ›", which opens the Plan tab. Null when no race week is on.
+// Null when no race week is on.
 export function getRaceToday() {
   const racePlan = data.racePlan;
   if (!isRacePlanActive() || getCurrentWeekNumber(racePlan) < 1) return null;
@@ -370,7 +370,6 @@ export function getRaceToday() {
     nextItem: nextSession ? makeItem(nextSession) : null,
     isWeekDone,
     weekCounts: { doneCount: weekProgress.doneSessionCount, totalCount: weekProgress.requiredSessionCount },
-    weekLinkHtml: buildWeekLinkHtml(weekProgress.doneSessionCount, weekProgress.requiredSessionCount),
   };
 }
 
@@ -380,7 +379,7 @@ export function getRaceStartText() {
   return racePlan && getCurrentWeekNumber(racePlan) < 1 ? `${formatWeekday(racePlan.startDate)}, ${formatShortDate(racePlan.startDate)}` : null;
 }
 
-// For the Workouts tab: how often a saved workout is on this week's race list, { done, total }, or null.
+// For the Workouts page: how often a saved workout is on this week's race list, { done, total }, or null.
 export function countSavedWorkoutInRaceWeek(savedWorkoutId) {
   if (!isRacePlanActive()) return null;
   const sessions = getWeekProgress(Math.max(getCurrentWeekNumber(data.racePlan), 1)).sessions.filter((session) => session.savedWorkoutId === savedWorkoutId);

@@ -200,6 +200,12 @@ document.addEventListener("submit", (event) => {
 // Taps
 // ============================================================
 
+// Also used by "Ask the Agent" in the + menu.
+export function startNewChat() {
+  currentChat = null;
+  view = "chat";
+}
+
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* older iOS: fall back below */ }
   const scratch = document.createElement("textarea");
@@ -229,7 +235,7 @@ document.addEventListener("click", async (event) => {
     if (key.length >= 12) { setChatKey(key); redrawCurrentTab(); }
   }
   if (chatAction === "remove-key") { if (confirm("Remove the key from this phone?")) { setChatKey(""); redrawCurrentTab(); } }
-  if (chatAction === "new-chat") { currentChat = null; view = "chat"; redrawCurrentTab(); document.getElementById("chat-input")?.focus(); }
+  if (chatAction === "new-chat") { startNewChat(); redrawCurrentTab(); document.getElementById("chat-input")?.focus(); }
   if (chatAction === "show-history") { view = "history"; redrawCurrentTab(); }
   if (chatAction === "show-chat") { view = "chat"; redrawCurrentTab(); }
   if (chatAction === "open-chat") { currentChat = chats.find((chat) => chat.id === button.dataset.chat) ?? null; view = "chat"; redrawCurrentTab(); window.scrollTo(0, document.body.scrollHeight); }

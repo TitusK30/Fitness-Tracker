@@ -274,7 +274,7 @@ document.addEventListener("click", (event) => {
   }
 
   if (planGoalAction === "detach-goal") {
-    if (!confirm("Take this goal off the plan? The goal stays on the Goals tab.")) return;
+    if (!confirm("Take this goal off the plan? The goal stays under Progress.")) return;
     goal.planning = null;
   }
   if (planGoalAction === "toggle-plan-auto") {
