@@ -8,6 +8,7 @@ import { openMemorySheet, getMemories } from "./agent-memory.js";
 import { getHurts } from "./hurts.js";
 import { buildChartHtml } from "./agent-charts.js";
 import { readPhoto } from "./agent-photos.js";
+import { fitAgentScreen, scrollToLatestMessage } from "./agent-keyboard.js";
 import { canListen, isListening, startListening, stopListening } from "./voice-input.js";
 import {
   getChatKey, setChatKey, getChatModel, loadChats, saveChats, makeChatTitle, askModel, writeDownSpeech, runActions, runConfirmedAction, setUpTools,
@@ -155,7 +156,7 @@ function redrawMessages({ scrollToEnd = true } = {}) {
   if (!messagesElement) return;
   messagesElement.innerHTML = buildMessagesHtml();
   animatedMessageCount = messagesOfCurrentChat().length;
-  if (scrollToEnd) window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+  if (scrollToEnd) scrollToLatestMessage({ isSmooth: true });
 }
 
 function buildHistoryHtml() {
@@ -201,6 +202,7 @@ export function drawChatTab() {
     <button class="menu-button" data-chat-action="new-chat" aria-label="New chat">${icon("plus")}</button></div>`;
   if (view === "history") return `${buildHeaderBandHtml("Chats", `${chats.length} saved`, headerButtons)}<div class="tab-body">${buildHistoryHtml()}</div>`;
   animatedMessageCount = 0;
+  queueMicrotask(() => { fitAgentScreen(); scrollToLatestMessage(); }); // once it is on the screen
   return `${buildHeaderBandHtml("Agent", "Your AI coach", headerButtons)}<div class="tab-body agent-body">
     <div id="chat-messages">${buildMessagesHtml()}</div>
     <form id="chat-form" class="agent-composer">
@@ -239,7 +241,7 @@ async function sendMessage(text) {
     undoMessage(messageToUndo);
     chat.messages.push({ role: "assistant", text: "Done. Everything is back the way it was." });
     saveCurrentChat();
-    redrawCurrentTab();
+    redrawMessages();
     return;
   }
   await answerChat(chat);
@@ -380,7 +382,7 @@ document.addEventListener("click", async (event) => {
   if (chatAction === "new-chat") { startNewChat(); redrawCurrentTab(); document.getElementById("chat-input")?.focus(); }
   if (chatAction === "show-history") { view = "history"; redrawCurrentTab(); }
   if (chatAction === "show-chat") { view = "chat"; redrawCurrentTab(); }
-  if (chatAction === "open-chat") { currentChat = chats.find((chat) => chat.id === button.dataset.chat) ?? null; view = "chat"; redrawCurrentTab(); window.scrollTo(0, document.body.scrollHeight); }
+  if (chatAction === "open-chat") { currentChat = chats.find((chat) => chat.id === button.dataset.chat) ?? null; view = "chat"; redrawCurrentTab(); }
   if (chatAction === "delete-chat") {
     if (!confirm("Delete this chat?")) return;
     chats = chats.filter((chat) => chat.id !== button.dataset.chat);
@@ -398,8 +400,10 @@ document.addEventListener("click", async (event) => {
   if (chatAction === "drop-about") {
     aboutForNewChat = null;
     if (currentChat) { currentChat.about = null; saveCurrentChat(); }
-    redrawCurrentTab();
+    redrawComposerTop();
+    redrawMessages();
   }
+  if (["chip", "suggest", "try-again"].includes(chatAction)) document.getElementById("chat-input")?.blur(); // the answer gets the whole screen
   if (chatAction === "chip" && !isWorking) {
     const chip = message.chips[Number(button.dataset.chip)];
     if (chip.say) { sendMessage(String(chip.say)); return; }
@@ -430,7 +434,7 @@ document.addEventListener("click", async (event) => {
   if (chatAction === "undo") {
     undoMessage(message);
     saveCurrentChat();
-    redrawCurrentTab(); // other tabs' numbers may have changed
+    redrawMessages({ scrollToEnd: false });
   }
   if (chatAction === "confirm") {
     const resultIndex = Number(button.dataset.result);

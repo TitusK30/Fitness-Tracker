@@ -38,6 +38,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `chat.js`, `chat-screens.js` | The Agent: what it is told, reading its answer, Undo, and its screen |
 | `chat-tools.js`, `chat-tools-plan.js`, `chat-tools-coach.js`, `chat-tool-helpers.js` | Everything the Agent can do |
 | `voice-input.js`, `agent-photos.js`, `agent-charts.js` | Talking, photos and charts in the chat |
+| `agent-keyboard.js` | Keeps the chat box right above the iPhone keyboard |
 | `coach.js`, `coach-screens.js` | The weekly check-in, race week reshuffles and nudges |
 | `hurts.js`, `agent-memory.js` | Sore spots and swaps, and what the Agent remembers |
 | `plan-builder.js`, `plan-drag.js`, `plan-templates.js`, `plan-schedule.js` | The plan builder, ready-made weeks, and how a plan is stored |

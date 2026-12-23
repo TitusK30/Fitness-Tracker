@@ -965,7 +965,25 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .typed-part:focus { outline: none; background: color-mix(in srgb, var(--blue) 22%, transparent); box-shadow: inset 0 -2px 0 var(--blue); }
 
 /* ---------- Agent tab (chat-screens.js) ---------- */
-.agent-body { padding-bottom: 8px; }
+/* The conversation fills the screen: header on top, messages scroll, chat box always at the bottom */
+#screen:has(> .agent-body) {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  padding-bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+}
+#screen > .agent-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; }
+#screen:has(> .agent-body) .header-band { flex: none; }
+#chat-messages { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 16px 14px 6px; }
+#chat-messages:has(.agent-welcome) { display: grid; align-content: safe center; }
+/* Typing: only as tall as the part above the keyboard (agent-keyboard.js) */
+.is-agent-typing #tab-bar { display: none; }
+.is-agent-typing #screen:has(> .agent-body) { inset: var(--agent-top) 0 auto; height: var(--agent-height); padding-bottom: 0; }
+.is-agent-typing .agent-composer { animation: composer-in 0.22s ease-out; }
+@keyframes composer-in { from { opacity: 0; } }
+.is-agent-typing :is(.agent-orb, .agent-welcome p, .agent-memory-button) { display: none; }
+.is-agent-typing .agent-welcome { padding-top: 0; }
+.is-agent-typing .agent-welcome h2 { margin-top: 0; }
+body:has(.agent-body) #undo-toast:not(.is-over-sheet) { bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 76px); }
+.is-agent-typing #undo-toast:not(.is-over-sheet) { top: calc(var(--agent-top) + env(safe-area-inset-top) + 10px); bottom: auto; }
 .agent-row { display: flex; flex-direction: column; margin: 0 0 14px; max-width: 92%; }
 .agent-row.is-mine { margin-left: auto; align-items: flex-end; }
 .agent-row.is-new { animation: agent-in 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
@@ -1024,7 +1042,7 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .agent-setup input { width: 100%; margin: 8px 0; }
 
 /* Composer */
-.agent-composer { position: sticky; bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 8px); display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 8px 0; background: linear-gradient(to top, var(--background) 70%, transparent); }
+.agent-composer { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px 10px; }
 .agent-composer { flex-wrap: wrap; }
 .agent-composer-top { flex: 0 0 100%; display: flex; gap: 8px; }
 .agent-composer-top:not(:has(span)) { display: none; }
