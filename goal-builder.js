@@ -11,7 +11,7 @@ import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js
 import { findMoveIdForExercise } from "./figures.js";
 import {
   describeGoalDistance, YARDS_PER_MILE, RACE_DISTANCES, findGoalKind, getGoalColor, getGoalUnit, getGoalUnitLabel, getGoalSubjectName, getSwimGoalUnit, measureGoal, measureGoalStart,
-  hasStartingPoint, findStartFromLogs, getGoalStart, getGoalProgress, formatGoalValue, formatMinutesAsClock,
+  hasStartingPoint, findStartFromLogs, findStartFromRacePlan, getGoalStart, getGoalProgress, formatGoalValue, formatMinutesAsClock,
   findGoalCondition, getConditionsForGoal, toShownGoalValue, toStoredGoalValue, isSameExercise,
 } from "./goals.js";
 import {
@@ -557,7 +557,7 @@ const formatCheckpoint = (goal, value) => (goal.kind === "faster" ? formatGoalVa
 
 // ---------- Now: where you start from ----------
 
-const describeNowSource = () => (draft.isStartSetByYou ? "Set by you" : isNowAGuess() ? "A guess. Nothing logged yet" : "From your logs");
+const describeNowSource = () => (draft.isStartSetByYou ? "Set by you" : draft.startValue === findStartFromRacePlan(draft) ? "From your race plan" : isNowAGuess() ? "A guess. Nothing logged yet" : "From your logs");
 
 function openNowSheet() {
   const label = isClock() ? `for ${describeGoalDistance(draft)}`

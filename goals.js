@@ -277,8 +277,19 @@ export function findStartFromLogs(goal, workouts = data.workouts) {
   return hasStartingPoint(goal) ? measureGoal(goal, workouts) : null;
 }
 
-// With nothing logged: about 70% of the target (a slower time for "faster"), shown so you can fix it.
+// A timed swim starts from the race plan's "Where you are now" swim, stretched to the goal's distance ("1 mi in 50:00").
+// Null for other goals, without a race plan, or when that swim is already faster than the target.
+export function findStartFromRacePlan(goal) {
+  const { swimYards, swimMinutes } = data.racePlan?.baseline ?? {};
+  if (goal.kind !== "faster" || !isSwimType(goal.activityTypeId) || !swimYards || !swimMinutes) return null;
+  const startMinutes = roundGoalValue(goal, swimMinutes * (goal.distanceMiles * YARDS_PER_MILE / swimYards));
+  return startMinutes > goal.target ? startMinutes : null;
+}
+
+// With nothing logged: your race plan's swim, else about 70% of the target (a slower time for "faster"), shown so you can fix it.
 function guessStartWithoutLogs(goal) {
+  const startFromRacePlan = findStartFromRacePlan(goal);
+  if (startFromRacePlan != null) return startFromRacePlan;
   return roundGoalValue(goal, goal.kind === "faster" ? goal.target * 1.25 : goal.target * 0.7);
 }
 
@@ -289,10 +300,12 @@ export function measureGoalStart(goal) {
 }
 
 // The start a goal really uses. Older goals saved 0 when nothing was logged yet; those use
-// your best from before the goal began, else the guess.
+// your best from before the goal began, else the guess. So does a timed swim you didn't set by hand,
+// so it follows the race plan's starting swim when you change that.
 export function getGoalStart(goal) {
   if (!hasStartingPoint(goal)) return goal.startValue ?? 0;
-  const isStartSaved = goal.startValue != null && (goal.startValue !== 0 || goal.isStartSetByYou);
+  const isStartSaved = goal.startValue != null && (goal.startValue !== 0 || goal.isStartSetByYou)
+    && (goal.isStartSetByYou || findStartFromRacePlan(goal) == null);
   if (isStartSaved) return goal.startValue;
   const workoutsBeforeGoal = data.workouts.filter((workout) => getCentralDate(workout.performedAt) < goal.startDate);
   return findStartFromLogs(goal, workoutsBeforeGoal) ?? guessStartWithoutLogs(goal);
