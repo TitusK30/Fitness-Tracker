@@ -19,6 +19,7 @@ import {
 import { redrawCurrentTab, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
 import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { deleteWithUndo } from "./trash.js";
+import { buildRingAttributes } from "./ring-animation.js";
 import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -319,7 +320,14 @@ function buildWeekBarsHtml(weeks, currentWeekNumber, shownWeekNumber) {
   return `<div class="week-bars">${barsHtml}</div>`;
 }
 
-// "Finish today 4:22, goal 3:00", then a bar per leg: distance, today's time (the bar) and the goal (the tick).
+// 78.1 -> "1h 18m", so an hours time never looks like minutes; under an hour stays "41:56".
+function formatLegTime(totalMinutes) {
+  const [hours, minutes] = formatRaceClock(totalMinutes).split(":");
+  return Math.round(totalMinutes * 60) >= 3600 ? `${hours}h ${Number(minutes)}m` : formatRaceClock(totalMinutes);
+}
+
+// "Finish today 4:22, goal 3:00", then a bar per leg: distance, today's time (the bar) and the goal (the tick),
+// then a ring per leg for the pace the goal takes.
 function buildProjectionHtml(racePlan) {
   const projection = projectFinish(racePlan);
   const legRowsHtml = getRaceLegs(racePlan).filter((leg) => leg.miles).map((leg) => {
@@ -333,15 +341,9 @@ function buildProjectionHtml(racePlan) {
           <span class="race-leg-now" style="width:${(nowMinutes / longest) * 100}%"></span>
           ${goalMinutes ? `<span class="race-leg-goal" style="left:${(goalMinutes / longest) * 100}%"></span>` : ""}
         </span>
-        <span class="race-leg-times">${formatRaceClock(nowMinutes)}${goalMinutes ? `<small>${formatRaceClock(goalMinutes)}</small>` : ""}</span>
+        <span class="race-leg-times">${formatLegTime(nowMinutes)}${goalMinutes ? `<small>goal ${formatLegTime(goalMinutes)}</small>` : ""}</span>
       </div>`;
   }).join("");
-
-  const neededTexts = projection.warnings.map(({ sport, now, needed }) => {
-    if (sport === "bike") return `bike ${needed.toFixed(1)} mph, now ${now.toFixed(1)}`;
-    if (sport === "swim") return `swim ${formatRaceClock(toShownSwimPace(needed))} /100${getSwimUnit()}, now ${formatRaceClock(toShownSwimPace(now))}`;
-    return `${sport} ${formatRaceClock(needed)} /mi, now ${formatRaceClock(now)}${sport === "run" && projection.speeds.isRunPaceGuessed ? " (a guess)" : ""}`;
-  });
 
   return `
     <div class="race-projection">
@@ -349,9 +351,35 @@ function buildProjectionHtml(racePlan) {
         <span><small>If you raced today</small><b>${formatRaceClock(projection.totalMinutes)}</b></span>
         ${racePlan.goalMinutes ? `<span><small>Goal${projection.isStretch ? ", a stretch" : ""}</small><b>${formatRaceClock(racePlan.goalMinutes)}</b></span>` : ""}
       </div>
+      ${racePlan.goalMinutes ? `<div class="race-leg-key" aria-hidden="true"><span><i class="is-now"></i>Today</span><span><i class="is-goal"></i>Goal</span></div>` : ""}
       ${legRowsHtml}
-      ${neededTexts.length ? `<p class="race-needed">To hit the goal: ${escapeHtml(neededTexts.join("; "))}.</p>` : ""}
+      ${projection.needed ? buildPaceRingsHtml(projection) : ""}
     </div>`;
+}
+
+// A ring per leg: today's pace inside, the goal pace under it. The ring is full once you're at goal pace.
+function buildPaceRingsHtml({ speeds, needed }) {
+  const formatSwimPace = (pace) => formatRaceClock(toShownSwimPace(pace));
+  const paces = [
+    { sport: "swim", now: formatSwimPace(speeds.swimMinutesPer100Yards), goal: formatSwimPace(needed.swim), unit: `/100${getSwimUnit()}`, shareOfGoal: needed.swim / speeds.swimMinutesPer100Yards },
+    { sport: "bike", now: speeds.bikeMph.toFixed(1), goal: needed.bike.toFixed(1), unit: "mph", shareOfGoal: speeds.bikeMph / needed.bike },
+    { sport: "run", now: formatRaceClock(speeds.runMinutesPerMile), goal: formatRaceClock(needed.run), unit: "/mi", shareOfGoal: needed.run / speeds.runMinutesPerMile, isGuess: speeds.isRunPaceGuessed },
+  ];
+  const ringLength = 2 * Math.PI * 36;
+  const ringsHtml = paces.map(({ sport, now, goal, unit, shareOfGoal, isGuess }) => {
+    const shareFilled = Math.min(shareOfGoal, 1);
+    return `
+      <div class="pace-ring" style="--sport-color:${SPORT_LOOKS[sport].color}">
+        <span class="pace-ring-dial">
+          <svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><circle cx="40" cy="40" r="36" class="pace-ring-fill" ${buildRingAttributes(`race-pace:${sport}`, shareFilled)} stroke-dasharray="${ringLength * shareFilled} ${ringLength}"/></svg>
+          <span><b>${now}</b><small>${unit}</small></span>
+        </span>
+        <strong>${SPORT_LOOKS[sport].label}</strong>
+        <span class="pace-ring-goal">goal <b>${goal}</b></span>
+        ${isGuess ? "<small>pace is a guess</small>" : ""}
+      </div>`;
+  }).join("");
+  return `<p class="pace-rings-title">Pace today</p><div class="pace-rings">${ringsHtml}</div>`;
 }
 
 
