@@ -16,6 +16,7 @@ import { listHurtSwaps } from "./hurts.js";
 import { data, saveData, newId, getSwimYards } from "./store.js";
 import { formatSwim, getSwimUnit, toShownSwimRep, toStoredSwim } from "./units.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
+import { YARDS_PER_MILE, isDistanceUnderTime, makeBestTimeGoal } from "./goals.js";
 
 
 export const RACE_TYPES = {
@@ -776,11 +777,18 @@ function getRecentWorkouts(activityTypeId, todayDate) {
     && countDaysBetween(getCentralDate(workout.performedAt), todayDate) <= 28);
 }
 
+// Swim intervals are timed with the rests in, so their time says nothing about how fast you swim.
+function isSwimIntervalsWorkout(workout, racePlan) {
+  const weekNumber = getCurrentWeekNumber(racePlan, getCentralDate(workout.performedAt));
+  const session = weekNumber >= 1 && getWeekProgress(weekNumber, racePlan)?.sessions.find((eachSession) => eachSession.workout?.id === workout.id);
+  return session ? session.sport === "swim" && session.style === "intervals" : false;
+}
+
 // Minutes per 100 yd, mph, minutes per mile: your best in the last 4 weeks (interval days with
 // long rests would make a middle value look slow), else the starting point you entered.
 export function getCurrentSpeeds(racePlan = data.racePlan, todayDate = getTodayCentralDate()) {
   const baseline = racePlan.baseline;
-  const swimPaces = getRecentWorkouts("swim", todayDate).filter((workout) => getSwimYards(workout.details) >= 400)
+  const swimPaces = getRecentWorkouts("swim", todayDate).filter((workout) => getSwimYards(workout.details) >= 400 && !isSwimIntervalsWorkout(workout, racePlan))
     .map((workout) => workout.durationMinutes / (getSwimYards(workout.details) / 100));
   const bikeSpeeds = getRecentWorkouts("bike", todayDate).filter((workout) => workout.details?.distance_miles >= 5 && workout.durationMinutes >= 15)
     .map((workout) => workout.details.distance_miles / (workout.durationMinutes / 60));
@@ -848,7 +856,48 @@ export function hasSessionGoal(session) {
     || (session.sport === "run" && ["easy", "long", "brick", "short"].includes(session.style));
 }
 
-// Swim and bike speed climb a little each week toward race-goal pace: just enough to reach it by
+// ---------- The long swim's time: from your starting pace to your goal pace, a little faster every week ----------
+
+// The pace to reach, in minutes per 100 yd: your own timed swim goal ("1 mi in 35:00") if you plan toward one of
+// about race length, else the swim leg of the race goal. Null when the goal is just to finish.
+function getSwimGoalPace(racePlan) {
+  const race = RACE_TYPES[racePlan.raceType];
+  const timedSwimGoal = (data.goals ?? [])
+    .filter((goal) => goal.activityTypeId === "swim" && goal.planning && (goal.kind === "faster" || isDistanceUnderTime(goal)))
+    .map((goal) => (goal.kind === "faster" ? goal : makeBestTimeGoal(goal)))
+    .find((goal) => goal.distanceMiles * YARDS_PER_MILE >= race.swimYards * 0.6);
+  if (timedSwimGoal) return timedSwimGoal.target / (timedSwimGoal.distanceMiles * YARDS_PER_MILE / 100);
+  return racePlan.goalMinutes ? getGoalSplits(racePlan.raceType, racePlan.goalMinutes).swim / (race.swimYards / 100) : null;
+}
+
+// One week's long swim pace, in minutes per 100 yd. Like stairs with even steps: the first step is the starting
+// point you entered ("Where you are now" on the race setup sheet), the last is the goal pace in the last week
+// before race week. Swim a long one faster than its step and the rest of the stairs start from there.
+export function getLongSwimPace(weekNumber, racePlan = data.racePlan, todayDate = getTodayCentralDate()) {
+  const { swimMinutes, swimYards } = racePlan.baseline;
+  const goalPace = getSwimGoalPace(racePlan);
+  const lastWeekNumber = getEffectiveWeeks(racePlan).length - 1;
+  let stepWeekNumber = racePlan.swimStartWeekNumber ?? 1;
+  let stepPace = swimMinutes / (swimYards / 100);
+  const getPaceInWeek = (eachWeekNumber) => {
+    const weeksOn = Math.max(eachWeekNumber - stepWeekNumber, 0);
+    if (goalPace === null) return stepPace * Math.pow(0.995, weeksOn); // just finishing: barely faster each week
+    const shareOfTheWay = Math.min(weeksOn / Math.max(lastWeekNumber - stepWeekNumber, 1), 1);
+    return stepPace + Math.min(goalPace - stepPace, 0) * shareOfTheWay;
+  };
+
+  const lastLoggedWeekNumber = Math.min(weekNumber - 1, getCurrentWeekNumber(racePlan, todayDate), lastWeekNumber);
+  for (let eachWeekNumber = stepWeekNumber; eachWeekNumber <= lastLoggedWeekNumber; eachWeekNumber += 1) {
+    const longSwim = getWeekProgress(eachWeekNumber, racePlan).sessions.find((session) => session.sport === "swim" && session.style === "long");
+    const loggedYards = getSwimYards(longSwim?.workout?.details ?? {});
+    if (!longSwim?.workout?.durationMinutes || loggedYards < longSwim.yards * 0.75) continue; // a short one is no measure of the long pace
+    const loggedPace = longSwim.workout.durationMinutes / (loggedYards / 100);
+    if (loggedPace < getPaceInWeek(eachWeekNumber)) { stepPace = loggedPace; stepWeekNumber = eachWeekNumber; }
+  }
+  return getPaceInWeek(weekNumber);
+}
+
+// Bike speed climbs a little each week toward race-goal pace: just enough to reach it by
 // the last climbing week, never more than 1% a week (0.5% when the goal is just to finish).
 // Runs never get a faster target from the calendar (the plan's rule): their window comes only
 // from runs you've logged, so it moves when you do.
@@ -867,12 +916,14 @@ function findLatestPacedWorkout(sport, todayDate) {
   const minimumUnits = { swim: 4, bike: 5, run: 1 }[sport];
   const workout = data.workouts
     .filter((eachWorkout) => eachWorkout.activityTypeId === sport && eachWorkout.durationMinutes && unitsOf(eachWorkout) >= minimumUnits
+      && !(sport === "swim" && isSwimIntervalsWorkout(eachWorkout, data.racePlan))
       && countDaysBetween(getCentralDate(eachWorkout.performedAt), todayDate) <= 28)
     .sort((first, second) => second.performedAt.localeCompare(first.performedAt))[0];
   return workout ? { workout, minutesPerUnit: workout.durationMinutes / unitsOf(workout) } : null;
 }
 
-// { lowMinutesPerUnit, highMinutesPerUnit, lowMinutes, highMinutes, unitsInSession, reason, state, comparedPace, isLogged }
+// A long swim has one time to aim for (targetMinutes); rides and runs have a window.
+// { targetMinutes, lowMinutesPerUnit, highMinutesPerUnit, lowMinutes, highMinutes, unitsInSession, reason, state, comparedPace, isLogged }
 // state: "ahead" | "on" | "behind" | "fast" (a run quicker than easy), from the session's own
 // logged workout if there is one, else from your latest one of that sport.
 export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePlan = data.racePlan, todayDate = getTodayCentralDate()) {
@@ -889,12 +940,10 @@ export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePl
   let windowShare;
   let reason;
   if (session.sport === "swim") {
-    const nowPace = speeds.swimMinutesPer100Yards;
-    const goalPace = goalSplits ? goalSplits.swim / (race.swimYards / 100) : nowPace;
-    const gain = getWeeklyGain(racePlan, "swim", nowPace, goalPace, peakWeekNumber - currentWeekNumber);
-    centerMinutesPerUnit = nowPace * Math.pow(1 - gain, weeksAhead) * 1.05; // continuous swim: a touch easier than race pace
+    centerMinutesPerUnit = getLongSwimPace(weekNumber, racePlan, todayDate);
     windowShare = 0.05;
-    reason = gain > 0 ? `+${(gain * 100).toFixed(1)}%/wk toward race pace` : "Steady, comfortable pace";
+    const isGettingFaster = getLongSwimPace(weeks.length - 1, racePlan, todayDate) < centerMinutesPerUnit - 0.001;
+    reason = isGettingFaster ? "A little faster every week until race week." : "Steady, comfortable pace";
   } else if (session.sport === "bike") {
     const nowMinutesPerMile = 60 / speeds.bikeMph;
     const goalMinutesPerMile = goalSplits ? goalSplits.bike / race.bikeMiles : nowMinutesPerMile;
@@ -914,6 +963,8 @@ export function getSessionGoal(session, weekNumber, loggedWorkout = null, racePl
   const unitsInSession = session.sport === "swim" ? session.yards / 100 : session.miles ?? null;
   const goal = {
     lowMinutesPerUnit, highMinutesPerUnit, unitsInSession, reason,
+    targetMinutesPerUnit: session.sport === "swim" ? centerMinutesPerUnit : null,
+    targetMinutes: session.sport === "swim" ? centerMinutesPerUnit * unitsInSession : null,
     lowMinutes: unitsInSession ? lowMinutesPerUnit * unitsInSession : null,
     highMinutes: unitsInSession ? highMinutesPerUnit * unitsInSession : null,
     state: null, comparedPace: null, isLogged: false,
@@ -976,6 +1027,9 @@ export function saveRacePlan(draft) {
     reviewedWeekNumbers: isSameShape ? previous.reviewedWeekNumbers ?? [] : [],
     createdDate: previous?.createdDate ?? getTodayCentralDate(),
   };
+  // A new swim starting point counts from this week on, not from the plan's first week.
+  const isSameSwimStart = isSameShape && previous.baseline.swimYards === draft.baseline.swimYards && previous.baseline.swimMinutes === draft.baseline.swimMinutes;
+  if (!isSameSwimStart) data.racePlan.swimStartWeekNumber = Math.max(getCurrentWeekNumber(data.racePlan), 1);
   // Weeks that ended before the plan was set up aren't judged.
   const currentWeekNumber = getCurrentWeekNumber(data.racePlan);
   if (!isSameShape) for (let weekNumber = 1; weekNumber < currentWeekNumber; weekNumber += 1) data.racePlan.reviewedWeekNumbers.push(weekNumber);
@@ -996,4 +1050,15 @@ export async function storeImportedPlanWeeksOnce() {
     }
     saveData();
   } catch { /* offline or file gone: try again next open */ }
+}
+
+// Titus's own plan came with his best mile of the year (45 min) as its starting point. His first week back starts at
+// a 50 min mile (Dec 23, 2026). Runs once, so a starting point he sets later stays.
+export function startImportedSwimAtFiftyMinuteMileOnce() {
+  const racePlan = data.racePlan;
+  if (racePlan?.source !== "imported" || racePlan.isSwimStartUpdated) return;
+  const { swimYards, swimMinutes } = racePlan.baseline;
+  racePlan.baseline.swimMinutes = Math.max(swimMinutes, Math.round(50 * swimYards / YARDS_PER_MILE));
+  racePlan.isSwimStartUpdated = true;
+  saveData();
 }

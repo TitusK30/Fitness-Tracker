@@ -13,10 +13,11 @@ import {
   RACE_TYPES, getEffectiveWeeks, describeSessionAmount, buildSessionLogDetails,
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace,
   undoChange, reviewFinishedWeeks, projectFinish, getGoalSplits, makeRacePlanDraft,
-  saveRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
+  saveRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce, startImportedSwimAtFiftyMinuteMileOnce,
   getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession, isRaceWeekOn,
 } from "./race-plan.js";
 import { addGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
+import { YARDS_PER_MILE } from "./goals.js";
 import { getPlanGoals, isInRacePlan } from "./plan-progression.js";
 import { describeGoalTarget } from "./goal-screens.js";
 import { redrawCurrentTab, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
@@ -122,7 +123,7 @@ function makeRaceSessionItem(session, weekProgress, { canLog }) {
   return {
     id: `race:${weekNumber}:${session.key}`,
     name: describeSessionName(session),
-    detail: [findGoalOfSession(session) && "Goal", describeSessionSize(session), goal?.lowMinutes && formatMinutesRange(goal.lowMinutes, goal.highMinutes), session.isOptional && "optional"].filter(Boolean).join(" · "),
+    detail: [findGoalOfSession(session) && "Goal", describeSessionSize(session), goal?.lowMinutes && (goal.targetMinutes ? `${Math.round(goal.targetMinutes)} min` : formatMinutesRange(goal.lowMinutes, goal.highMinutes)), session.isOptional && "optional"].filter(Boolean).join(" · "),
     color: look.color,
     moveId: getMoveIdForSession(session),
     savedWorkoutId: findSavedWorkoutOfSession(session)?.id ?? null,
@@ -154,7 +155,7 @@ function buildRaceSheetHtml(session, goal) {
 function buildSessionGoalHtml(session, goal) {
   const paceText = session.sport === "bike"
     ? `${(60 / goal.highMinutesPerUnit).toFixed(1)}–${(60 / goal.lowMinutesPerUnit).toFixed(1)} mph`
-    : session.sport === "swim" ? `${formatRaceClock(toShownSwimPace(goal.lowMinutesPerUnit))}–${formatRaceClock(toShownSwimPace(goal.highMinutesPerUnit))} /100${getSwimUnit()}`
+    : session.sport === "swim" ? `${formatRaceClock(toShownSwimPace(goal.targetMinutesPerUnit))} /100${getSwimUnit()}`
     : `${formatRaceClock(goal.lowMinutesPerUnit)}–${formatRaceClock(goal.highMinutesPerUnit)} /mi`;
   const lastPaceText = goal.comparedPace == null ? ""
     : session.sport === "bike" ? `${(60 / goal.comparedPace).toFixed(1)} mph`
@@ -162,6 +163,7 @@ function buildSessionGoalHtml(session, goal) {
   return `
     <div class="session-goal">
       <span>Aim for <b>${paceText}</b></span>
+      ${session.sport === "swim" ? `<small>That is a mile in ${formatRaceClock(goal.targetMinutesPerUnit * YARDS_PER_MILE / 100)}.</small>` : ""}
       <small>${lastPaceText ? `Last time ${lastPaceText}. ` : ""}${escapeHtml(goal.reason)}</small>
     </div>`;
 }
@@ -758,4 +760,5 @@ document.addEventListener("click", (event) => {
 
 // A saved copy of the imported plan moves to the newest table; a week that ended while the app was closed gets checked now.
 await storeImportedPlanWeeksOnce();
+startImportedSwimAtFiftyMinuteMileOnce();
 reviewFinishedWeeks();

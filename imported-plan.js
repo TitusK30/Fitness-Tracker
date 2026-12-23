@@ -9,7 +9,7 @@
 
 export const IMPORTED_PLAN = {
   raceType: "olympic", startDate: "2026-12-21", raceDate: "2027-04-25",
-  baseline: { swimYards: 1760, swimMinutes: 45, bikeMiles: 12, bikeMinutes: 60, runMiles: 3, runMinutesPerMile: null },
+  baseline: { swimYards: 1760, swimMinutes: 50, bikeMiles: 12, bikeMinutes: 60, runMiles: 3, runMinutesPerMile: null },
   goalMinutes: 180, daysPerWeek: 5,
 };
 

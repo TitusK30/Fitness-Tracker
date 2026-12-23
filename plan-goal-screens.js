@@ -233,7 +233,7 @@ function buildNextSessionHtml(goal, nextSession, laterSessions) {
       <div class="plan-next">
         <small>${describeWhenNext(goal, nextSession)}</small>
         <b>${escapeHtml(nextSession.text)}</b>
-        ${laterSessions.length ? `<small>then ${escapeHtml(laterSessions.slice(0, SESSIONS_AFTER_NEXT).map((session) => session.text).join(" · "))}</small>` : ""}
+        ${laterSessions.length ? `<small>then ${escapeHtml(laterSessions.slice(0, SESSIONS_AFTER_NEXT).map((session) => session.text).join(", "))}</small>` : ""}
         <p>From your race plan</p>
       </div>`;
   }
