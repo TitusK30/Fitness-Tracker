@@ -307,10 +307,32 @@ function buildSavedStrengthSession() {
   return savedStrength && { ...savedStrength, minutes: 60 };
 }
 
+// A week of the race plan is on: it has started, and race day isn't over.
+export const isRaceWeekOn = (racePlan = data.racePlan) => Boolean(racePlan) && getTodayCentralDate() <= racePlan.raceDate && getCurrentWeekNumber(racePlan) >= 1;
+
 // How many strength sessions a normal week of the race plan has. 0 while no race week is on.
 export function countRaceStrengthSessions(racePlan = data.racePlan) {
-  if (!racePlan || getTodayCentralDate() > racePlan.raceDate || getCurrentWeekNumber(racePlan) < 1) return 0;
+  if (!isRaceWeekOn(racePlan)) return 0;
   return buildDaysForWeek(getEffectiveWeeks(racePlan)[0], racePlan).flat().filter((session) => getSessionCategory(session) === "strength").length;
+}
+
+// The one long swim, ride or run of each week from this week on (in race week, that leg of the race).
+// [{ session, weekNumber, date (the usual day), isDone }]. Empty while no race week is on.
+export function listLongSessions(sport, racePlan = data.racePlan) {
+  if (!isRaceWeekOn(racePlan)) return [];
+  const currentWeekNumber = getCurrentWeekNumber(racePlan);
+  const isLongSession = (session) => session.sport === sport && ["long", "race"].includes(session.style);
+  return getEffectiveWeeks(racePlan).slice(currentWeekNumber - 1).flatMap((row) => {
+    if (row.weekNumber === currentWeekNumber) { // only this week can have something done
+      const session = getWeekProgress(currentWeekNumber, racePlan).sessions.find(isLongSession);
+      return session ? [{ session, weekNumber: row.weekNumber, date: session.hintDate, isDone: session.isDone }] : [];
+    }
+    const days = buildDaysForWeek(row, racePlan);
+    const dayIndex = days.findIndex((daySessions) => daySessions.some(isLongSession));
+    if (dayIndex < 0) return [];
+    const date = getDayDates(racePlan, row, getWeekStartDate(racePlan, row.weekNumber), days.length)[dayIndex];
+    return [{ session: days[dayIndex].find(isLongSession), weekNumber: row.weekNumber, date, isDone: false }];
+  });
 }
 
 function buildStrengthSession(racePlan) {

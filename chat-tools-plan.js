@@ -8,7 +8,7 @@ import { cleanSupersets } from "./supersets.js";
 import { estimateMinutes, readDraft } from "./workout-draft.js";
 import { findFreeWorkoutName, swapExerciseForToday } from "./app.js";
 import { getGoalSubjectName, formatGoalValue, getGoalUnitLabel } from "./goals.js";
-import { acceptPendingChange, skipPendingChange, setNextValueByHand, undoLatestChange, getLatestChange } from "./plan-progression.js";
+import { isInRacePlan, acceptPendingChange, skipPendingChange, setNextValueByHand, undoLatestChange, getLatestChange } from "./plan-progression.js";
 import { setMyWeeklyGoal, isMeOutThisWeek, toggleMeOutThisWeek } from "./crew-screens.js";
 import { MOVES } from "./figures.js";
 import { applyLook } from "./settings-screens.js";
@@ -250,6 +250,7 @@ export function buildPlanTools() {
         const goal = findGoalById(action.id);
         const name = getGoalSubjectName(goal);
         if (!goal.planning) throw new Error("That goal has no plan.");
+        if (isInRacePlan(goal)) throw new Error(`${name} follows the race plan's long sessions. Change the race week instead.`);
         if (["accept", "skip"].includes(action.choice) && !goal.planning.pendingChange) throw new Error(`Nothing is waiting on ${name}.`);
         if (action.choice === "accept") acceptPendingChange(goal);
         else if (action.choice === "skip") { skipPendingChange(goal); return `${name}: skipped that change`; }

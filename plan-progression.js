@@ -7,6 +7,8 @@
 //     A missed weekday is just missed: nothing waits on it.
 //     Or it trains a number of times a week with no day picked (goal.planning.timesPerWeek, null = use the weekdays).
 //     A lift goal is part of the weekly Strength workout while there is one, so it trains as often as that (strength-goals.js).
+//     A swim, bike or run goal follows the race plan while there is one: once a week, its next session is that week's
+//     long swim, ride or run, and the race plan sets the number (see isInRacePlan).
 //   - goal.planning.nextValue is the target for the very next session.
 //   - The sessions after it climb evenly from nextValue to the goal target on the deadline,
 //     rounded to 5 lb for lifts (whole reps, a tenth of a mile, 15 seconds...).
@@ -17,7 +19,7 @@
 import { data, saveData, isSwimType } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { ensurePlan, getListIds, getPlanDayIds } from "./plan-schedule.js";
-import { countRaceStrengthSessions, findSavedWorkoutByKotName } from "./race-plan.js";
+import { countRaceStrengthSessions, findSavedWorkoutByKotName, isRaceWeekOn, listLongSessions, describeSessionAmount } from "./race-plan.js";
 import { getMondayOfDate } from "./streaks.js";
 import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart, getGoalUnitLabel, describeGoalDistance, YARDS_PER_MILE } from "./goals.js";
 import { isMetricWeight, getWeightUnit, toStoredWeight, toStoredSwim, formatWeight } from "./units.js";
@@ -99,7 +101,17 @@ function countStrengthWorkoutsAWeek() {
 // A lift you plan toward is part of Strength, as long as a Strength workout comes up in your week.
 export const isInStrengthWorkout = (goal) => Boolean(goal.planning && goal.exerciseName) && countStrengthWorkoutsAWeek() > 0;
 
-const getTimesPerWeek = (goal) => (isInStrengthWorkout(goal) ? countStrengthWorkoutsAWeek() : goal.planning?.timesPerWeek);
+// A swim, bike or run goal you plan toward is the race plan's long session of that sport, one a week.
+export const isInRacePlan = (goal) => Boolean(goal.planning && !goal.exerciseName) && isRampGoal(goal)
+  && ["swim", "bike", "run"].includes(goal.activityTypeId) && isRaceWeekOn();
+
+function getTimesPerWeek(goal) {
+  if (isInRacePlan(goal)) return 1;
+  return isInStrengthWorkout(goal) ? countStrengthWorkoutsAWeek() : goal.planning?.timesPerWeek;
+}
+
+// A change waiting for Accept or Skip. None while the race plan sets the numbers.
+export const getPendingChange = (goal) => (goal.planning?.pendingChange && !isInRacePlan(goal) ? goal.planning.pendingChange : null);
 
 // "3 times a week", any day, instead of set weekdays.
 export const isAnyDayGoal = (goal) => Boolean(getTimesPerWeek(goal));
@@ -112,8 +124,11 @@ export function describeTrainingDays({ weekdays, timesPerWeek }) {
   return timesPerWeek ? `${timesPerWeek}× a week` : weekdays.map((dayOfWeek) => SHORT_WEEKDAYS[dayOfWeek - 1]).join(" ");
 }
 
-// When a goal on your plan is trained: "In Strength", or its own days.
-export const describeGoalDays = (goal) => (isInStrengthWorkout(goal) ? "In Strength" : describeTrainingDays(goal.planning));
+// When a goal on your plan is trained: "In Strength", "Long run", or its own days.
+export function describeGoalDays(goal) {
+  if (isInRacePlan(goal)) return `Long ${{ swim: "swim", bike: "ride", run: "run" }[goal.activityTypeId]}`;
+  return isInStrengthWorkout(goal) ? "In Strength" : describeTrainingDays(goal.planning);
+}
 
 function countDaysTrainedInWeek(goal, mondayDate) {
   const sundayDate = addDaysToDate(mondayDate, 6);
@@ -170,7 +185,12 @@ export function makeStartingNextValue(goal) {
 
 // The ramp: [{ date, value }] for every session left, rising evenly from nextValue to the target.
 // Totals ("100 mi in all") split what is left evenly; "show up" goals have no number per session.
+// In the race plan: { date, longSession, text }, one for each week's long session still to do, up to the goal's date.
 export function buildSessionTargets(goal) {
+  if (isInRacePlan(goal)) {
+    return listLongSessions(goal.activityTypeId).filter(({ isDone, date }) => !isDone && getMondayOfDate(date) <= goal.deadlineDate)
+      .map((longSession) => ({ date: longSession.date, value: null, longSession, text: describeSessionAmount(longSession.session) }));
+  }
   const sessionDates = getUpcomingSessionDates(goal);
   const sessionCount = sessionDates.length;
   if (sessionCount === 0) return [];
@@ -222,7 +242,7 @@ function getRealisticGainPerWeek(goal, level) {
 
 // { isTooFast, suggestedDate } — a later deadline that fits a steady pace, when the current one doesn't.
 export function checkGoalRealism(goal) {
-  if (!isRampGoal(goal) || !goal.deadlineDate) return { isTooFast: false, suggestedDate: null };
+  if (!isRampGoal(goal) || !goal.deadlineDate || isInRacePlan(goal)) return { isTooFast: false, suggestedDate: null };
   const level = getCurrentLevel(goal);
   const gapLeft = Math.abs(goal.target - level);
   if (!isBetterThan(goal, goal.target, level)) return { isTooFast: false, suggestedDate: null };
@@ -250,6 +270,8 @@ export function adjustPlanGoalsAfterWorkout(workout) {
     // A goal lift tapped as skipped while logging counts as a miss (nothing achieved), not as "not trained".
     const skippedThisGoal = goal.exerciseName && (workout.skippedExerciseNames ?? []).some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName));
     if (!isRampGoal(goal) || (!doesWorkoutTrainGoal(goal, workout) && !skippedThisGoal)) continue;
+    // The race plan has the numbers. Without it one day, the goal climbs on from where you are by then.
+    if (isInRacePlan(goal)) { Object.assign(goal.planning, { nextValue: null, pendingChange: null, missStreak: 0 }); continue; }
     const plannedValue = clampToTarget(goal, goal.planning.nextValue ?? makeStartingNextValue(goal));
     // A distance with a time limit is built up in distance first, so the session counts whatever the time (or without one).
     const achievedValue = measureGoal(goal.kind === "farther" ? { ...goal, conditions: [] } : goal, [workout]);

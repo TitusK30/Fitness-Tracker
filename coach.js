@@ -8,7 +8,7 @@ import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getTodayCentralDayOfWeek, getMondayOfThisCentralWeek, addDaysToDate, countDaysBetween } from "./dates.js";
 import { formatWeight, isMetricWeight, toStoredWeight } from "./units.js";
 import { getWeekProgress, getCurrentWeekNumber, describeSessionName } from "./race-plan.js";
-import { getPlanGoals } from "./plan-progression.js";
+import { getPlanGoals, getPendingChange } from "./plan-progression.js";
 import { getGoalProgress, getGoalSubjectName, formatGoalValue, getGoalUnitLabel, isSameExercise } from "./goals.js";
 import { getPlanDayIds, isListPlan } from "./plan-schedule.js";
 import { getGoalForWeek } from "./streaks.js";
@@ -154,7 +154,7 @@ function suggestEasyRaceWeek(lastWeek) {
 }
 
 function suggestGoalChanges() {
-  return getPlanGoals().filter((goal) => goal.planning.pendingChange).slice(0, 2).map((goal) => {
+  return getPlanGoals().filter(getPendingChange).slice(0, 2).map((goal) => {
     const { fromValue, toValue, reason } = goal.planning.pendingChange;
     return {
       text: `${getGoalSubjectName(goal)} ${formatGoalValue(goal, fromValue)} → ${formatGoalValue(goal, toValue)} ${getGoalUnitLabel(goal)}`,
@@ -269,7 +269,7 @@ function findHurtNudge() {
 }
 
 function findGoalChangeNudge() {
-  const goal = getPlanGoals().find((each) => each.planning.pendingChange);
+  const goal = getPlanGoals().find(getPendingChange);
   if (!goal) return null;
   const { toValue, reason, date } = goal.planning.pendingChange;
   return {

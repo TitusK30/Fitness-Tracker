@@ -6,7 +6,7 @@ import { buildTools, describeCrewsForModel, findNextOpenRaceSession as findNextO
 import { getTodayCentralDate, getCentralDate, getTodayCentralDayOfWeek, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 import { MOVES } from "./figures.js";
 import { isListPlan, getListIds, getPlanDayIds, hasOwnWeekVersion } from "./plan-schedule.js";
-import { describeTrainingDays, isInStrengthWorkout } from "./plan-progression.js";
+import { describeTrainingDays, isInStrengthWorkout, isInRacePlan, getPendingChange, buildSessionTargets, describeGoalDays } from "./plan-progression.js";
 import { getGoalProgress, getGoalUnit, describeGoalDistance } from "./goals.js";
 import { addUpWorkouts } from "./week-stats.js";
 import { getMyWeeklyGoal, getMyPersonalStreak, isMeOutThisWeek } from "./crew-screens.js";
@@ -149,8 +149,8 @@ function describeGoalForModel(goal) {
   return {
     id: goal.id, kind: goal.kind, exercise: goal.exerciseName ?? undefined, activity: goal.activityTypeId, distance: goal.kind === "faster" ? describeGoalDistance(goal) : undefined,
     start: roundTo(start, 2), bestLogged: roundTo(current, 2), target: goal.target, unit: goal.kind === "faster" ? "minutes" : getGoalUnit(goal), rules: goal.conditions?.length ? goal.conditions : undefined, deadline: goal.deadlineDate, daysLeft,
-    pace: paceState, done: goal.completedDate ? true : undefined, nextSessionTarget: goal.planning?.nextValue ?? undefined, trainingDays: isInStrengthWorkout(goal) ? "part of the weekly Strength workout (the app adds it there with the goal's weight and reps)" : goal.planning ? describeTrainingDays(goal.planning) : undefined,
-    waitingChange: goal.planning?.pendingChange ? { from: goal.planning.pendingChange.fromValue, to: goal.planning.pendingChange.toValue, why: goal.planning.pendingChange.reason } : undefined,
+    pace: paceState, done: goal.completedDate ? true : undefined, nextSessionTarget: isInRacePlan(goal) ? buildSessionTargets(goal)[0]?.text : goal.planning?.nextValue ?? undefined, trainingDays: isInRacePlan(goal) ? `the race plan's weekly ${describeGoalDays(goal).toLowerCase()} (the race plan sets the distance; change the race week to change it)` : isInStrengthWorkout(goal) ? "part of the weekly Strength workout (the app adds it there with the goal's weight and reps)" : goal.planning ? describeTrainingDays(goal.planning) : undefined,
+    waitingChange: getPendingChange(goal) ? { from: goal.planning.pendingChange.fromValue, to: goal.planning.pendingChange.toValue, why: goal.planning.pendingChange.reason } : undefined,
   };
 }
 

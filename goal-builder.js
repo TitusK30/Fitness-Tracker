@@ -19,7 +19,7 @@ import {
 } from "./goal-forms.js";
 import { getWeightUnit, isMetricWeight, toShownWeight, toStoredWeight, formatWeight, isMetricSwim, toShownSwim, toStoredSwim } from "./units.js";
 import {
-  spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart, checkGoalRealism, buildSessionTargets, describeSessionTarget, isAnyDayGoal, isInStrengthWorkout,
+  spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart, checkGoalRealism, buildSessionTargets, describeSessionTarget, isAnyDayGoal, isInStrengthWorkout, isInRacePlan, describeGoalDays,
 } from "./plan-progression.js";
 import { buildSlideTabsHtml, placeSlide, pickSlideTab, buildTrainingDaysHtml, showTrainingDays, switchTrainingMode, tapTrainingCircle } from "./training-days.js";
 import { buildClimbHtml, placeOnClimb } from "./goal-climb.js";
@@ -740,7 +740,7 @@ function drawOptions() {
   plan.classList.toggle("is-open", draft.isOnPlan);
   plan.querySelector("[role=switch]").setAttribute("aria-checked", draft.isOnPlan);
   plan.querySelector(".switch").classList.toggle("on", draft.isOnPlan);
-  plan.querySelector(".training-days").hidden = isInStrengthWorkout({ ...draft, planning: draft }); // Strength's days are its days
+  plan.querySelector(".training-days").hidden = isInStrengthWorkout({ ...draft, planning: draft }) || isInRacePlan({ ...draft, planning: draft }); // Strength's or the race plan's days are its days
   showTrainingDays(plan, draft);
   plan.querySelector(".goal-plan-line").textContent = describeFirstSession();
 }
@@ -752,6 +752,7 @@ function describeFirstSession() {
   addPlanning(goal, findGoal(goalBeingEditedId));
   const [firstSession] = buildSessionTargets(goal);
   if (!firstSession) return "No training days before that date";
+  if (firstSession.longSession) return `${describeGoalDays(goal)} in your race plan: next ${firstSession.text}`;
   const targetText = firstSession.value == null ? "" : `: ${describeSessionTarget(goal, firstSession.value)}`;
   if (isInStrengthWorkout(goal)) return `Next in your Strength workout${targetText}`;
   if (isAnyDayGoal(goal)) return targetText ? `Next up${targetText}` : "Any day you like";
