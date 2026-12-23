@@ -1712,7 +1712,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
   background: linear-gradient(160deg, color-mix(in srgb, var(--type-color) 82%, white), var(--type-color) 60%);
   box-shadow: 0 3px 10px color-mix(in srgb, var(--type-color) 45%, transparent);
 }
-.day-figure .figure { width: 74%; height: 74%; }
+.day-figure .figure { width: 74%; height: 74%; translate: 0 -7%; } /* figures stand on a floor, a bit below the middle */
 .day-figure .floor { stroke: none; }
 .day-figure .water, .piece-ring .water { display: none; }
 .day-figure.is-empty { background: none; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16); }
@@ -1754,7 +1754,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .piece-ring > svg:first-child { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; }
 .piece-ring-track { stroke: color-mix(in srgb, var(--type-color) 34%, transparent); stroke-width: 9; }
 .piece-ring-fill { stroke: color-mix(in srgb, var(--type-color) 80%, white); stroke-width: 9; }
-.piece-ring > .figure { width: 62%; height: 62%; }
+.piece-ring > .figure { width: 62%; height: 62%; translate: 0 -7%; }
 .piece-ring .floor { stroke: none; }
 .piece-ring.is-full::before { content: ""; position: absolute; inset: 11%; border-radius: 50%; background: var(--type-color); }
 .piece-ring.is-full > .figure { position: relative; }
