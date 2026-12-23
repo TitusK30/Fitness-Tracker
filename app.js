@@ -15,7 +15,7 @@ import { buildGoalsViewHtml, buildAwardsViewHtml, buildMedalCountHtml, buildToda
 import { openGoalSheet } from "./goal-builder.js";
 import { takeProgressSnapshot, showWhatMoved } from "./what-moved.js";
 import {
-  buildPlanGoalSectionHtml, getGoalSessionItems, getAnyDayGoalItems, findGoalTargetTextForExercise,
+  buildPlanGoalSectionHtml, getGoalSessionItems, getAnyDayGoalItems, getGoalItemsThisWeek, findGoalTargetTextForExercise,
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import { withGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
@@ -25,16 +25,16 @@ import {
   getListIds, setListIds, getListProgress, isPlanEmpty, describeWhereInPlan, wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
 } from "./plan-schedule.js";
 import "./clear-buttons.js";
-import { forgetPageScroll } from "./sheets.js";
+import { forgetPageScroll, openInfoSheet } from "./sheets.js";
 import "./exercise-reorder.js";
 import { buildLastTimeLineHtml, findLastTimeSet, describeLastTime } from "./lift-hints.js";
 import {
-  isRacePlanActive, getShownRaceWeekTitle, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getOpenGoalLongItems, getRaceStartText,
+  isRacePlanActive, getShownRaceWeekTitle, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getOpenGoalLongItems, getRaceItemsThisWeek, getRaceStartText,
   countSavedWorkoutInRaceWeek,
 } from "./race-plan-screens.js";
 import { getRaceHintOnDate } from "./race-plan.js";
 import {
-  buildSessionRowHtml, buildFocusCardHtml, buildFoldHtml, buildSoftFigureHtml, buildBigNumbersHtml, toggleFold,
+  buildSessionRowHtml, buildFoldHtml, buildSoftFigureHtml, toggleFold,
   buildInfoRowHtml, rememberSessionItem, openSessionSheet, redrawOpenSessionSheet, getSessionItem,
 } from "./session-list.js";
 import { buildRingAttributes, startRingsFromEmpty, animateRings } from "./ring-animation.js";
@@ -57,6 +57,7 @@ import { openPlanBuilder } from "./plan-builder.js";
 import { openWorkoutBuilder } from "./workout-builder.js";
 import { openLogScreen, openEditWorkoutSheet, logWorkoutAgain, logAsPlanned } from "./log-screen.js";
 import { formatClock } from "./wheel-picker.js";
+import { buildWeekDaysHtml, buildWeekLeftHtml, buildNothingLeftHtml, redrawOpenKindSheet } from "./week-left.js";
 import { getShownTodayCardIds } from "./settings-screens.js";
 import { openMovePicker, doesMoveMatchSearch, makeEmptyFilters, doesMovePassFilters, buildFilterButtonHtml, openFilterSheet, isFavoriteMove } from "./move-picker.js";
 
@@ -68,7 +69,6 @@ let selectedPlanDayOfWeek = getTodayCentralDayOfWeek(); // the day being built o
 let viewedPlanMonday = null;             // the week on the Plan tab (null = this week)
 let historyTypeFilter = "all";            // History: "all" or one activity type id
 
-let areMoreTodayRowsOpen = false;       // "2 more" on Today, folded open
 const element = (id) => document.getElementById(id);
 const screenElement = element("screen");
 
@@ -160,6 +160,7 @@ function drawCurrentTab() {
   screenElement.dataset.tab = currentTab;
   screenElement.innerHTML = tabDrawers[currentTab]();
   animateRings(screenElement);
+  if (currentTab === "today") redrawOpenKindSheet();
 }
 
 // Redraw from other files (crew screens). onlyTab skips it when another tab is showing,
@@ -180,7 +181,6 @@ export function goToTab(tabName, view = null) {
   historyTypeFilter = "all";
   showCurrentRaceWeek();
   viewedPlanMonday = null;
-  areMoreTodayRowsOpen = false;
   startRingsFromEmpty();
   drawCurrentTab();
   playTabEnterAnimation();
@@ -242,7 +242,6 @@ document.addEventListener("click", (event) => {
     redrawOpenSessionSheet();
     document.querySelector(`.check-circle[data-check-key="${checkKey}"]`)?.classList.add("just-tapped"); // a little pop
   }
-  if (action === "toggle-more-today") { areMoreTodayRowsOpen = true; drawCurrentTab(); }
   if (action === "filter-history") { historyTypeFilter = actionButton.dataset.type; drawCurrentTab(); }
   if (action === "log-again") logWorkoutAgain(id);
   if (action === "copy-saved-workout") duplicateSavedWorkout(id);
@@ -255,6 +254,7 @@ document.addEventListener("click", (event) => {
   if (action === "open-moves-filter") openMovesTabFilter();
   if (action === "repeat-plan") repeatPlan();
   if (action === "toggle-day-done") { toggleDateMarkedDone(actionButton.dataset.date); drawCurrentTab(); }
+  if (action === "open-day") openDaySheet(actionButton.dataset.date);
 });
 
 
@@ -333,50 +333,34 @@ function buildDayDotStyle(centralDate) {
 
 
 // ============================================================
-// Today tab ("Today: Push Day", tap Start)
+// Today tab: your week so far, and what is left of it
 // ============================================================
 
-// The top of the screen is the one thing to do now, in its sport's color, with the streak in the corner.
-// Under it: today's other sessions, the week at a glance, and the cards you picked in Settings, in your order.
+// Seven days on top, then everything left this week (week-left.js), then the cards you picked in Settings, in your order.
+// Nothing here picks a workout for you: any one, any day.
 function drawTodayTab() {
   const shownCardIds = getShownTodayCardIds();
   const mondayDate = getMondayOfThisCentralWeek();
   const thisWeekDates = DAY_NAMES_MONDAY_FIRST.map((dayName, dayIndex) => addDaysToDate(mondayDate, dayIndex));
-  const { hero, rowItems, weekCounts } = shownCardIds.includes("plan") ? getTodayFocus() : { hero: LOG_ONLY_HERO, rowItems: [], weekCounts: null };
   const cardBuilders = {
+    plan: () => buildWhatIsLeftHtml(),
     coach: () => buildCoachCardHtml(),
     recap: () => (shownCardIds.includes("coach") && isCheckInShowing() ? "" : buildRecapCardHtml(findNextPlannedDayText())), // the check-in already looks back on the week
     totals: () => buildThisWeekTotalsHtml(thisWeekDates),
     goals: () => buildTodayGoalsHtml(),
   };
   return `
-    <header class="today-hero is-${hero.look}" ${hero.color ? `style="--type-color:${hero.color}"` : ""}>
+    <header class="today-header">
       <div class="today-top">
         ${MENU_BUTTON_HTML}
         <h1>${new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric" })}</h1>
         ${SEARCH_BUTTON_HTML}
         ${buildTodayStreakButtonHtml()}
       </div>
-      ${hero.html}
+      ${buildWeekDaysHtml(thisWeekDates.map(describeDayOfThisWeek))}
     </header>
     <div class="tab-body today-body">
-      ${buildTodayRowsHtml(rowItems)}
-      ${buildWeekAtAGlanceHtml(thisWeekDates, weekCounts)}
       ${shownCardIds.map((cardId) => cardBuilders[cardId]?.() ?? "").join("")}
-    </div>`;
-}
-
-const MOST_ROWS_ON_TODAY = 2;
-
-// Today's other sessions. More than two fold behind "2 more", but a plan goal still to do this week always shows.
-function buildTodayRowsHtml(rowItems) {
-  if (rowItems.length === 0) return "";
-  const rows = groupSessionRows(rowItems, "today");
-  const shownRows = areMoreTodayRowsOpen ? rows : rows.filter((row, index) => index < MOST_ROWS_ON_TODAY || row.items.some((item) => item.isAnyDayGoal && !item.doneWorkout));
-  return `
-    <div class="card session-card">
-      ${shownRows.map((row) => row.html).join("")}
-      ${shownRows.length < rows.length ? `<button class="today-more-button" data-action="toggle-more-today">${rows.length - shownRows.length} more</button>` : ""}
     </div>`;
 }
 
@@ -405,34 +389,74 @@ function groupSessionRows(items, place) {
   });
 }
 
-// "This week  1/3 days · 1/11 workouts ›" over the seven days. The top line opens the plan.
-// A day gets ✓ only when you logged something (or marked it done). Nothing is assumed.
-// Tap an empty day (today or earlier) to mark it done; tap a marked day to undo.
-function buildWeekAtAGlanceHtml(thisWeekDates, weekCounts) {
+// One day for the top of Today. It shows only what you logged (or marked done). Nothing is assumed, and nothing is "missed".
+function describeDayOfThisWeek(date, dayIndex) {
   const todayDate = getTodayCentralDate();
-  const daysHtml = thisWeekDates.map((date, dayIndex) => {
-    const firstWorkoutThatDay = findWorkoutsOnDate(date)[0];
-    const isMarked = !firstWorkoutThatDay && isDateMarkedDone(date);
-    const planned = getPlannedLookOnDate(date);
-    const isMissed = planned && !planned.isSoft && !firstWorkoutThatDay && !isMarked && date < todayDate;
-    const canMark = !firstWorkoutThatDay && date <= todayDate;
-    return `
-      <${canMark ? "button" : "div"} class="week-strip-day ${date === todayDate ? "is-today" : ""} ${isMarked ? "is-marked" : ""} ${isMissed ? "is-missed" : ""} ${firstWorkoutThatDay ? "is-logged" : ""}"
-        ${canMark ? `data-action="toggle-day-done" data-date="${date}" aria-label="${DAY_NAMES_MONDAY_FIRST[dayIndex]} ${getDayOfMonth(date)}, ${isMarked ? "undo done" : "mark done"}"` : ""}>
-        ${buildDayLabelHtml(DAY_NAMES_MONDAY_FIRST[dayIndex], date)}
-        <span class="week-strip-dot" ${buildDayDotStyle(date)}>${firstWorkoutThatDay || isMarked ? "✓" : ""}</span>
-        ${planned?.tag ? `<small class="week-strip-tag">${planned.tag}</small>` : ""}
-      </${canMark ? "button" : "div"}>`;
-  }).join("");
-  return `
-    <section class="today-week">
-      <button class="today-heading" data-action="go-tab" data-tab="week" data-view="schedule">
-        <span>This week</span>
-        <span class="today-heading-value"><b>${countMyWorkoutDaysThisWeek()}</b>/${getMyWeeklyGoal()} days${weekCounts ? ` · <b>${weekCounts.doneCount}</b>/${weekCounts.totalCount} workouts` : ""}</span>
-        <span class="chevron">›</span>
-      </button>
-      <div class="week-strip">${daysHtml}</div>
-    </section>`;
+  return {
+    date, name: DAY_NAMES_MONDAY_FIRST[dayIndex],
+    isToday: date === todayDate, isFuture: date > todayDate, isMarked: isDateMarkedDone(date),
+    tag: getPlannedLookOnDate(date)?.tag ?? "",
+    workoutItems: findWorkoutsOnDate(date).map((workout) => {
+      const savedWorkout = findSavedWorkout(workout.savedWorkoutId);
+      const item = rememberLoggedWorkout(workout);
+      return savedWorkout ? { ...item, moveId: getMoveIdForSavedWorkout(savedWorkout) } : item;
+    }),
+  };
+}
+
+// A day with several workouts: all of them, each opening its own page.
+function openDaySheet(date) {
+  openInfoSheet(formatCentralDay(`${date}T18:00:00Z`), `<div class="card session-card">${findWorkoutsOnDate(date).map(buildLoggedWorkoutRowHtml).join("")}</div>`);
+}
+
+function buildWhatIsLeftHtml() {
+  const items = getThisWeeksItems();
+  if (items.length) return buildWeekLeftHtml(items, `${countMyWorkoutDaysThisWeek()} of ${getMyWeeklyGoal()} days`);
+  const planButton = (label) => `<button class="small-button" data-action="go-tab" data-tab="week" data-view="schedule">${label}</button>`;
+  const raceStartText = getRaceStartText();
+  if (raceStartText) return buildNothingLeftHtml({ title: "Nothing on this week", detail: `Your plan starts ${raceStartText}`, buttonHtml: planButton("See week 1") });
+  if (hasPlanEnded()) return buildNothingLeftHtml({ title: "Plan finished", buttonHtml: `<button class="small-button" data-action="repeat-plan">Run it again</button>` });
+  return buildNothingLeftHtml({ title: "Nothing planned", detail: "Add workouts and they show up here", buttonHtml: planButton("Plan your week") });
+}
+
+// Every workout of this week, done or not, from every place you can plan one: the race plan, your own plan, and goals
+// you train for. Each has a kind (see week-left.js). A logged workout checks off only one of them.
+function getThisWeeksItems() {
+  const raceItems = getRaceItemsThisWeek();
+  const usedWorkouts = new Set(raceItems.map((item) => item.doneWorkout).filter(Boolean));
+  const ownItems = hasPlanEnded() ? [] : isListPlan() ? getListItems() : getWeekdayItemsThisWeek(usedWorkouts);
+  ownItems.forEach((item) => usedWorkouts.add(item.doneWorkout));
+  const openOwnWorkouts = ownItems.filter((item) => !item.doneWorkout).map((item) => findSavedWorkout(item.savedWorkoutId));
+  return [
+    ...raceItems,
+    ...ownItems.map((item) => ({ ...item, kind: getKindOfTraining(findSavedWorkout(item.savedWorkoutId).activityTypeId, item.name) })),
+    ...getGoalItemsThisWeek(openOwnWorkouts, usedWorkouts).map((item) => ({ ...item, kind: getKindOfTraining(item.goal.exerciseName ? "lift" : item.goal.activityTypeId, item.name) })),
+  ];
+}
+
+function getKindOfTraining(activityTypeId, name) {
+  if (isTherapyWorkout(name)) return "therapy";
+  return activityTypeId === "lift" ? "strength" : activityTypeId;
+}
+
+// The Mon-Sun plan's workouts. Doing one on another day than planned still counts for the week.
+function getWeekdayItemsThisWeek(usedWorkouts) {
+  const mondayDate = getMondayOfThisCentralWeek();
+  const openLogs = data.workouts.filter((workout) => workout.savedWorkoutId && getCentralDate(workout.performedAt) >= mondayDate && !usedWorkouts.has(workout));
+  const planned = DAY_NAMES_MONDAY_FIRST.flatMap((dayName, dayIndex) => getPlannedSavedWorkouts(dayIndex + 1).map((savedWorkout, index) =>
+    ({ savedWorkout, date: addDaysToDate(mondayDate, dayIndex), planSpot: { mondayDate, dayOfWeek: dayIndex + 1, index }, doneWorkout: null })));
+  const takeLogs = (doesFit) => {
+    for (const entry of planned.filter((each) => !each.doneWorkout)) {
+      const logIndex = openLogs.findIndex((workout) => workout.savedWorkoutId === entry.savedWorkout.id && doesFit(workout, entry));
+      if (logIndex >= 0) [entry.doneWorkout] = openLogs.splice(logIndex, 1);
+    }
+  };
+  takeLogs((workout, entry) => getCentralDate(workout.performedAt) === entry.date); // its own day first, then any other
+  takeLogs(() => true);
+  return planned.map(({ savedWorkout, planSpot, doneWorkout }) => ({
+    ...makeSavedWorkoutItem(savedWorkout, getTodayCentralDate(), { canLog: true, planSpot, doneWorkout }),
+    id: `saved:${savedWorkout.id}:day-${planSpot.dayOfWeek}:${planSpot.index}`, // the same workout can be on two days
+  }));
 }
 
 // Everything planned for today counts the same: race sessions, plan goals, and the workouts you put on this weekday.
@@ -462,49 +486,6 @@ export function getTodaysPlan() {
   };
 }
 
-// hero = the top of Today: { look, color, html }. rowItems = today's other sessions. weekCounts = the plan's week so far, or null.
-function getTodayFocus() {
-  const todayDate = getTodayCentralDate();
-  const { raceToday, isPlanOver, todaysItems, listItems, anyDayGoalItems, openListItems } = getTodaysPlan();
-  const isListDone = listItems.length > 0 && openListItems.length === 0;
-  const doneListCount = listItems.filter((item) => item.doneWorkout).length;
-  const isWeekDone = raceToday ? raceToday.isWeekDone : isListDone;
-  const weekCounts = raceToday?.weekCounts ?? (listItems.length ? { doneCount: doneListCount, totalCount: listItems.length } : null);
-
-  const openItems = todaysItems.filter((item) => !item.doneWorkout);
-  const doneItems = [...todaysItems, ...listItems, ...anyDayGoalItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
-  const nextItem = raceToday?.nextItem;
-  const nextGoalItem = openListItems.find((item) => item.id === nextItem?.id); // next in the race plan, and already offered as a goal
-  const focusItem = openItems[0] ?? (doneItems.length ? null : nextGoalItem ?? openListItems[0] ?? nextItem);
-  const moreListItems = openListItems.filter((item) => item !== focusItem);
-
-  if (focusItem) {
-    const label = openItems.length ? (isTherapyWorkout(focusItem.name) ? "Today · Physical therapy" : "Today") : focusItem === nextItem ? "Next up" : "Any day this week";
-    return {
-      hero: { look: "focus", color: focusItem.color, html: buildFocusCardHtml(focusItem, label) },
-      rowItems: [...openItems.slice(1), ...moreListItems, ...doneItems], weekCounts,
-    };
-  }
-  if (doneItems.length || isWeekDone) {
-    const nextItems = nextItem && !nextGoalItem ? [{ ...nextItem, detail: `Next up · ${nextItem.detail}` }] : [];
-    return {
-      hero: { look: "done", html: buildHeroMessageHtml({ iconName: "check", title: isWeekDone ? "Week done" : "Done for today" }) },
-      rowItems: [...doneItems, ...moreListItems, ...nextItems], weekCounts,
-    };
-  }
-  return { hero: getEmptyTodayHero(isPlanOver), rowItems: [], weekCounts };
-}
-
-// Nothing planned today: a rest day, a free day, a plan that ran out, or a race plan that hasn't started.
-function getEmptyTodayHero(isPlanOver) {
-  const raceStartText = getRaceStartText();
-  const planButton = (label) => `<button class="hero-button" data-action="go-tab" data-tab="week" data-view="schedule">${label}</button>`;
-  if (isPlanOver) return { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Plan finished", buttonHtml: `<button class="hero-button" data-action="repeat-plan">Run it again</button>` }) };
-  if (raceStartText) return { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Free day", detail: `Your plan starts ${raceStartText}`, buttonHtml: planButton("See week 1") }) };
-  if (isPlanEmpty()) return { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Free day", buttonHtml: planButton("Plan your week") }) };
-  return { look: "rest", html: buildHeroMessageHtml({ iconName: "moon", title: "Rest day", detail: describeNextPlannedDay(), buttonHtml: LOG_WORKOUT_BUTTON_HTML }) };
-}
-
 function hasPlanEnded() {
   const plan = data.plan;
   return Boolean(plan?.numberOfWeeks) && countDaysBetween(plan.startDate, getTodayCentralDate()) >= plan.numberOfWeeks * 7;
@@ -516,11 +497,11 @@ function buildThisWeekTotalsHtml(thisWeekDates) {
   return thisWeeksWorkouts.length ? `<div class="today-totals">${buildTotalsTilesHtml(addUpWorkouts(thisWeeksWorkouts), { isCompact: true })}</div>` : "";
 }
 
-// What's planned on a date: race sessions that usually go on it (a soft hint, never "missed"), or the plan's workouts for that weekday.
+// What's planned on a date: race sessions that usually go on it (a soft hint), or the plan's workouts for that weekday.
 function getPlannedLookOnDate(centralDate) {
   const raceHint = getRaceHintOnDate(centralDate);
   if (raceHint) {
-    return { tag: raceHint.isRaceDay ? "Race" : "", isSoft: true };
+    return { tag: raceHint.isRaceDay ? "Race" : "" };
   }
   const sundayIsZero = new Date(`${centralDate}T12:00:00Z`).getUTCDay();
   const firstPlanned = getPlannedSavedWorkouts(sundayIsZero === 0 ? 7 : sundayIsZero, getMondayOfDate(centralDate))[0];
@@ -566,42 +547,6 @@ function buildProgressRingHtml(ringKey, doneCount, totalCount) {
       </svg>
       <span>${doneCount}<small>/${totalCount}</small></span>
     </div>`;
-}
-
-const HERO_ICONS = {
-  moon: `<path d="M40 10a22 22 0 1 0 14 38A24 24 0 0 1 40 10z" fill="currentColor"/>
-    <circle class="hero-star" cx="50" cy="14" r="2" fill="currentColor"/><circle class="hero-star" cx="58" cy="28" r="1.4" fill="currentColor"/>`,
-  sun: `<circle cx="32" cy="32" r="12" fill="currentColor"/>
-    <g stroke="currentColor" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map((angle) =>
-      `<line x1="32" y1="8" x2="32" y2="13" transform="rotate(${angle} 32 32)"/>`).join("")}</g>`,
-  check: `<circle cx="32" cy="32" r="27" fill="currentColor" opacity="0.2"/>
-    <path d="M20 33l8.5 8.5L45 24" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-};
-
-// The top of Today when there is nothing to check off: a few words, a glowing symbol, and maybe a button.
-function buildHeroMessageHtml({ iconName, title, detail = "", buttonHtml = "" }) {
-  return `
-    <div class="hero-message">
-      <svg class="hero-icon" viewBox="0 0 64 64" aria-hidden="true">${HERO_ICONS[iconName]}</svg>
-      <h2 class="display-title">${title}</h2>
-      ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
-      ${buttonHtml}
-    </div>`;
-}
-
-const LOG_WORKOUT_BUTTON_HTML = `<button class="hero-button" data-action="log-workout">Log a workout</button>`;
-// Settings can hide today's workouts; then the top only offers to log one.
-const LOG_ONLY_HERO = { look: "free", html: buildHeroMessageHtml({ iconName: "sun", title: "Today", buttonHtml: LOG_WORKOUT_BUTTON_HTML }) };
-
-// "Next is Strength, Thursday": the next weekday in the plan that has a workout.
-function describeNextPlannedDay() {
-  const todayDayOfWeek = getTodayCentralDayOfWeek();
-  for (let daysAhead = 1; daysAhead <= 7; daysAhead += 1) {
-    const dayOfWeek = ((todayDayOfWeek - 1 + daysAhead) % 7) + 1;
-    const nextSavedWorkout = getPlannedSavedWorkouts(dayOfWeek, getMondayOfDate(addDaysToDate(getTodayCentralDate(), daysAhead)))[0];
-    if (nextSavedWorkout) return `Next is ${nextSavedWorkout.name}, ${daysAhead === 1 ? "tomorrow" : DAY_NAMES_MONDAY_FIRST[dayOfWeek - 1]}`;
-  }
-  return "";
 }
 
 // ---------- ✓ Done (log it exactly as planned) and ✎ (change what you actually did) ----------

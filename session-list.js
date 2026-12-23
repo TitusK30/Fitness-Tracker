@@ -1,6 +1,5 @@
 // One calm look for everything you plan to do, shared by Today, Plan and the race week:
-//   a row (small figure, name, one quiet line, a ring to tap when it's done),
-//   a focus card (the one thing to do now), and
+//   a row (small figure, name, one quiet line, a ring to tap when it's done), and
 //   a sheet that slides up with the details when you tap a row.
 // The screens hand over plain "session items"; nothing here knows where an item came from.
 //
@@ -77,7 +76,7 @@ function describeWhenDone(workout) {
 
 
 // ============================================================
-// Row and focus card
+// Row
 // ============================================================
 
 // Remembers an item so tapping data-open-session="its id" can show its sheet.
@@ -116,21 +115,6 @@ export function buildInfoRowHtml({ name, detailHtml, color, moveId, figureHtml =
         <span class="session-row-text"><strong>${escapeHtml(name)}</strong>${detailHtml ? `<small>${detailHtml}</small>` : ""}</span>
         <span class="session-row-end">${rightHtml}</span>
       </${tag}>
-    </div>`;
-}
-
-// The one thing to do now, on Today: name, numbers, a moving figure, ✓ Done. Tap the top for its details.
-export function buildFocusCardHtml(item, label) {
-  rememberSessionItem(item);
-  return `
-    <div class="focus-card" data-row-id="${item.id}" style="--type-color:${item.color}">
-      <button class="focus-card-main" data-open-session="${item.id}">
-        <span class="focus-card-label">${escapeHtml(label)}</span>
-        <strong class="display-title">${escapeHtml(item.name)}</strong>
-        ${buildBigNumbersHtml(item.detail.split(" · "))}
-        <span class="focus-card-figure">${buildFigureSvg(item.moveId)}</span>
-      </button>
-      ${buildDoneAndEditButtonsHtml(item.logAttributes, item.name, item.color)}
     </div>`;
 }
 
@@ -195,12 +179,10 @@ document.addEventListener("click", (event) => {
   const openButton = event.target.closest("[data-open-session]");
   if (openButton) openSessionSheet(openButton.dataset.openSession);
 
-  // A tapped ring pops, and the next focus card floats in, once the tab has been redrawn.
+  // A tapped ring pops, once the tab has been redrawn.
   const { ringId } = event.target.closest(".ring-button[data-quick]")?.dataset ?? {};
-  const isFocusDone = event.target.closest(".focus-card [data-quick]");
-  if (ringId || isFocusDone) setTimeout(() => {
-    if (ringId) document.querySelector(`[data-ring-id="${CSS.escape(ringId)}"], .ring-button[data-open-session="${CSS.escape(ringId)}"]`)?.classList.add("just-tapped");
-    if (isFocusDone) document.querySelector(".today-hero")?.classList.add("is-fresh");
+  if (ringId) setTimeout(() => {
+    document.querySelector(`[data-ring-id="${CSS.escape(ringId)}"], .ring-button[data-open-session="${CSS.escape(ringId)}"]`)?.classList.add("just-tapped");
   });
 });
 

@@ -41,7 +41,7 @@ export const nameGoals = (goals) => [...new Set(goals.map(getGoalSubjectName))].
 
 const getOpenKeys = () => data.settings.openGoalGroups ?? [];
 
-// place: "today", "plan", "plan-list" or "progress".
+// place: "plan", "plan-list" or "progress".
 export function buildGoalGroupHtml({ place, groupId, detail, figureHtml, valueText = "", rowsHtml }) {
   const { label, color } = GOAL_GROUPS[groupId];
   const key = `${place}:${groupId}`;

@@ -1250,11 +1250,11 @@ body:has(.agent-body) #undo-toast:not(.is-over-sheet) { bottom: calc(var(--tab-b
 .icon-button.small { width: 30px; height: 30px; font-size: calc(14px * var(--text-scale)); }
 
 /* ============================================================
-   Sessions (session-list.js): the calm rows, rings, focus card and details sheet
+   Sessions (session-list.js): the calm rows, rings and details sheet
    that Today, Plan and Workouts share. One soft color per kind, no borders inside a card.
    ============================================================ */
 :root { --line: rgba(255, 255, 255, 0.06); }
-.session-row, .focus-card, .session-sheet, .soft-figure { --soft-color: color-mix(in srgb, var(--type-color) 72%, white); }
+.session-row, .session-sheet, .soft-figure { --soft-color: color-mix(in srgb, var(--type-color) 72%, white); }
 
 .session-card { padding: 4px 0; border-color: transparent; border-radius: 22px; }
 .session-card > * + * { border-top: 1px solid var(--line); }
@@ -1269,8 +1269,8 @@ body:has(.agent-body) #undo-toast:not(.is-over-sheet) { bottom: calc(var(--tab-b
 
 .soft-figure { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in srgb, var(--type-color) 20%, var(--card)); }
 .soft-figure .figure { width: 32px; height: 32px; }
-.soft-figure .floor, .focus-card-figure .floor, .session-sheet-figure .floor { stroke: none; }
-.soft-figure .water, .focus-card-figure .water, .session-sheet-figure .water { display: none; }
+.soft-figure .floor, .session-sheet-figure .floor { stroke: none; }
+.soft-figure .water, .session-sheet-figure .water { display: none; }
 
 /* The ring: empty, part way round, or a solid check */
 .ring-button { flex: none; display: grid; place-items: center; width: 64px; height: 60px; transition: transform 0.35s var(--spring); }
@@ -1418,7 +1418,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .session-sheet-links .quiet-button { min-height: 44px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .today-hero.is-fresh .focus-card, .ring-button.just-tapped { animation: none; }
+  .ring-button.just-tapped { animation: none; }
 }
 
 /* ---------- Share my week (week-share.js) ---------- */
@@ -1664,67 +1664,112 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 #search-results .quiet-button { padding-inline: 4px; }
 
 /* ============================================================
-   Today: the top of the screen is the one thing to do now, in its sport's color
+   Today (week-left.js): seven days on top, then what is left this week
    ============================================================ */
-.today-hero {
-  --hero-color: var(--type-color, var(--header-band-light));
-  position: relative; overflow: hidden; color: #fff;
-  padding: calc(env(safe-area-inset-top) + 12px) 18px 20px;
-  border-radius: 0 0 32px 32px;
-  background:
-    radial-gradient(110% 80% at 100% 55%, color-mix(in srgb, var(--hero-color) 88%, white), transparent 65%),
-    linear-gradient(170deg, color-mix(in srgb, var(--hero-color) 78%, black), color-mix(in srgb, var(--hero-color) 52%, black));
+.today-header {
+  position: relative; padding: calc(env(safe-area-inset-top) + 12px) 14px 6px; color: #fff;
+  background: linear-gradient(180deg, var(--header-band-light), color-mix(in srgb, var(--header-band) 70%, var(--background)) 58%, var(--background));
 }
-.today-hero.is-done { --hero-color: #1c8c53; }
-.today-hero.is-rest { --hero-color: #35488f; }
-.today-hero.is-free { --hero-color: var(--header-band-light); }
-
-.today-top { display: flex; align-items: center; gap: 4px; }
+.today-top { display: flex; align-items: center; gap: 4px; padding: 0 4px; }
 .today-top .menu-button { align-self: center; margin-block: 0; }
 .today-top h1 { flex: 1; min-width: 0; white-space: nowrap; margin: 0; font-size: calc(17px * var(--text-scale)); font-weight: 600; }
 .today-top .flame-button { display: flex; align-items: center; gap: 5px; margin-right: -6px; padding: 0 12px 0 9px; border-radius: 999px; background: rgba(0, 0, 0, 0.24); font-size: calc(15px * var(--text-scale)); font-weight: 700; }
 .today-top .flame { width: 22px; height: 26px; }
 .today-top .flame text { display: none; } /* the number is next to it, big enough to read */
 
-.focus-card { margin: 0 -18px; padding: 0 18px; } /* a swipe slides it from edge to edge */
-.focus-card .swipe-done { border-radius: 0 20px 20px 0; }
-.focus-card .swipe-buttons { border-radius: 20px 0 0 20px; }
-.focus-card-main { position: relative; width: 100%; min-height: 176px; display: flex; flex-direction: column; align-items: flex-start; padding: 10px 0 12px; text-align: left; }
-.focus-card-label { font-size: calc(16px * var(--text-scale)); font-weight: 600; opacity: 0.85; }
-.focus-card-main strong { position: relative; z-index: 1; margin-top: 2px; font-size: calc(44px * var(--text-scale)); line-height: 1; text-wrap: balance; }
-.focus-card .big-numbers { position: relative; z-index: 1; max-width: calc(100% - 150px); margin-top: 16px; }
-.focus-card .big-number b { font-size: calc(32px * var(--text-scale)); color: #fff; }
-.focus-card .big-numbers small { color: rgba(255, 255, 255, 0.85); }
-.focus-card-figure { position: absolute; right: -4px; bottom: 6px; width: 146px; height: 146px; }
-.focus-card .done-edit-row { margin: 0; }
-.focus-card .done-button { min-height: 58px; border-radius: 18px; background: #fff; color: color-mix(in srgb, var(--type-color) 55%, black); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22); font-size: calc(20px * var(--text-scale)); }
-.focus-card .edit-done-button { min-width: 58px; border-radius: 18px; border-color: transparent; background: rgba(255, 255, 255, 0.2); color: #fff; }
-.today-hero.is-fresh .focus-card { animation: float-in 0.45s var(--ease-out); }
+/* A tall day: name, date, then a big figure for each workout */
+.week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 14px; }
+.week-day {
+  min-height: 132px; display: flex; flex-direction: column; align-items: center; padding: 10px 0 5px;
+  border-radius: 26px; background: rgba(255, 255, 255, 0.07); transition: transform 0.35s var(--spring), background-color 0.25s;
+}
+.week-day:not(:disabled):active { transform: scale(0.93); background: rgba(255, 255, 255, 0.2); transition-duration: 0.08s; }
+.week-day small { font-size: calc(13px * var(--text-scale)); font-weight: 600; line-height: 1.2; color: rgba(255, 255, 255, 0.72); }
+.week-day b { margin: 1px 0 auto; font: 700 calc(25px * var(--text-scale))/1.15 "Barlow Semi Condensed", sans-serif; }
+.week-day.is-future { cursor: default; }
+.week-day.is-future b { color: rgba(255, 255, 255, 0.62); }
+.week-day.is-today { background: #fff; color: #10202c; }
+.week-day.is-today small { color: #40525f; }
+.week-day.is-today:active { background: #dfe8ee; }
+.day-figure {
+  flex: none; display: grid; place-items: center; width: min(42px, 100% - 6px); aspect-ratio: 1; margin-top: 4px; border-radius: 50%;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--type-color) 82%, white), var(--type-color) 60%);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--type-color) 45%, transparent);
+}
+.day-figure .figure { width: 74%; height: 74%; }
+.day-figure .floor { stroke: none; }
+.day-figure .water, .piece-ring .water { display: none; }
+.day-figure.is-empty { background: none; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16); }
+.is-today .day-figure.is-empty { box-shadow: inset 0 0 0 2px rgba(16, 32, 44, 0.2); }
+.is-marked .day-figure.is-empty { background: var(--done); box-shadow: none; color: #fff; }
+.day-figure.is-more { background: rgba(255, 255, 255, 0.18); box-shadow: none; font-size: calc(15px * var(--text-scale)); font-weight: 700; }
+.is-today .day-figure.is-more { background: rgba(16, 32, 44, 0.12); }
+.day-figure .icon { width: 22px; height: 22px; stroke-width: 3; }
 
-.hero-message { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 0 8px; text-align: center; }
-.hero-message h2 { font-size: calc(44px * var(--text-scale)); }
-.hero-message p { margin: 0; font-size: calc(17px * var(--text-scale)); opacity: 0.88; }
-.hero-icon { width: 92px; height: 92px; filter: drop-shadow(0 0 18px rgba(255, 255, 255, 0.35)); }
-.is-free .hero-icon { color: var(--flame-core); }
-.hero-star { animation: hero-twinkle 3s ease-in-out infinite; }
-.hero-star + .hero-star { animation-delay: 1.4s; }
-@keyframes hero-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-.hero-button { min-height: 52px; margin-top: 14px; padding: 0 28px; border-radius: 18px; background: #fff; color: color-mix(in srgb, var(--hero-color) 60%, black); font-size: calc(18px * var(--text-scale)); font-weight: 700; transition: transform 0.35s var(--spring); }
-.hero-button:active { transform: scale(0.96); transition-duration: 0.08s; }
+/* "9 left this week" */
+.left-headline { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 6px; text-align: left; transition: opacity 0.2s; }
+.left-headline:active { opacity: 0.6; }
+.left-headline > b { font: 700 calc(60px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
+.left-headline > b .icon { display: block; width: 46px; height: 46px; padding: 9px; border-radius: 50%; background: var(--done); stroke-width: 3; }
+.left-headline > span:not(.chevron) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.left-headline strong { font-size: calc(21px * var(--text-scale)); font-weight: 700; line-height: 1.2; }
+.left-headline small { color: var(--muted); font-size: calc(15px * var(--text-scale)); }
+.left-headline.is-fresh > b { animation: check-pop 0.55s var(--spring); }
 
-.today-body { padding-top: 12px; }
-.today-more-button { width: 100%; min-height: 48px; color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
+/* One tile per kind of training. Its ring has a piece per workout. */
+.left-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.left-tile {
+  --soft-color: color-mix(in srgb, var(--type-color) 72%, white);
+  min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 24px; text-align: left;
+  background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--type-color) 26%, var(--card)), var(--card) 78%);
+  transition: transform 0.4s var(--spring), box-shadow 0.3s;
+}
+.left-tile:active { transform: scale(0.94); box-shadow: 0 0 0 2px var(--soft-color), 0 8px 28px color-mix(in srgb, var(--type-color) 40%, transparent); transition-duration: 0.09s; }
+.left-tiles:not(.is-three) .left-tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.left-tiles.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.is-three .left-tile { flex-direction: column; gap: 8px; padding: 14px 6px 12px; text-align: center; background: radial-gradient(110% 80% at 50% 0%, color-mix(in srgb, var(--type-color) 26%, var(--card)), var(--card) 88%); }
+.left-tile-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.left-tile strong { font-size: min(17px * var(--text-scale), 4.5vw); font-weight: 600; line-height: 1.15; text-wrap: balance; overflow-wrap: break-word; }
+.left-tile small { color: var(--soft-color); font-size: calc(15px * var(--text-scale)); font-weight: 600; }
+.left-tile.is-done small { color: var(--muted); }
+
+.piece-ring { position: relative; flex: none; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; }
+.is-three .piece-ring { width: 82px; height: 82px; }
+.piece-ring > svg:first-child { position: absolute; inset: 0; transform: rotate(-90deg); fill: none; }
+.piece-ring-track { stroke: color-mix(in srgb, var(--type-color) 34%, transparent); stroke-width: 9; }
+.piece-ring-fill { stroke: color-mix(in srgb, var(--type-color) 80%, white); stroke-width: 9; }
+.piece-ring > .figure { width: 62%; height: 62%; }
+.piece-ring .floor { stroke: none; }
+.piece-ring.is-full::before { content: ""; position: absolute; inset: 11%; border-radius: 50%; background: var(--type-color); }
+.piece-ring.is-full > .figure { position: relative; }
+.piece-ring-check { position: absolute; right: -2px; bottom: -2px; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: color-mix(in srgb, var(--type-color) 70%, black); }
+.piece-ring.is-full .piece-ring-check { display: grid; }
+.piece-ring-check .icon { width: 16px; height: 16px; stroke-width: 3.4; }
+.left-tile.is-fresh { animation: tile-lift 0.7s var(--spring); }
+.left-tile.is-fresh .piece-ring-check { animation: check-pop 0.5s 0.35s var(--spring) backwards; }
+@keyframes tile-lift { 30% { transform: scale(1.06); box-shadow: 0 0 0 2px var(--soft-color), 0 10px 34px color-mix(in srgb, var(--type-color) 50%, transparent); } }
+
+.week-left.is-empty { padding: 18px 6px 14px; text-align: center; }
+.week-left.is-empty p { margin: 6px 0 0; color: var(--muted); }
+.week-left.is-empty button { margin-top: 14px; }
+
+/* A kind's page */
+.kind-sheet { padding-bottom: 8px; }
+.kind-sheet-top { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 16px; }
+.kind-sheet-top p { margin: 0; font-size: calc(20px * var(--text-scale)); font-weight: 700; }
+.kind-sheet-top .piece-ring { width: 128px; height: 128px; }
+.kind-sheet-top .piece-ring-check { width: 36px; height: 36px; }
+.kind-sheet .session-card { background: var(--card-inner); }
+
+@media (prefers-reduced-motion: reduce) {
+  .left-tile.is-fresh, .left-tile.is-fresh .piece-ring-check, .left-headline.is-fresh > b { animation: none; }
+}
+
+.today-body { padding-top: 6px; }
+.week-left { margin-bottom: 14px; }
 .today-heading { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: calc(18px * var(--text-scale)); font-weight: 600; text-align: left; }
 .today-heading:active { opacity: 0.6; }
 .today-heading-value { flex: 1; text-align: right; color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 400; }
-.today-heading-value b { color: var(--text); font-weight: 700; }
-.today-body .session-card { margin-bottom: 8px; padding: 0; }
-.today-body .session-row-main { min-height: 62px; padding-block: 8px; }
-.today-week { margin-bottom: 8px; }
-.today-week .week-strip-day.is-today > span:first-child::after { display: none; }
-.today-week .week-strip { margin-top: 2px; }
-.today-week .week-strip-day { color: var(--muted); }
-.today-week .week-strip-dot { width: 40px; height: 40px; }
 .today-totals { margin: 0 4px 8px; }
 .today-goals { display: flex; gap: 10px; }
 .today-goal { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: transform 0.35s var(--spring); }
@@ -1745,7 +1790,6 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .today-goal:only-child strong { font-size: calc(18px * var(--text-scale)); }
 .today-goal:only-child small { font-size: calc(15px * var(--text-scale)); }
 .today-set-goal { width: 100%; min-height: 48px; color: var(--blue); font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .hero-star { animation: none; } }
 
 /* ============================================================
    Workout builder (workout-builder.js): the name, one quiet line, one list

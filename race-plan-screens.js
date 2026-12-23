@@ -438,6 +438,16 @@ export function getOpenGoalLongItems() {
   });
 }
 
+// Every session of this week's race plan, done or not. kind is what Today groups them by (week-left.js).
+export function getRaceItemsThisWeek() {
+  if (!isRacePlanActive() || getCurrentWeekNumber(data.racePlan) < 1) return [];
+  const weekProgress = getWeekProgress(getCurrentWeekNumber(data.racePlan));
+  return weekProgress.sessions.map((session) => ({
+    ...makeRaceSessionItem(session, weekProgress, { canLog: true }),
+    kind: session.category === "saved" ? "therapy" : session.category, isOptional: session.isOptional,
+  }));
+}
+
 // Before week 1: "Mon, Jan 4". Null once the plan has started (or there isn't one).
 export function getRaceStartText() {
   const racePlan = data.racePlan;
