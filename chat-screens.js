@@ -93,14 +93,20 @@ function buildResultsHtml(message, messageIndex) {
   return resultsHtml + buildChipsHtml(message, messageIndex);
 }
 
+// An answer that never came: the error stays out of what the model reads, and Try again asks once more.
+const OLD_LIMIT_TEXT = "Out of free uses for now. Try again in a bit."; // saved by older versions of the app
+const isFailedAnswer = (message) => Boolean(message?.isFailed) || message?.text === OLD_LIMIT_TEXT;
+
 const canUndo = (message) => Boolean(message?.undoId && undoFunctions.has(message.undoId));
 
 // Undo, then up to three next steps. Only the newest answer keeps its next steps.
 function buildChipsHtml(message, messageIndex) {
   const isNewest = messageIndex === messagesOfCurrentChat().length - 1 && !isWorking;
   const chips = isNewest ? message.chips ?? [] : [];
-  if (!canUndo(message) && chips.length === 0) return "";
+  const canTryAgain = isNewest && isFailedAnswer(message);
+  if (!canUndo(message) && !canTryAgain && chips.length === 0) return "";
   return `<div class="agent-chips">
+    ${canTryAgain ? `<button class="agent-chip is-next" data-chat-action="try-again">Try again</button>` : ""}
     ${canUndo(message) ? `<button class="agent-chip" data-chat-action="undo" data-message="${messageIndex}">${buildIconSvg("undo")} Undo</button>` : ""}
     ${chips.map((chip, chipIndex) => `<button class="agent-chip is-next" data-chat-action="chip" data-message="${messageIndex}" data-chip="${chipIndex}">${escapeHtml(chip.label)}</button>`).join("")}</div>`;
 }
@@ -138,7 +144,7 @@ function buildMessagesHtml() {
     <div class="agent-row ${message.role === "user" ? "is-mine" : "is-agent"} ${messageIndex >= animatedMessageCount ? "is-new" : ""}">
       ${message.thumbnail ? `<img class="agent-photo" src="${message.thumbnail}" alt="Your photo">` : ""}
       ${message.text ? `<div class="agent-bubble">${escapeHtml(message.text).replace(/\n/g, "<br>")}</div>` : ""}
-      ${message.role === "assistant" ? buildResultsHtml(message, messageIndex) + buildToolbarHtml(message, messageIndex) : ""}
+      ${message.role === "assistant" ? buildResultsHtml(message, messageIndex) + (isFailedAnswer(message) ? "" : buildToolbarHtml(message, messageIndex)) : ""}
     </div>`).join("");
   const thinkingHtml = isWorking ? `<div class="agent-row is-agent is-new"><div class="agent-bubble agent-typing"><i></i><i></i><i></i></div></div>` : "";
   return bubblesHtml + thinkingHtml;
@@ -236,15 +242,20 @@ async function sendMessage(text) {
     redrawCurrentTab();
     return;
   }
+  await answerChat(chat);
+}
+
+// Asks the model about everything said so far in this chat, and adds its answer.
+async function answerChat(chat) {
   isWorking = true;
   redrawMessages();
   try {
-    const { reply, actions, chips, problem } = await askModel(chat.messages.map(describeMessageForModel), { about: chat.about });
+    const { reply, actions, chips, problem } = await askModel(chat.messages.filter((message) => !isFailedAnswer(message)).map(describeMessageForModel), { about: chat.about });
     const { results, undo } = runActions(actions);
     if (problem) results.push({ problem });
     addAnswer(chat, { role: "assistant", text: reply || (results.length ? "" : "I have no answer for that. Try it another way."), results, chips }, undo);
   } catch (error) {
-    chat.messages.push({ role: "assistant", text: error.message || "Something went wrong." });
+    chat.messages.push({ role: "assistant", text: error.message || "Something went wrong.", isFailed: true });
   }
   isWorking = false;
   saveChatInList(chat);
@@ -397,6 +408,10 @@ document.addEventListener("click", async (event) => {
     addAnswer(currentChat, { role: "assistant", text: "", results }, undo);
     saveCurrentChat();
     redrawMessages();
+  }
+  if (chatAction === "try-again" && !isWorking) {
+    currentChat.messages.pop();
+    answerChat(currentChat);
   }
   if (chatAction === "suggest" && !isWorking) sendMessage(button.dataset.prompt);
 

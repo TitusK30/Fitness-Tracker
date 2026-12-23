@@ -7,11 +7,11 @@ import { data, saveData, newId, findActivityType, isSwimType, getAllExerciseName
 import { getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
-  RACE_DISTANCES, findGoalKind, getGoalColor, getGoalUnit, getGoalUnitLabel, getGoalSubjectName, getSwimGoalUnit, measureGoal, measureGoalStart,
+  listTimedDistances, describeGoalDistance, getDistanceGoalMiles, isDistanceUnderTime, makeBestTimeGoal, YARDS_PER_MILE, findGoalKind, getGoalColor, getGoalUnit, getGoalUnitLabel, getGoalSubjectName, getSwimGoalUnit, measureGoal, measureGoalStart,
   hasStartingPoint, findStartFromLogs, getGoalStart, getGoalProgress, roundGoalValue, formatGoalValue, formatMinutesAsClock,
   findGoalCondition, getConditionsForGoal, toShownGoalValue, toStoredGoalValue, isSameExercise,
 } from "./goals.js";
-import { getWeightUnit, isMetricWeight, toShownWeight, toStoredWeight } from "./units.js";
+import { getWeightUnit, isMetricWeight, toShownWeight, toStoredWeight, getSwimUnit, toShownSwim, toStoredSwim } from "./units.js";
 import {
   spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart, checkGoalRealism, buildSessionTargets, describeSessionTarget,
 } from "./plan-progression.js";
@@ -95,14 +95,13 @@ function findSubjectIdOfGoal(goal) {
   return goal.activityTypeId ?? "any";
 }
 
-// Weight and Reps for a lift, Distance for anything with miles or yards, Pace for anything with miles.
-// Days and Time fit everything.
+// Weight and Reps for a lift, Distance and Best time for anything with miles or yards.
+// Days and Minutes fit everything.
 function getMetricKindIds(subjectId) {
   const fields = findActivityType(subjectId)?.fields ?? [];
   return [
     ...(subjectId === LIFT_SUBJECT_ID ? EXERCISE_KIND_IDS : []),
-    ...(fields.includes("distance_miles") || fields.includes("yards") ? ["farther"] : []),
-    ...(fields.includes("distance_miles") ? ["faster"] : []),
+    ...(fields.includes("distance_miles") || fields.includes("yards") ? ["farther", "faster"] : []),
     "showup", "time",
   ];
 }
@@ -112,12 +111,18 @@ function getMetricKindIds(subjectId) {
 function applySubjectAndMetric(subjectId, kindId) {
   const isForExercise = EXERCISE_KIND_IDS.includes(kindId);
   const { scopes } = findGoalKind(kindId);
+  // From "1,760 yd" (maybe with a time limit) to Best time: the distance and the time come along.
+  const isDistanceToTime = kindId === "faster" && subjectId === draft.subjectId && draft.kind === "farther" && draft.scope === "one" && draft.target > 0;
+  const timeLimit = isDistanceToTime && isDistanceUnderTime(draft) ? makeBestTimeGoal(getDraftAsGoal()).target : null;
+  if (isDistanceToTime) draft.distanceMiles = getDistanceGoalMiles(draft);
   draft.subjectId = subjectId;
   draft.kind = kindId;
   draft.activityTypeId = isForExercise ? "any" : subjectId;
   draft.exerciseName = isForExercise ? draft.pickedExerciseName : null;
   if (!scopes.includes(draft.scope)) draft.scope = scopes[0];
+  if (kindId === "faster" && !isDistanceToTime && !listTimedDistances(draft).some(({ miles }) => miles === draft.distanceMiles)) draft.distanceMiles = isSwimType(subjectId) ? 1 : 3.1;
   startNumbersOver();
+  if (timeLimit) { draft.target = timeLimit; refreshStart(); }
 }
 
 // Another exercise, metric or distance: a new target, and "now" comes from your logs again.
@@ -164,7 +169,7 @@ function suggestTarget(goal) {
   const best = goal.scope === "one" ? measureGoal(goal) : null;
   if (goal.kind === "heavier") return roundGoalValue(goal, best ? best + 10 : 135);
   if (goal.kind === "reps") return best ? best + 5 : 10;
-  if (goal.kind === "faster") return roundGoalValue(goal, best ? best * 0.95 : goal.distanceMiles * 10);
+  if (goal.kind === "faster") return roundGoalValue(goal, best ? best * 0.95 : goal.distanceMiles * (isSwimType(goal.activityTypeId) ? 40 : 10));
   if (goal.kind === "time") return best ? roundGoalValue(goal, best + 15) : 60;
   if (unit === "yd") return roundGoalValue(goal, best ? best + 200 : 1000);
   if (unit === "laps") return Math.round(best ?? 30) + 10;
@@ -383,6 +388,10 @@ const formatWheelNumber = (value) => (isClock() ? formatMinutesAsClock(value / 6
 function listWheelValues() {
   if (isClock()) {
     const miles = draft.distanceMiles;
+    if (isSwimType(draft.activityTypeId)) { // 13 to 90 minutes a mile
+      const swimStep = miles < 0.5 ? 5 : miles < 2 ? 15 : 60;
+      return makeSteps(Math.ceil((miles * 780) / swimStep) * swimStep, Math.ceil((miles * 5400) / swimStep) * swimStep, swimStep);
+    }
     const step = miles < 2 ? 5 : miles < 4 ? 15 : miles < 10 ? 30 : 60;
     return makeSteps(Math.ceil((miles * 120) / step) * step, Math.ceil((miles * 1500) / step) * step, step); // 2 to 25 minutes a mile
   }
@@ -417,9 +426,10 @@ function buildDialCardHtml() {
   const goalLabelHtml = isDaysPerWeek() ? `<span>days a week</span>`
     : isSwimDistance ? `<button type="button" data-goal-tap="swim-unit">goal, ${unitText}${buildIconSvg("swap")}</button>`
     : `<span>goal${unitText ? `, ${unitText}` : ""}</span>`;
-  const isUsualDistance = RACE_DISTANCES.some(({ miles }) => miles === draft.distanceMiles);
+  const usualDistances = listTimedDistances(draft);
+  const isUsualDistance = usualDistances.some(({ miles }) => miles === draft.distanceMiles);
   const topTabsHtml = isClock()
-    ? buildSlideTabsHtml("distance", [...RACE_DISTANCES.map(({ miles, label }) => [miles, label]), ["other", isUsualDistance ? "Other" : `${draft.distanceMiles} mi`]], isUsualDistance ? draft.distanceMiles : "other")
+    ? buildSlideTabsHtml("distance", [...usualDistances.map(({ miles, label }) => [miles, label]), ["other", isUsualDistance ? "Other" : describeGoalDistance(draft)]], isUsualDistance ? draft.distanceMiles : "other")
     : scopes.length > 1 ? buildSlideTabsHtml("scope", scopes.map((scope) => [scope, SCOPE_LABELS[scope]]), draft.scope) : "";
 
   const hasHours = isClock() && Math.max(draft.target, draft.startValue) >= 60; // "1:33:45" needs smaller numbers
@@ -588,10 +598,18 @@ function pickDistance(miles) {
 }
 
 function openDistanceSheet() {
+  if (isSwimType(draft.activityTypeId)) { openSwimDistanceSheet(); return; }
   openInfoSheet("Distance", buildWheelPageHtml("miles", buildWheelHtml({
     id: "distance", label: "miles", value: draft.distanceMiles, values: [...makeSteps(0.5, 30, 0.5), ...makeSteps(31, 150, 1)],
   })));
   startWheels(infoBody, (wheelId, miles) => { if (miles > 0) pickDistance(miles); });
+}
+
+function openSwimDistanceSheet() {
+  openInfoSheet("Distance", buildWheelPageHtml(getSwimUnit() === "m" ? "meters" : "yards", buildWheelHtml({
+    id: "distance", label: "distance", value: toShownSwim(Math.round(draft.distanceMiles * YARDS_PER_MILE)), values: makeSteps(50, 10000, 50), format: (value) => value.toLocaleString("en-US"),
+  })));
+  startWheels(infoBody, (wheelId, distance) => { if (distance > 0) pickDistance(toStoredSwim(distance) / YARDS_PER_MILE); });
 }
 
 const buildWheelPageHtml = (label, wheelHtml, extraHtml = "") => `
@@ -745,6 +763,7 @@ function addPlanning(savedGoal, existingGoal) {
     weekdays: [...draft.weekdays],
   };
   const isSameGoal = oldPlanning && !hasGoalSubjectChanged(existingGoal, savedGoal);
+  if (!isSameGoal) Object.assign(savedGoal.planning, { changes: [], missStreak: 0 }); // the old steps were about something else
   // Same goal, new starting point: replan from it and say so, with Undo.
   if (isSameGoal && isRampGoal(savedGoal) && getGoalStart(existingGoal) !== getGoalStart(savedGoal)) {
     const { startValue, startValueDate, isStartSetByYou } = existingGoal;

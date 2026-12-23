@@ -5,8 +5,9 @@ import { buildIconSvg, buildActionRowHtml } from "./icons.js";
 import { getTodayCentralDate } from "./dates.js";
 import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
-  GOAL_KINDS, RACE_DISTANCES, findGoalKind, getGoalColor, getGoalSubjectName, hasStartingPoint, getGoalProgress, formatGoalValue,
+  GOAL_KINDS, findGoalKind, getGoalColor, getGoalSubjectName, hasStartingPoint, getGoalProgress, formatGoalValue,
   formatMinutesAsClock, computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, getConditionsForGoal, getGoalUnitLabel,
+  describeGoalDistance, getTimeNow, isDistanceUnderTime, canAlreadyGoTheDistance, makeBestTimeGoal,
 } from "./goals.js";
 import { formatWeight, toShownWeight } from "./units.js";
 import { buildFigureStageHtml, redrawCurrentTab } from "./app.js";
@@ -17,6 +18,7 @@ import { setRowActionsFinder } from "./row-gestures.js";
 import { deleteWithUndo } from "./trash.js";
 import { buildRaceForecastHtml, takeNewBests } from "./insights-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
+import { makeStartingNextValue } from "./plan-progression.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
@@ -57,8 +59,7 @@ function formatNumber(number) {
 // "225 lb", "13.1 mi", "3×/wk", "5K in 24:00"
 export function describeGoalTarget(goal) {
   if (goal.kind === "faster") {
-    const raceLabel = RACE_DISTANCES.find((raceDistance) => raceDistance.miles === goal.distanceMiles)?.label ?? `${goal.distanceMiles} mi`;
-    return `${raceLabel} in ${formatMinutesAsClock(goal.target)}`;
+    return `${describeGoalDistance(goal)} in ${formatMinutesAsClock(goal.target)}`;
   }
   const conditionsText = describeGoalConditions(goal).map((conditionText) => ` ${conditionText}`).join("");
   if (goal.kind === "showup" && goal.scope === "week") return `${goal.perWeek}×/wk${conditionsText}`;
@@ -142,7 +143,7 @@ function buildGoalRowHtml(goal) {
 }
 
 function buildGoalNumbersHtml(goal, progress) {
-  if (goal.kind === "faster") return `<b>${formatGoalValue(goal, progress.current)}</b> → ${escapeHtml(describeGoalTarget(goal))}`;
+  if (goal.kind === "faster") return `<b>${formatGoalValue(goal, getTimeNow(progress))}</b> → ${formatGoalValue(goal, goal.target)} for ${escapeHtml(describeGoalDistance(goal))}`;
   if (goal.kind === "showup" && goal.scope === "week") return `<b>${progress.current ?? 0}</b> / ${progress.target} wk at ${goal.perWeek}×`;
   return `<b>${formatGoalValue(goal, progress.current ?? 0)}</b> / ${formatGoalValue(goal, progress.target)} ${progress.unit}`;
 }
@@ -185,6 +186,7 @@ export function openGoalPage(goal) {
       <span class="session-sheet-figure">${buildFigureSvg(getGoalMoveId(goal))}</span>
       ${buildGoalDetailsHtml(goal)}
       ${buildActionRowHtml([
+        ...(isDistanceUnderTime(goal) ? [{ icon: "clock", label: "Track my time", attributes: attributes("track-time") }] : []),
         { icon: "edit", label: "Edit", attributes: attributes("edit-goal") },
         { icon: "trash", label: "Delete", isDanger: true, attributes: attributes("delete-goal") },
       ])}
@@ -341,6 +343,14 @@ export function settleGoalsAndAwards() {
   return { goalsHit, checkpoints, medals: newMedals.map((medal) => medal.name), bests: takeNewBests() };
 }
 
+// "1,760 yd in 35:00" when you already swim 1,760 yd: only the time is left, so it counts time from now on.
+for (const goal of getGoals().filter((each) => !each.completedDate && isDistanceUnderTime(each) && canAlreadyGoTheDistance(each))) {
+  Object.assign(goal, makeBestTimeGoal(goal), { startValueDate: getTodayCentralDate() });
+  if (goal.planning) Object.assign(goal.planning, { nextValue: makeStartingNextValue(goal), pendingChange: null, changes: [], missStreak: 0 }); // its old steps were yards
+  goal.celebratedCheckpointCount = getGoalProgress(goal).checkpoints.filter((checkpoint) => checkpoint.isHit).length;
+  saveData();
+}
+
 // Medals you already had before this update arrive quietly, not as a burst of confetti.
 if (!data.seenAwardKeys) {
   data.seenAwardKeys = getEarnedAwardKeys();
@@ -362,5 +372,6 @@ document.addEventListener("click", (event) => {
   if (goalAction === "toggle-done-goals") { isShowingDoneGoals = !isShowingDoneGoals; redrawCurrentTab(); return; }
   if (goalAction === "new-goal") { openGoalSheet(); return; }
   if (goalAction === "edit-goal") { openGoalSheet(findGoal(goalId)); return; }
+  if (goalAction === "track-time") { openGoalSheet(makeBestTimeGoal(findGoal(goalId))); return; }
   if (goalAction === "delete-goal") { deleteGoal(goalId); return; }
 });

@@ -19,8 +19,8 @@ export const GOAL_KINDS = [
   { id: "heavier", label: "Weight", moveId: "bench", color: "#6c4ee6", needs: "exercise", scopes: ["one"] },
   { id: "reps", label: "Reps", moveId: "pushup", color: "#c84f94", needs: "exercise", scopes: ["one"] },
   { id: "farther", label: "Distance", moveId: "bike", color: "#ee8a1f", needs: "distance-type", scopes: ["one", "total"] },
-  { id: "faster", label: "Pace", moveId: "run", color: "#1fa35b", needs: "mile-type", scopes: ["one"] },
-  { id: "time", label: "Time", moveId: "plank", color: "#2382e0", needs: "any-type", scopes: ["one", "total"] },
+  { id: "faster", label: "Best time", moveId: "run", color: "#1fa35b", needs: "distance-type", scopes: ["one"] },
+  { id: "time", label: "Minutes", moveId: "plank", color: "#2382e0", needs: "any-type", scopes: ["one", "total"] },
   { id: "showup", label: "Days", moveId: "jumpingjack", color: "#f2482f", needs: "any-type", scopes: ["week", "total"] },
 ];
 
@@ -28,6 +28,22 @@ export const RACE_DISTANCES = [
   { label: "1 mi", miles: 1 }, { label: "5K", miles: 3.1 }, { label: "10K", miles: 6.2 },
   { label: "Half", miles: 13.1 }, { label: "Full", miles: 26.2 },
 ];
+
+// "Best time" goals are over a fixed distance, always saved in miles. Swims pick from pool distances.
+export const YARDS_PER_MILE = 1760;
+const YARD_SWIMS = [500, 1000].map((yards) => ({ label: `${yards} yd`, miles: yards / YARDS_PER_MILE }));
+const METER_SWIMS = [400, 1500].map((meters) => ({ label: `${meters} m`, miles: (meters * 1.0936133) / YARDS_PER_MILE }));
+export function listTimedDistances(goal) {
+  if (!isSwimType(goal.activityTypeId)) return RACE_DISTANCES;
+  return [...(isMetricSwim() ? METER_SWIMS : YARD_SWIMS), RACE_DISTANCES[0]];
+}
+
+// "1 mi", "5K", "500 yd"
+export function describeGoalDistance(goal) {
+  const usualDistance = listTimedDistances(goal).find((distance) => distance.miles === goal.distanceMiles);
+  if (usualDistance) return usualDistance.label;
+  return isSwimType(goal.activityTypeId) ? formatSwim(Math.round(goal.distanceMiles * YARDS_PER_MILE)) : `${goal.distanceMiles} mi`;
+}
 
 // Extra conditions a goal can add, all met in the same set (or the same workout) to count.
 //   "225 lb" + reps 5 = a set of 5 or more at 225 or more
@@ -148,11 +164,13 @@ function isWorkoutOfGoalType(workout, goal) {
   return goal.activityTypeId === "any" || workout.activityTypeId === goal.activityTypeId;
 }
 
+const getWorkoutMiles = (workout) => (isSwimType(workout.activityTypeId) ? getSwimYards(workout.details) / YARDS_PER_MILE : workout.details?.distance_miles);
+
 // Pace-adjusted time for the goal distance, from any effort at least that long. Lower is better.
 function findFastestTimeForDistance(workouts, goalMiles) {
   const finishTimes = workouts
-    .filter((workout) => workout.durationMinutes && workout.details?.distance_miles >= goalMiles * 0.98)
-    .map((workout) => workout.durationMinutes * (goalMiles / workout.details.distance_miles));
+    .filter((workout) => workout.durationMinutes && getWorkoutMiles(workout) >= goalMiles * 0.98)
+    .map((workout) => workout.durationMinutes * (goalMiles / getWorkoutMiles(workout)));
   return finishTimes.length ? Math.min(...finishTimes) : null;
 }
 
@@ -262,6 +280,34 @@ export function roundGoalValue(goal, value) {
   }
   const roundTo = unit === "lb" ? 5 : unit === "mi" ? 0.1 : unit === "yd" ? POOL_LAP_YARDS : goal.kind === "faster" ? 0.25 : 1;
   return Math.round(value / roundTo) * roundTo;
+}
+
+// Where a "best time" goal reads from: your logged time, or the starting time you set if that is faster.
+export function getTimeNow(progress) {
+  return Math.min(progress.current ?? progress.start, progress.start);
+}
+
+// ---------- "1,760 yd in 35:00" is about time, so it can turn into a best time goal ----------
+
+export function getDistanceGoalMiles(goal) {
+  return goal.target * ({ yd: 1 / YARDS_PER_MILE, laps: POOL_LAP_YARDS / YARDS_PER_MILE }[getGoalUnit(goal)] ?? 1);
+}
+
+export function isDistanceUnderTime(goal) {
+  return goal.kind === "farther" && goal.scope === "one" && getConditionValue(goal, "underMinutes") != null;
+}
+
+// You can already go this far, so only the time is left to work on.
+export function canAlreadyGoTheDistance(goal) {
+  const longest = measureGoal({ ...goal, conditions: [] });
+  return Math.max(longest ?? 0, goal.isStartSetByYou ? goal.startValue : 0) >= goal.target * 0.98;
+}
+
+// The same goal counted in time: checkpoints and "now" become times too.
+export function makeBestTimeGoal(goal) {
+  const timeGoal = { ...goal, kind: "faster", distanceMiles: getDistanceGoalMiles(goal), target: getConditionValue(goal, "underMinutes"), conditions: [], isStartSetByYou: false };
+  timeGoal.startValue = measureGoalStart(timeGoal);
+  return timeGoal;
 }
 
 export function getGoalProgress(goal) {
@@ -408,7 +454,7 @@ export function findPersonalRecords() {
     const typeName = findActivityType(activityTypeId)?.name ?? "Workout";
     const longestMiles = Math.max(0, ...typeWorkouts.map((workout) => workout.details?.distance_miles ?? 0));
     if (longestMiles) records.push({ name: `Longest ${typeName.toLowerCase()}`, activityTypeId, valueText: `${longestMiles} mi` });
-    const fastestMile = findFastestTimeForDistance(typeWorkouts, 1);
+    const fastestMile = isSwimType(activityTypeId) ? null : findFastestTimeForDistance(typeWorkouts, 1);
     if (fastestMile) records.push({ name: `Fastest mile pace`, activityTypeId, valueText: `${formatMinutesAsClock(fastestMile)} /mi` });
     const longestSwimYards = isSwimType(activityTypeId) ? Math.max(0, ...typeWorkouts.map((workout) => getSwimYards(workout.details))) : 0;
     if (longestSwimYards) records.push({ name: `Longest swim`, activityTypeId, valueText: formatSwim(longestSwimYards) });

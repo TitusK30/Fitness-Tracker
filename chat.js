@@ -6,7 +6,7 @@ import { buildTools, describeCrewsForModel, findNextOpenRaceSession as findNextO
 import { getTodayCentralDate, getCentralDate, getTodayCentralDayOfWeek, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 import { MOVES } from "./figures.js";
 import { isListPlan, getListIds, getPlanDayIds, hasOwnWeekVersion } from "./plan-schedule.js";
-import { getGoalProgress } from "./goals.js";
+import { getGoalProgress, getGoalUnit, describeGoalDistance } from "./goals.js";
 import { addUpWorkouts } from "./week-stats.js";
 import { getMyWeeklyGoal, getMyPersonalStreak, isMeOutThisWeek } from "./crew-screens.js";
 import { getMemories } from "./agent-memory.js";
@@ -21,13 +21,19 @@ const KEY_STORAGE_NAME = "fitness-chat-key";
 const MODEL_STORAGE_NAME = "fitness-chat-model";
 const HISTORY_STORAGE_NAME = "fitness-chat-history";
 export const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
+const NO_SEARCH_STORAGE_NAME = "fitness-chat-no-search";     // this key was refused Google Search
+const RESTING_STORAGE_NAME = "fitness-chat-resting-models"; // models that are out of uses for now
 const MOST_ANSWER_TOKENS = 12000; // room for a whole plan; short answers stay short
 const MESSAGES_SENT_TO_MODEL = 10;
 const MESSAGES_KEPT = 40;
 
 // The key and the history live only in this phone's localStorage. They are never in app data or the repo.
 export const getChatKey = () => localStorage.getItem(KEY_STORAGE_NAME) || "";
-export const setChatKey = (key) => (key ? localStorage.setItem(KEY_STORAGE_NAME, key) : localStorage.removeItem(KEY_STORAGE_NAME));
+export function setChatKey(key) {
+  if (key) localStorage.setItem(KEY_STORAGE_NAME, key); else localStorage.removeItem(KEY_STORAGE_NAME);
+  localStorage.removeItem(NO_SEARCH_STORAGE_NAME); // another key has its own limits
+  localStorage.removeItem(RESTING_STORAGE_NAME);
+}
 export const getChatModel = () => localStorage.getItem(MODEL_STORAGE_NAME) || DEFAULT_CHAT_MODEL;
 // Many chats: [{ id, title, updatedAt, messages }], newest first. An older single conversation becomes the first chat.
 const CHATS_KEPT = 30;
@@ -138,9 +144,10 @@ function describePastWeeks() {
 }
 
 function describeGoalForModel(goal) {
-  const { current, daysLeft, paceState } = getGoalProgress(goal);
+  const { current, start, daysLeft, paceState } = getGoalProgress(goal);
   return {
-    id: goal.id, kind: goal.kind, exercise: goal.exerciseName ?? undefined, activity: goal.activityTypeId, now: roundTo(current, 2), target: goal.target, deadline: goal.deadlineDate, daysLeft,
+    id: goal.id, kind: goal.kind, exercise: goal.exerciseName ?? undefined, activity: goal.activityTypeId, distance: goal.kind === "faster" ? describeGoalDistance(goal) : undefined,
+    start: roundTo(start, 2), bestLogged: roundTo(current, 2), target: goal.target, unit: goal.kind === "faster" ? "minutes" : getGoalUnit(goal), rules: goal.conditions?.length ? goal.conditions : undefined, deadline: goal.deadlineDate, daysLeft,
     pace: paceState, done: goal.completedDate ? true : undefined, nextSessionTarget: goal.planning?.nextValue ?? undefined,
     waitingChange: goal.planning?.pendingChange ? { from: goal.planning.pendingChange.fromValue, to: goal.planning.pendingChange.toValue, why: goal.planning.pendingChange.reason } : undefined,
   };
@@ -180,9 +187,9 @@ export function buildAppSnapshot() {
 }
 
 // about: what the person was looking at when they opened the Agent (app.js), or null.
-export function buildSystemPrompt(about = null) {
+export function buildSystemPrompt(about = null, canSearch = false) {
   return `You are the coach inside a personal workout tracker app. Be brief, warm and honest. Never invent numbers about them: use only the app data below.
-Answer like a normal helpful assistant: you have all of your general knowledge and Google Search, so use search for anything current or factual (news, records, courses, gear, nutrition). Keep answers short, plain text, no markdown.
+Answer like a normal helpful assistant: you have all of your general knowledge${canSearch ? " and Google Search, so use search for anything current or factual (news, records, courses, gear, nutrition)" : ". You can't look things up online, so say so when they need something current"}. Keep answers short, plain text, no markdown.
 
 DOING THINGS
 When the person wants something DONE in the app, put the actions after your answer in one block written exactly like this (a JSON list):
@@ -223,55 +230,136 @@ APP DATA: ${JSON.stringify(buildAppSnapshot())}`;
 // messages: [{ role: "user"|"assistant", text, photo: { mimeType, data } }]. Returns { reply, actions, chips, problem }.
 export async function askModel(messages, { fetchFunction = fetch, about = null } = {}) {
   const buildParts = (message) => [...(message.photo ? [{ inlineData: message.photo }] : []), { text: message.text }];
-  const body = await callGemini(fetchFunction, {
-    systemInstruction: { parts: [{ text: buildSystemPrompt(about) }] },
+  const body = await callGemini(fetchFunction, (canSearch) => ({
+    systemInstruction: { parts: [{ text: buildSystemPrompt(about, canSearch) }] },
     contents: messages.slice(-MESSAGES_SENT_TO_MODEL).map((message) => ({ role: message.role === "assistant" ? "model" : "user", parts: buildParts(message) })),
     generationConfig: { maxOutputTokens: MOST_ANSWER_TOKENS },
-  }, { canSearch: true });
+    ...(canSearch && { tools: [{ google_search: {} }] }),
+  }), { wantsSearch: true });
   return parseModelReply(readAnswerText(body), { wasCutOff: body.candidates?.[0]?.finishReason === "MAX_TOKENS" });
 }
 
 // A recording from the mic (a WAV file, base64) written out as words.
 export async function writeDownSpeech(wavBase64, { fetchFunction = fetch } = {}) {
-  const body = await callGemini(fetchFunction, {
+  const body = await callGemini(fetchFunction, () => ({
     contents: [{ role: "user", parts: [
       { inlineData: { mimeType: "audio/wav", data: wavBase64 } },
       { text: "Write down exactly what this person says to their workout app (gym words, weights, reps, distances). Numbers as digits. Reply with only their words, or nothing if nobody speaks." },
     ] }],
     generationConfig: { maxOutputTokens: MOST_ANSWER_TOKENS },
-  });
+  }));
   return readAnswerText(body).trim();
 }
 
 const readAnswerText = (body) => (body.candidates?.[0]?.content?.parts ?? []).filter((part) => !part.thought).map((part) => part.text ?? "").join("");
 
-async function callGemini(fetchFunction, request, { canSearch = false } = {}) {
+// Google counts free uses for each model on its own, so when one is out or busy the next one answers.
+const BACKUP_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"];
+const LONGEST_WAIT_SECONDS = 20; // a short limit is waited out once, a longer one is told to the person
+const USUAL_WAIT_SECONDS = 60;   // when Google doesn't say how long
+const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+
+// buildRequest(canSearch) makes the request, with or without Google Search.
+async function callGemini(fetchFunction, buildRequest, { wantsSearch = false } = {}) {
   const key = getChatKey();
   if (!key) throw new Error("Add your Gemini key first.");
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(getChatModel())}:generateContent`;
-  const send = (extraFields) => fetchWithRetry(fetchFunction, url,
-    { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ ...request, ...extraFields }) });
-  let response;
-  try {
-    // Google Search is tried first. If the model refuses the search tool (400), ask again without it.
-    response = await send(canSearch ? { tools: [{ google_search: {} }] } : {});
-    if (response.status === 400 && canSearch) response = await send({});
-  } catch { throw new Error("You're offline. Send it again when you have signal."); }
-  if (response.ok) return response.json();
-  if (response.status === 400 || response.status === 403) throw new Error("Gemini did not accept the key.");
-  if (response.status === 429) throw new Error("Out of free uses for now. Try again in a bit.");
-  if (response.status === 503) throw new Error("Google is busy right now. Send it again in a moment.");
-  throw new Error(`Gemini failed (${response.status}).`);
+  let isSearching = wantsSearch && !localStorage.getItem(NO_SEARCH_STORAGE_NAME);
+
+  const ask = async (model) => {
+    let response;
+    try {
+      response = await fetchFunction(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(buildRequest(isSearching)) });
+    } catch { throw new Error("You're offline. Try again when you have signal."); }
+    return response.ok ? { body: await response.json() } : { problem: await readProblem(response) };
+  };
+
+  // Free keys get no Google Search on these models: Google answers "out of uses" (429) even with none used.
+  // So a refused search is asked again without it, and once that works this key never tries search again.
+  const askWithoutSearchIfRefused = async (model) => {
+    const answer = await ask(model);
+    if (answer.body || !isSearching) return answer;
+    isSearching = false;
+    const plainAnswer = await ask(model);
+    if (plainAnswer.body && [400, 403, 429].includes(answer.problem.status)) localStorage.setItem(NO_SEARCH_STORAGE_NAME, "yes");
+    return plainAnswer;
+  };
+
+  const askEachModel = async (models) => {
+    const problems = [];
+    for (const model of models) {
+      const { body, problem } = await askWithoutSearchIfRefused(model);
+      if (body) return { body };
+      if (problem.isFinal) throw new Error(problem.text);
+      if (problem.waitSeconds) restModel(model, problem.waitSeconds);
+      problems.push({ ...problem, model });
+    }
+    return { problems };
+  };
+
+  const firstTry = await askEachModel(listModelsToTry());
+  if (firstTry.body) return firstTry.body;
+  const worthAnotherTry = firstTry.problems.filter((problem) => problem.isBusy || (problem.isLimit && problem.waitSeconds <= LONGEST_WAIT_SECONDS));
+  if (!worthAnotherTry.length) throw new Error(describeProblems(firstTry.problems));
+  await wait(Math.min(...worthAnotherTry.map((problem) => problem.waitSeconds ?? 2)));
+  const secondTry = await askEachModel(worthAnotherTry.map((problem) => problem.model));
+  if (secondTry.body) return secondTry.body;
+  const triedAgain = new Set(secondTry.problems.map((problem) => problem.model));
+  throw new Error(describeProblems([...firstTry.problems.filter((problem) => !triedAgain.has(problem.model)), ...secondTry.problems]));
 }
 
-// Google answers 503 (busy) or 429 now and then. Waiting a moment and asking again usually works.
-const BUSY_STATUSES = [429, 500, 502, 503, 504];
-async function fetchWithRetry(fetchFunction, url, options, tries = 3, waitMilliseconds = 1200) {
-  for (let attempt = 1; ; attempt += 1) {
-    const response = await fetchFunction(url, options);
-    if (!BUSY_STATUSES.includes(response.status) || attempt >= tries) return response;
-    await new Promise((resolve) => setTimeout(resolve, waitMilliseconds * attempt));
+// What went wrong, from Google's own error. isFinal: no other model would do better.
+async function readProblem(response) {
+  const { status } = response;
+  const error = (await response.json().catch(() => null))?.error ?? {};
+  const message = String(error.message ?? "");
+  if (status === 429) {
+    const details = error.details ?? [];
+    const isForToday = details.some((detail) => detail.violations?.some((violation) => /PerDay/i.test(violation.quotaId ?? "")));
+    const secondsFromGoogle = Math.ceil(parseFloat(details.find((detail) => detail.retryDelay)?.retryDelay));
+    return {
+      status, isLimit: true, isForToday, hasNoFreeUses: /limit: 0\b/.test(message),
+      waitSeconds: isForToday ? countSecondsToGoogleMidnight() : secondsFromGoogle || USUAL_WAIT_SECONDS,
+    };
   }
+  if (status >= 500) return { status, isBusy: true };
+  if (status === 404) return { status, waitSeconds: 24 * 60 * 60 }; // Google took this model away
+  if (status === 401 || status === 403 || /api key/i.test(message)) return { status, isFinal: true, text: "Gemini did not accept the key. Tap the clock at the top, then Remove key, and paste it again." };
+  return { status, isFinal: true, text: `Gemini couldn't answer that (${status}). ${message.split("\n")[0].slice(0, 160)}`.trim() };
+}
+
+// Only shown when every model said no.
+function describeProblems(problems) {
+  const limits = problems.filter((problem) => problem.isLimit);
+  if (!limits.length) return "Google is busy right now. Try again in a moment.";
+  if (limits.length < problems.length && problems.some((problem) => problem.isBusy)) return "Google is busy right now. Try again in a minute.";
+  if (limits.every((problem) => problem.hasNoFreeUses)) return "Google gives your key no free uses at all. Make a new key, or turn on billing for this one, at aistudio.google.com/apikey.";
+  const secondsLeft = Math.min(...limits.map((problem) => problem.waitSeconds));
+  if (!limits.every((problem) => problem.isForToday)) return `That was a lot in one minute for a free Google key. Try again in ${secondsLeft < 90 ? `${secondsLeft} seconds` : `${Math.ceil(secondsLeft / 60)} minutes`}.`;
+  const resetTime = new Date(Date.now() + secondsLeft * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return `Your Google key has used up today's free limit on all ${problems.length} models I can use. It starts over at ${resetTime}. To never hit it, turn on billing for the key at aistudio.google.com/apikey.`;
+}
+
+// Google's day starts over at midnight in California.
+function countSecondsToGoogleMidnight() {
+  const [hours, minutes, seconds] = new Date().toLocaleTimeString("en-GB", { timeZone: "America/Los_Angeles" }).split(":").map(Number);
+  return 24 * 60 * 60 - (hours * 60 * 60 + minutes * 60 + seconds);
+}
+
+// Models that said "out of uses" rest until Google lets them back in: { model: time in milliseconds }.
+function getRestingModels() {
+  try { return JSON.parse(localStorage.getItem(RESTING_STORAGE_NAME)) ?? {}; } catch { return {}; }
+}
+function restModel(model, seconds) {
+  localStorage.setItem(RESTING_STORAGE_NAME, JSON.stringify({ ...getRestingModels(), [model]: Date.now() + seconds * 1000 }));
+}
+
+// Your model first, then the backups. Resting ones go last: they are only asked when nothing else answers.
+function listModelsToTry() {
+  const resting = getRestingModels();
+  const isResting = (model) => (resting[model] ?? 0) > Date.now();
+  const models = [...new Set([getChatModel(), ...BACKUP_MODELS])];
+  return [...models.filter((model) => !isResting(model)), ...models.filter(isResting)];
 }
 
 // The answer is plain text, then maybe an ```actions block and a ```chips block.
