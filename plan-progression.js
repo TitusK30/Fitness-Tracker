@@ -19,7 +19,7 @@
 import { data, saveData, isSwimType } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { ensurePlan, getListIds, getPlanDayIds } from "./plan-schedule.js";
-import { countRaceStrengthSessions, findSavedWorkoutByKotName, isRaceWeekOn, listLongSessions, describeSessionAmount } from "./race-plan.js";
+import { countRaceStrengthSessions, findSavedWorkoutByKotName, isRaceWeekOn, listLongSessions, describeSessionAmount, getSessionGoal } from "./race-plan.js";
 import { getMondayOfDate } from "./streaks.js";
 import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart, getGoalUnitLabel, describeGoalDistance, YARDS_PER_MILE } from "./goals.js";
 import { isMetricWeight, getWeightUnit, toStoredWeight, toStoredSwim, formatWeight } from "./units.js";
@@ -184,13 +184,19 @@ export function makeStartingNextValue(goal) {
   return stepTowardTarget(goal, getCurrentLevel(goal), getUpcomingSessionDates(goal).length);
 }
 
+// "20 mi", or "1,760 yd · 50 min" for a long swim.
+function describeLongSession({ session, weekNumber }) {
+  const targetMinutes = getSessionGoal(session, weekNumber)?.targetMinutes;
+  return [describeSessionAmount(session), targetMinutes && `${Math.round(targetMinutes)} min`].filter(Boolean).join(" · ");
+}
+
 // The ramp: [{ date, value }] for every session left, rising evenly from nextValue to the target.
 // Totals ("100 mi in all") split what is left evenly; "show up" goals have no number per session.
 // In the race plan: { date, longSession, text }, one for each week's long session still to do, up to the goal's date.
 export function buildSessionTargets(goal) {
   if (isInRacePlan(goal)) {
     return listLongSessions(goal.activityTypeId).filter(({ isDone, date }) => !isDone && getMondayOfDate(date) <= goal.deadlineDate)
-      .map((longSession) => ({ date: longSession.date, value: null, longSession, text: describeSessionAmount(longSession.session) }));
+      .map((longSession) => ({ date: longSession.date, value: null, longSession, text: describeLongSession(longSession) }));
   }
   const sessionDates = getUpcomingSessionDates(goal);
   const sessionCount = sessionDates.length;
