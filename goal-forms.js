@@ -76,7 +76,7 @@ export function makeLiftFields(goal, isBodyweight = canBeBodyweight(goal.exercis
 
 const keepFourDecimals = (value) => Math.round(value * 10000) / 10000;
 
-function milesToGoalUnit(goal, miles) {
+export function milesToGoalUnit(goal, miles) {
   if (!isSwimType(goal.activityTypeId)) return keepFourDecimals(miles);
   const yards = miles * YARDS_PER_MILE;
   return keepFourDecimals(getSwimGoalUnit(goal) === "laps" ? yards / POOL_LAP_YARDS : yards);

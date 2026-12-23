@@ -20,6 +20,7 @@ import { deleteWithUndo } from "./trash.js";
 import { buildRaceForecastHtml, takeNewBests } from "./insights-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
 import { makeStartingNextValue } from "./plan-progression.js";
+import { getRaceTarget } from "./race-goals.js";
 import { getGoalGroup, splitIntoGroups, buildGoalGroupHtml, nameGoals, listTherapyWorkouts, describeTherapyCount, addUpTherapy } from "./goal-groups.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -269,7 +270,7 @@ function buildFigureRingHtml({ color, moveId, shareDone, ringKey }) {
 function buildGoalDetailsHtml(goal) {
   const progress = getGoalProgress(goal);
   const isCompleted = Boolean(goal.completedDate) || progress.isDone;
-  const tags = [!goal.savedWorkoutId && findGoalKind(goal.kind).label, getScopeTag(goal), ...describeGoalConditions(goal),
+  const tags = [!goal.savedWorkoutId && findGoalKind(goal.kind).label, getScopeTag(goal), ...describeGoalConditions(goal), goal.isMatchingRace && getRaceTarget(goal) && "Matches race day",
     !isCompleted && progress.daysLeft != null && (progress.daysLeft < 0 ? "Past its date" : `${progress.daysLeft} days left`)].filter(Boolean);
   const checkpointChipsHtml = progress.checkpoints.map((checkpoint) => `
     <span class="checkpoint-chip ${checkpoint.isHit ? "hit" : ""}">

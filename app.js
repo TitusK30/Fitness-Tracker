@@ -20,6 +20,7 @@ import {
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import { withGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
 import { makeTherapyGoalsOnce } from "./goal-group-sheet.js";
+import { linkGoalsToRaceOnce, matchGoalsToRace } from "./race-goals.js";
 import { getGoalGroup, getGroupIdOfGoal, isGroupRemoved, isTherapyWorkout, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
 import {
   ensurePlan, isListPlan, hasOwnWeekVersion, removeDayOneToNOnce, forgetPastWeekVersions, getPlanDayIds, setPlanDayIds,
@@ -1617,4 +1618,6 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 removeDayOneToNOnce();
 forgetPastWeekVersions();
 makeTherapyGoalsOnce();
+linkGoalsToRaceOnce();
+matchGoalsToRace();
 drawCurrentTab();

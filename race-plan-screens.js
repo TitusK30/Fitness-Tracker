@@ -22,6 +22,7 @@ import { getPlanGoals, isInRacePlan } from "./plan-progression.js";
 import { describeGoalTarget } from "./goal-screens.js";
 import { redrawCurrentTab, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
 import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
+import { matchGoalsToRace } from "./race-goals.js";
 import { deleteWithUndo } from "./trash.js";
 import { buildRingAttributes } from "./ring-animation.js";
 import { buildSessionRowHtml, buildRingButtonHtml, buildSoftFigureHtml, buildFoldHtml, toggleFold, rememberSessionItem } from "./session-list.js";
@@ -714,7 +715,7 @@ document.addEventListener("click", (event) => {
   if (raceAction === "cancel-setup") { closeRaceSetup(); return; }
   if (raceAction === "save-setup") {
     if (raceDraft.dayWeekdays?.length !== getRaceDaysPerWeek(raceDraft)) delete raceDraft.dayWeekdays; // not all picked: keep the usual days
-    saveRacePlan(raceDraft); closeRaceSetup(); viewedWeekNumber = null; redrawCurrentTab(); return; }
+    saveRacePlan(raceDraft); matchGoalsToRace(); closeRaceSetup(); viewedWeekNumber = null; redrawCurrentTab(); return; }
   if (raceAction === "open-safety") { openSafetySheet(); return; }
   if (raceAction === "log-session") {
     const openFilledSheet = () => logRaceSession(Number(actionButton.dataset.week), actionButton.dataset.sessionKey);

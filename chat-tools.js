@@ -13,6 +13,7 @@ import { GOAL_KINDS, YARDS_PER_MILE, findGoalKind, measureGoalStart, getGoalProg
 import { describeGoalTarget } from "./goal-screens.js";
 import { isRampGoal, makeStartingNextValue, stretchPlanToDate, spreadDaysOverWeek, describeTrainingDays } from "./plan-progression.js";
 import { makeRacePlanDraft, saveRacePlan, RACE_TYPES } from "./race-plan.js";
+import { matchGoalsToRace } from "./race-goals.js";
 import { positiveNumber, asDate, sameText, cleanExercises, buildDetails, formatMinutes, findSavedWorkoutByName, findGoalById, readActivityType, readWeekday } from "./chat-tool-helpers.js";
 import { buildPlanTools } from "./chat-tools-plan.js";
 import { buildCoachTools } from "./chat-tools-coach.js";
@@ -178,7 +179,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
 
     edit_goal: {
       help: `{"do":"edit_goal","id":"<goal id>","kind":"faster","target":235,"start":205,"deadline_days":70,"miles":3.1,"yards":1760,"per_week":4,"exercise_name":"","plan_days_per_week":3,"plan_weekdays":null}
-  Changes a goal (leave out what stays). kind only when what it measures changes, together with a target in the new unit (a swim distance goal that should be about time: kind faster, yards, start and target in minutes). A goal with savedWorkout (physical therapy) only takes per_week and deadline_days; its target follows. A goal that has a plan gets a fresh ramp when its target, deadline or days change.`,
+  Changes a goal (leave out what stays). kind only when what it measures changes, together with a target in the new unit (a swim distance goal that should be about time: kind faster, yards, start and target in minutes). A goal with savedWorkout (physical therapy) only takes per_week and deadline_days; its target follows. A goal that has a plan gets a fresh ramp when its target, deadline or days change. A goal with matchesRaceDay takes its distance, time and date from the race plan; a new one of those here makes it stop following the race.`,
       run(action) {
         const goal = findGoalById(action.id);
         if (goal.savedWorkoutId) {
@@ -196,6 +197,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         if (readGoalMiles(action)) goal.distanceMiles = readGoalMiles(action);
         if (positiveNumber(action.per_week)) goal.perWeek = positiveNumber(action.per_week);
         if (action.exercise_name && goal.exerciseName) goal.exerciseName = String(action.exercise_name).trim();
+        if (action.kind || action.target || action.deadline_days || readGoalMiles(action)) goal.isMatchingRace = false; // its own numbers from now on
         const trainingDays = readTrainingDays(action);
         if (trainingDays) attachPlanning(goal, trainingDays);
         const isNewSubject = goal.kind !== kindBefore || (goal.kind === "faster" && goal.distanceMiles !== milesBefore);
@@ -249,6 +251,7 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         }
         if (action.goal_minutes !== undefined) draft.goalMinutes = positiveNumber(action.goal_minutes);
         saveRacePlan(draft);
+        matchGoalsToRace();
         return `Race plan set (${RACE_TYPES[draft.raceType].label}, race ${draft.raceDate})`;
       },
     },

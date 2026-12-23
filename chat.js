@@ -148,7 +148,7 @@ function describeGoalForModel(goal) {
   const { current, start, daysLeft, paceState } = getGoalProgress(goal);
   return {
     id: goal.id, kind: goal.kind, exercise: goal.exerciseName ?? undefined, savedWorkout: goal.savedWorkoutId ? getGoalSubjectName(goal) : undefined, timesPerWeek: goal.savedWorkoutId ? goal.perWeek : undefined, activity: goal.activityTypeId, distance: goal.kind === "faster" ? describeGoalDistance(goal) : undefined,
-    start: roundTo(start, 2), bestLogged: roundTo(current, 2), target: goal.target, unit: goal.kind === "faster" ? "minutes" : getGoalUnit(goal), rules: goal.conditions?.length ? goal.conditions : undefined, deadline: goal.deadlineDate, daysLeft,
+    start: roundTo(start, 2), bestLogged: roundTo(current, 2), target: goal.target, unit: goal.kind === "faster" ? "minutes" : getGoalUnit(goal), rules: goal.conditions?.length ? goal.conditions : undefined, deadline: goal.deadlineDate, daysLeft, matchesRaceDay: goal.isMatchingRace || undefined,
     pace: paceState, done: goal.completedDate ? true : undefined, nextSessionTarget: isInRacePlan(goal) ? buildSessionTargets(goal)[0]?.text : goal.planning?.nextValue ?? undefined, trainingDays: isInRacePlan(goal) ? `the race plan's weekly ${describeGoalDays(goal).toLowerCase()} (the race plan sets the distance; change the race week to change it)` : isInStrengthWorkout(goal) ? "part of the weekly Strength workout (the app adds it there with the goal's weight and reps)" : goal.planning ? describeTrainingDays(goal.planning) : undefined,
     waitingChange: getPendingChange(goal) ? { from: goal.planning.pendingChange.fromValue, to: goal.planning.pendingChange.toValue, why: goal.planning.pendingChange.reason } : undefined,
   };
