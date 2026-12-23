@@ -1367,6 +1367,9 @@ button.ring-button:active { transform: scale(0.86); transition-duration: 0.08s; 
 .fold-toggle:active { opacity: 0.6; }
 .fold-icon { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .fold-label { font-weight: 600; }
+.fold-label small { display: block; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 400; }
+.fold-toggle:has(.fold-label small) { padding-block: 10px; }
+.fold-hint { margin: 0 4px 12px; color: var(--muted); font-size: calc(15px * var(--text-scale)); }
 .fold-value { margin-left: auto; color: var(--muted); font-size: calc(15px * var(--text-scale)); }
 .fold-toggle .chevron { transition: transform 0.3s var(--ease-out); }
 .fold.is-expanded > .fold-toggle .chevron { transform: rotate(90deg); }
