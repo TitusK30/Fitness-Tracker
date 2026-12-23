@@ -771,7 +771,7 @@ export function projectFinish(racePlan = data.racePlan, todayDate = getTodayCent
     run: speeds.runMinutesPerMile * 1.05 * race.runMiles,
   };
   const totalMinutes = splits.swim + splits.transitions + splits.bike + splits.run;
-  if (!racePlan.goalMinutes) return { splits, totalMinutes, speeds, goalSplits: null, warnings: [], isStretch: false };
+  if (!racePlan.goalMinutes) return { splits, totalMinutes, speeds, goalSplits: null, needed: null, warnings: [], isStretch: false };
 
   const goalSplits = getGoalSplits(racePlan.raceType, racePlan.goalMinutes);
   const needed = {
@@ -788,7 +788,7 @@ export function projectFinish(racePlan = data.racePlan, todayDate = getTodayCent
   const weeksLeft = Math.max(countPlanWeeks(getMondayOfDate(todayDate), racePlan.raceDate) - 1, 0);
   const realisticGain = Math.min(weeksLeft * 0.01, 0.15);
   const isStretch = totalMinutes * (1 - realisticGain) > racePlan.goalMinutes;
-  return { splits, totalMinutes, speeds, goalSplits, warnings, isStretch };
+  return { splits, totalMinutes, speeds, goalSplits, needed, warnings, isStretch };
 }
 
 
