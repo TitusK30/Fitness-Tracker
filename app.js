@@ -219,7 +219,7 @@ document.addEventListener("click", (event) => {
   if (action === "save-as-template") saveAsTemplate(id);
   if (action === "edit-logged-workout") openEditWorkoutSheet(id);
   if (action === "start-plan") openPlanBuilder({ layout: actionButton.dataset.layout, showTemplates: Boolean(actionButton.dataset.templates) });
-  if (action === "edit-plan") openPlanBuilder({ mondayDate: getViewedPlanMonday() });
+  if (action === "edit-plan") openPlanBuilder({ mondayDate: isRacePlanActive() ? getMondayOfThisCentralWeek() : getViewedPlanMonday() });
   if (action === "show-plan-week") turnPage(PLAN_WEEK_TURNER, actionButton.dataset.monday > getViewedPlanMonday() ? 1 : -1);
   if (action === "pick-plan-day") { selectedPlanDayOfWeek = Number(actionButton.dataset.day); isCopyingPlanDay = false; drawCurrentTab(); }
   if (action === "toggle-weekday-workouts") { areWeekdayWorkoutsOpen = !areWeekdayWorkoutsOpen; toggleFold(actionButton, areWeekdayWorkoutsOpen); }
@@ -983,12 +983,12 @@ function drawPlanTab() {
 }
 
 // With a race plan: this week's race sessions, one row per kind. Without one: your own plan.
-// Everything else (race day, goals, extra workouts) is one quiet folded line each.
+// Everything else (race day, goals, your own workouts) is one quiet folded line each.
 function drawScheduleView() {
   const switchHtml = buildViewSwitchHtml("week");
   if (isRacePlanActive()) {
     const { subtitle, doneCount, totalCount } = getRaceHeader();
-    const extraWorkoutCount = countPlannedWorkouts();
+    const ownWorkoutCount = countPlannedWorkouts();
     return `
       ${buildHeaderBandHtml("Plan", subtitle, buildProgressRingHtml("race-week", doneCount, totalCount), switchHtml)}
       <div class="tab-body">
@@ -998,8 +998,8 @@ function drawScheduleView() {
           ${buildPlanGoalSectionHtml()}
           ${data.savedWorkouts.length ? buildFoldHtml({
             iconPath: `<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>`,
-            label: "Extra workouts", value: extraWorkoutCount ? String(extraWorkoutCount) : "", isOpen: areWeekdayWorkoutsOpen,
-            toggleAttributes: `data-action="toggle-weekday-workouts"`, bodyHtml: isListPlan() ? buildPlanListHtml() : buildWeekdayPickerHtml() + buildPickedDayHtml(),
+            label: "Your own workouts", detail: "Extras on top of your race plan", value: ownWorkoutCount ? String(ownWorkoutCount) : "", isOpen: areWeekdayWorkoutsOpen,
+            toggleAttributes: `data-action="toggle-weekday-workouts"`, bodyHtml: buildOwnWorkoutsHtml(),
           }) : ""}
         </div>
       </div>`;
@@ -1022,6 +1022,27 @@ function drawScheduleView() {
   return `
     ${buildHeaderBandHtml("Plan", "", buildProgressRingHtml("training-days", trainingDayCount, 7), switchHtml + buildPlanWeekNavHtml() + buildWeekdayPickerHtml())}
     <div class="tab-body">${buildPickedDayHtml()}${foldsHtml}</div>`;
+}
+
+// With a race plan on: every workout you added yourself this week, Monday first. No day strip, since Today already has one.
+function buildOwnWorkoutsHtml() {
+  if (countPlannedWorkouts() === 0) return `
+    <p class="fold-hint">Want something that isn't in your race plan, like a lift or hoops? Add it here and it shows up on Today on the day you pick.</p>
+    <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>`;
+  if (isListPlan()) return buildPlanListHtml();
+
+  const mondayDate = getMondayOfThisCentralWeek();
+  const items = DAY_NAMES_MONDAY_FIRST.flatMap((dayName, dayIndex) => {
+    const date = addDaysToDate(mondayDate, dayIndex);
+    return getPlannedSavedWorkouts(dayIndex + 1).map((savedWorkout, index) => {
+      const item = makeSavedWorkoutItem(savedWorkout, date, { canLog: date === getTodayCentralDate(), planSpot: { mondayDate, dayOfWeek: dayIndex + 1, index } });
+      return { ...item, detail: [dayName, item.detail].filter(Boolean).join(" · ") };
+    });
+  });
+  return `
+    <div class="card session-card">${items.map((item) => buildSessionRowHtml(item)).join("")}</div>
+    <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
+    <div class="day-buttons"><button class="quiet-button accent" data-action="edit-plan">Change days</button></div>`;
 }
 
 // No plan yet: the ways to start one.
@@ -1213,8 +1234,9 @@ function addToPlanDay(savedWorkoutId, dayOfWeek, mondayDate) {
   setPlanDayIds(dayOfWeek, [...getPlanDayIds(dayOfWeek, mondayDate), savedWorkoutId], mondayDate);
 }
 
-// From the "+ Add workout" popup.
+// From the "+ Add workout" popup. Next to a race plan no day is picked on screen, so it asks which day.
 function addWorkoutToPlan(savedWorkoutId) {
+  if (isRacePlanActive()) { openAddToPlanMenu(findSavedWorkout(savedWorkoutId)); return; }
   changePlan("", () => {
     if (isListPlan()) setListIds([...getListIds(), savedWorkoutId]);
     else addToPlanDay(savedWorkoutId, selectedPlanDayOfWeek, getViewedPlanMonday());

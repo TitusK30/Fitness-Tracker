@@ -134,13 +134,13 @@ export function buildFocusCardHtml(item, label) {
     </div>`;
 }
 
-// A quiet line that folds open: icon, label, a short value, ›. toggleAttributes says which click handler opens it.
-export function buildFoldHtml({ iconPath, label, value = "", isOpen, toggleAttributes, bodyHtml }) {
+// A quiet line that folds open: icon, label (with an optional small line under it), a short value, ›. toggleAttributes says which click handler opens it.
+export function buildFoldHtml({ iconPath, label, detail = "", value = "", isOpen, toggleAttributes, bodyHtml }) {
   return `
     <div class="fold ${isOpen ? "is-expanded" : ""}">
       <button class="fold-toggle" ${toggleAttributes} aria-expanded="${isOpen}">
         <svg class="fold-icon" viewBox="0 0 24 24" aria-hidden="true">${iconPath}</svg>
-        <span class="fold-label">${escapeHtml(label)}</span>
+        <span class="fold-label">${escapeHtml(label)}${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</span>
         <span class="fold-value">${escapeHtml(value)}</span>
         <span class="chevron">›</span>
       </button>
