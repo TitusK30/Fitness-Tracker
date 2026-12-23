@@ -3,7 +3,7 @@
 //   After that it is one page: a climb from now to the goal, and number wheels that spell the goal out.
 //     A lift is weight, reps and sets. A run or ride is distance, time and pace. A swim is distance and time.
 //     Anything else is days a week or minutes.
-//   Under it, one quiet line each: checkpoints, and putting it on your plan.
+//   Under it, one quiet line each: checkpoints, its group, and putting it on your plan.
 // Everything happens on a draft; nothing is stored until Save. What the wheels mean is in goal-forms.js,
 // all goal math is in goals.js and plan-progression.js.
 import { data, saveData, newId, findActivityType, isSwimType, getAllExerciseNames, POOL_LAP_YARDS } from "./store.js";
@@ -30,6 +30,10 @@ import { openMovePicker } from "./move-picker.js";
 import { buildInfoRowHtml } from "./session-list.js";
 import { buildIconSvg } from "./icons.js";
 import { openInfoSheet } from "./sheets.js";
+import { openActionMenu } from "./action-menu.js";
+import { deleteWithUndo } from "./trash.js";
+import { getGoalGroup, getGroupIdOfGoal, listGroupIds, splitIntoGroups, saveGoalGroup, rememberGroups, keepGroupOpen } from "./goal-groups.js";
+import { askForGroupName } from "./goal-group-sheet.js";
 import { showToast, hideToast } from "./undo-toast.js";
 import { buzz } from "./haptics.js";
 import { describeGoalTarget, getGoalMoveId, formatShortDate } from "./goal-screens.js";
@@ -52,7 +56,7 @@ const USUAL_TIMES_A_WEEK = 3;
 const SCOPE_LABELS = { one: "In one go", total: "Added up", week: "Every week" };
 
 // A goal (see goals.js) plus a few things only this screen needs: subjectId (the picked type),
-// pickedExerciseName, isOnPlan, and weekdays and timesPerWeek (when you train for it, see training-days.js).
+// pickedExerciseName, isOnPlan, newGroupName (a group to make when you save), and weekdays and timesPerWeek (when you train for it, see training-days.js).
 let draft = null;
 let draftWhenOpened = "";
 let goalBeingEditedId = null;
@@ -74,11 +78,11 @@ const isReady = () => Boolean(draft.subjectId) && !needsExercise();
 const isSwim = () => isSwimType(draft.activityTypeId);
 const daysFromToday = (days) => addDaysToDate(getTodayCentralDate(), days);
 
-function makeDraft(goalToEdit, isForPlan) {
+function makeDraft(goalToEdit, isForPlan, groupId) {
   const newDraft = goalToEdit ? structuredClone(goalToEdit) : {
     kind: null, scope: "one", exerciseName: null, activityTypeId: "any",
     target: null, distanceMiles: 3.1, perWeek: 3, swimUnit: "yd",
-    deadlineDate: daysFromToday(DEFAULT_DAYS_TO_GOAL), checkpointCount: 3, conditions: [],
+    deadlineDate: daysFromToday(DEFAULT_DAYS_TO_GOAL), checkpointCount: 3, conditions: [], groupId,
   };
   newDraft.conditions ??= [];
   // Only an older swim distance goal stays in laps; anything else that turns into a swim goal uses yards.
@@ -138,7 +142,7 @@ const keepsOldStart = () => Boolean(goalBeingEditedId) && !hasGoalSubjectChanged
 
 // The draft as a goal that starts today (an edited goal that still measures the same thing keeps its start date).
 function getDraftAsGoal() {
-  const { subjectId, pickedExerciseName, isOnPlan, weekdays, timesPerWeek, ...goalFields } = draft;
+  const { subjectId, pickedExerciseName, isOnPlan, newGroupName, weekdays, timesPerWeek, ...goalFields } = draft;
   return { ...goalFields, startDate: keepsOldStart() ? draft.startDate : getTodayCentralDate() };
 }
 
@@ -157,10 +161,11 @@ const isNowAGuess = () => hasStartingPoint(draft) && !draft.isStartSetByYou && !
 // ============================================================
 
 // forPlan: opened from the Plan tab, so "On my plan" starts switched on.
-export function openGoalSheet(goalToEdit = null, { forPlan = false } = {}) {
+// groupId: a new goal for that group (see goal-groups.js).
+export function openGoalSheet(goalToEdit = null, { forPlan = false, groupId } = {}) {
   goalBeingEditedId = goalToEdit?.id ?? null;
   isOpenedFromPlan = forPlan;
-  draft = makeDraft(goalToEdit, forPlan);
+  draft = makeDraft(goalToEdit, forPlan, groupId);
   draftWhenOpened = JSON.stringify(draft);
   isTypeListOpen = !goalToEdit;
   showSheet();
@@ -206,7 +211,7 @@ function drawPage() {
 function drawTop() {
   sheet.classList.toggle("is-asking", !draft.subjectId);
   sheet.style.setProperty("--type-color", draft.subjectId ? getGoalColor(draft) : "var(--blue)");
-  element("goal-title").textContent = !draft.subjectId ? "What's the goal?" : needsExercise() ? "Which lift?" : getGoalSubjectName(draft);
+  element("goal-title").textContent = !draft.subjectId ? (draft.groupId ? `Add to ${getGoalGroup(draft.groupId).label}` : "What's the goal?") : needsExercise() ? "Which lift?" : getGoalSubjectName(draft);
   element("goal-facts").innerHTML = `
     <button type="button" class="builder-fact" data-goal-tap="toggle-types" aria-expanded="${isTypeListOpen}">
       <i class="type-dot"></i><span>${escapeHtml(findActivityType(draft.subjectId)?.name ?? "Any workout")}</span>${buildIconSvg("down")}</button>
@@ -235,7 +240,8 @@ function drawBody() {
   if (needsExercise()) { body.innerHTML = buildExerciseStartHtml(); return; }
   body.innerHTML = `
     ${buildDialCardHtml()}
-    <div class="card fold-card goal-options">${buildOptionsHtml()}</div>`;
+    <div class="card fold-card goal-options">${buildOptionsHtml()}</div>
+    ${findGoal(goalBeingEditedId) ? `<button type="button" class="quiet-button danger" data-goal-tap="delete">Delete goal</button>` : ""}`;
   body.querySelectorAll(".slide-tabs").forEach(placeSlide);
   startWheels(body, turnWheel);
   drawAroundWheels();
@@ -715,6 +721,7 @@ function buildOptionsHtml() {
     ${isLiftGoal(draft) && (isBodyweight || canBeBodyweight(draft.exerciseName)) ? buildSwitchRowHtml("toggle-bodyweight", "Just bodyweight", isBodyweight) : ""}
     ${listShownRules().map(({ id }) => buildOptionRowHtml(`data-goal-tap="rule" data-rule="${id}"`, RULES[id].name, id)).join("")}
     ${buildOptionRowHtml(`data-goal-tap="checkpoints"`, "Checkpoints", "checkpoints")}
+    ${buildOptionRowHtml(`data-goal-tap="group"`, "Group", "group")}
     <div class="goal-plan">
       ${buildSwitchRowHtml("toggle-plan", "Put it on my plan", draft.isOnPlan)}
       <div class="goal-plan-days"><div>
@@ -729,11 +736,12 @@ function drawOptions() {
   const box = element("goal-body").querySelector(".goal-options");
   const values = {
     checkpoints: draft.checkpointCount || null,
+    group: getDraftGroupName(),
     ...Object.fromEntries(listShownRules().map(({ id }) => [id, getRuleValue(id) == null ? null : RULES[id].describe(getRuleValue(id))])),
   };
   for (const valueBox of box.querySelectorAll("[data-value-of]")) {
     const value = values[valueBox.dataset.valueOf];
-    valueBox.textContent = value ?? (valueBox.dataset.valueOf === "checkpoints" ? "None" : "Any");
+    valueBox.textContent = value ?? (["checkpoints", "group"].includes(valueBox.dataset.valueOf) ? "None" : "Any");
     valueBox.classList.toggle("is-set", value != null);
   }
   const plan = box.querySelector(".goal-plan");
@@ -784,6 +792,35 @@ function openCheckpointSheet() {
   };
   drawList();
   startWheels(infoBody, (wheelId, count) => { draft.checkpointCount = count; drawList(); drawAroundWheels(); });
+}
+
+// ---------- Its group ----------
+
+// The group it will show in on your lists, counting your other goals.
+function getDraftGroupId() {
+  const goal = getDraftAsGoal();
+  const otherGoals = (data.goals ?? []).filter((each) => !each.completedDate && each.id !== goalBeingEditedId);
+  return splitIntoGroups([...otherGoals, goal], { isWholeList: true }).find(({ members }) => members.includes(goal)).groupId;
+}
+
+function getDraftGroupName() {
+  const groupId = getDraftGroupId();
+  return draft.newGroupName ?? (groupId ? getGoalGroup(groupId).label : null);
+}
+
+function openGroupMenu() {
+  const pickGroup = (groupId, newGroupName) => { Object.assign(draft, { groupId, newGroupName }); drawOptions(); };
+  const pickedGroupId = draft.newGroupName ? undefined : getDraftGroupId();
+  openActionMenu("Group", [
+    ...listGroupIds().map((groupId) => ({ id: groupId, label: getGoalGroup(groupId).label, isPicked: groupId === pickedGroupId, run: () => pickGroup(groupId) })),
+    { id: "none", label: "No group", isPicked: pickedGroupId === null, run: () => pickGroup(null) },
+    { id: "new", icon: "plus", label: "New group", run: () => askForGroupName((name) => pickGroup(null, name)) },
+  ]);
+}
+
+function deleteGoalBeingEdited() {
+  sheet.hidden = true;
+  deleteWithUndo("goal", goalBeingEditedId);
 }
 
 function togglePlan() {
@@ -867,6 +904,10 @@ function saveGoalDraft() {
 
   const progressBefore = takeWeekSnapshot();
   data.goals ??= [];
+  const putGroupsBack = rememberGroups();
+  if (draft.newGroupName) savedGoal.groupId = saveGoalGroup(null, { name: draft.newGroupName, subtitle: "" });
+  const groupId = getGroupIdOfGoal(savedGoal);
+  if (groupId) keepGroupOpen(isOpenedFromPlan ? "plan" : "progress", groupId); // so you see it land there
   const goalId = existingGoal?.id ?? newId();
   if (existingGoal) Object.assign(existingGoal, savedGoal);
   else data.goals.push({ ...savedGoal, id: goalId });
@@ -878,6 +919,7 @@ function saveGoalDraft() {
   celebrateSavedChange(progressBefore, { title: existingGoal ? "Saved" : "Goal set", onUndo: undoSave });
 
   function undoSave() {
+    putGroupsBack();
     if (goalBefore) data.goals = data.goals.map((goal) => (goal.id === goalId ? goalBefore : goal));
     else data.goals = data.goals.filter((goal) => goal.id !== goalId);
     if (savedGoal.planning) { if (hadPlan) data.plan.numberOfWeeks = planWeeksBefore; else data.plan = null; }
@@ -955,6 +997,8 @@ const TAPS = {
   "toggle-bodyweight": toggleBodyweight,
   rule: openRuleSheet,
   checkpoints: openCheckpointSheet,
+  group: openGroupMenu,
+  delete: deleteGoalBeingEdited,
   "toggle-plan": togglePlan,
   "days-mode": ({ value }) => changeTrainingDays(switchTrainingMode(draft, value)),
   "days-circle": ({ day }) => changeTrainingDays(tapTrainingCircle(draft, Number(day))),
