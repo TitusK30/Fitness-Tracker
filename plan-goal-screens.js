@@ -7,7 +7,7 @@ import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 import { getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, getTimeNow, hasStartingPoint, toShownGoalValue, toStoredGoalValue } from "./goals.js";
 import {
-  getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism, isAnyDayGoal, isInStrengthWorkout, isInRacePlan, getPendingChange, describeGoalDays, spreadDaysOverWeek,
+  getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, doesWorkoutTrainGoal, findSessionTargetOnDate, checkGoalRealism, isAnyDayGoal, isInStrengthWorkout, isInRacePlan, getPendingChange, describeGoalDays, spreadDaysOverWeek,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
 } from "./plan-progression.js";
@@ -344,8 +344,27 @@ export function getAnyDayGoalItems(savedWorkoutsOnOffer) {
   });
 }
 
+// All of this week's goal sessions, for Today: the days you trained for it, then the ones left. Any day works for those.
+// Left out: goals that come with another workout (Strength, the race plan, or one of openWorkouts).
+export function getGoalItemsThisWeek(openWorkouts, usedWorkouts) {
+  const mondayDate = getMondayOfThisCentralWeek();
+  const sundayDate = addDaysToDate(mondayDate, 6);
+  return getPlanGoals().filter((goal) => !isInStrengthWorkout(goal) && !isInRacePlan(goal)).flatMap((goal) => {
+    const trainedWorkouts = data.workouts.filter((workout) => getCentralDate(workout.performedAt) >= mondayDate && doesWorkoutTrainGoal(goal, workout));
+    const workoutByDate = new Map(trainedWorkouts.map((workout) => [getCentralDate(workout.performedAt), workout])); // one a day counts
+    const doneItems = [...workoutByDate].filter(([, workout]) => !usedWorkouts.has(workout))
+      .map(([date, doneWorkout]) => makeGoalSessionItem(goal, date, null, { canLog: false, doneWorkout }));
+    if (hasExerciseOfGoal(openWorkouts, goal)) return doneItems;
+    const sessionTargets = buildSessionTargets(goal);
+    // Set days: one you haven't done yet is still left, whatever day it was for.
+    const setDates = goal.planning.weekdays.map((dayOfWeek) => addDaysToDate(mondayDate, dayOfWeek - 1)).filter((date) => date >= goal.startDate && date <= goal.deadlineDate);
+    const leftCount = isAnyDayGoal(goal) ? sessionTargets.filter((session) => session.date <= sundayDate).length : Math.max(setDates.length - workoutByDate.size, 0);
+    return [...doneItems, ...sessionTargets.slice(0, leftCount).map((session) => makeGoalSessionItem(goal, `${session.date}:left`, session, { canLog: true }))];
+  });
+}
+
 function logGoalSession(goal) {
-  const session = findSessionTargetOnDate(goal, getTodayCentralDate());
+  const session = findSessionTargetOnDate(goal, getTodayCentralDate()) ?? buildSessionTargets(goal)[0]; // Today offers the week's other days too
   const activityTypeId = goal.exerciseName ? "lift" : goal.activityTypeId === "any" ? "other" : goal.activityTypeId;
   openLogSheetPrefilled({
     name: getGoalSubjectName(goal),

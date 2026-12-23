@@ -15,7 +15,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **Agent:** talk, type or send a photo and it does it: logs, builds plans, moves and changes workouts, goals and race weeks. Every change has Undo. It answers from your logs with small charts. Runs on Gemini with your own key, and the key and chats stay on this phone
 - **Coach cards on Today:** a Monday check-in with Accept and Edit, and one gentle nudge at a time. Off in Settings > Today screen
 - **Sore spots:** tell the Agent what hurts. Lifts that load it are swapped until you say it's better
-- **Today:** the one thing to do now fills the top in its sport's color with a ✓ Done button, then today's other sessions, the week at a glance, and goal rings
+- **Today:** seven big days with a colored figure for each workout you did, then what is left this week: one tile per kind, its ring has a piece per workout. Tap a tile to see them or check one off, any order, any day. Goal rings below
 - **Log workout:** pick a type (Lift, Run, Bike, Swim, Basketball, Other, or your own) and the fields change. Duration, how it felt (1-5), a note, and a 24-hour backfill.
 - **History:** newest first, grouped by day in Central time
 - **Workouts:** save a named workout like Push Day, with targets, notes and supersets per exercise. Quick-add shows your last weights. The ones on your plan come first
@@ -33,7 +33,8 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 |---|---|
 | `index.html` | The page shell and the empty popups |
 | `app.js` | The screens and all button logic |
-| `session-list.js` | The rows, rings, focus card and details sheet that Today and Plan share |
+| `session-list.js` | The rows, rings and details sheet that Today and Plan share |
+| `week-left.js` | Today: the seven days, "9 left this week" and its tiles |
 | `search.js` | The one search and where each result goes |
 | `chat.js`, `chat-screens.js` | The Agent: what it is told, reading its answer, Undo, and its screen |
 | `chat-tools.js`, `chat-tools-plan.js`, `chat-tools-coach.js`, `chat-tool-helpers.js` | Everything the Agent can do |

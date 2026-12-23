@@ -114,7 +114,7 @@ const buildGroupButtonsHtml = (place, groupId) => `
     <button type="button" data-group-tap="remove" data-group="${groupId}">${buildIconSvg("trash")}Remove</button>
   </div>`;
 
-// place: "today", "plan", "plan-list" or "progress". detail shows unless you wrote a subtitle of your own.
+// place: "plan", "plan-list" or "progress". detail shows unless you wrote a subtitle of your own.
 export function buildGoalGroupHtml({ place, groupId, detail, figureHtml, valueText = "", rowsHtml }) {
   const { label, subtitle, color } = getGoalGroup(groupId);
   const canEdit = PLACES_TO_EDIT.includes(place);

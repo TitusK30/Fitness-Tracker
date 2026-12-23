@@ -49,7 +49,7 @@ applyLook();
 
 // "plan" is the top of the screen, so it stays first; the rest go in your order.
 const TODAY_CARDS = [
-  { id: "plan", name: "Today's workouts" },
+  { id: "plan", name: "What's left this week" },
   { id: "coach", name: "Coach: check-in and nudges" },
   { id: "recap", name: "Weekly recap" },
   { id: "totals", name: "This week's totals", isOffAtFirst: true },
