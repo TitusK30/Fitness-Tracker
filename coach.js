@@ -88,7 +88,7 @@ export function planRaceReshuffle(weekProgress = getThisRaceWeek()) {
   return { weekNumber: weekProgress.weekNumber, hintDates, optionalKeys: optionalSessions.map((session) => session.key), reason };
 }
 
-// Keeps a spread for one week (it adds to one made earlier that week). The Plan shows its reason with Undo.
+// Keeps a spread for one week (it adds to one made earlier that week). The Plan shows its reason with Undo for a few minutes.
 export function saveRaceWeekLayout({ weekNumber, hintDates = {}, optionalKeys = [], reason }) {
   const before = data.racePlan.weekLayouts?.[weekNumber];
   data.racePlan.weekLayouts = {
@@ -96,7 +96,7 @@ export function saveRaceWeekLayout({ weekNumber, hintDates = {}, optionalKeys = 
     [weekNumber]: {
       hintDates: { ...before?.hintDates, ...hintDates },
       optionalKeys: [...new Set([...(before?.optionalKeys ?? []).filter((key) => !hintDates[key]), ...optionalKeys])],
-      reason, createdDate: getTodayCentralDate(),
+      reason, createdDate: getTodayCentralDate(), createdAt: Date.now(),
     },
   };
   saveData();
