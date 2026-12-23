@@ -4,7 +4,7 @@ const MOVEMENT_BEFORE_SWIPE = 12;    // pixels
 const DISTANCE_THAT_TURNS = 60;
 const FLICK_SPEED_THAT_TURNS = 0.45; // pixels per millisecond
 const SLIDE_DISTANCE = 70;
-const PARTS_WITH_THEIR_OWN_SWIPE = "[data-row-id], .session-ramp, .week-bars, input, select";
+const PARTS_WITH_THEIR_OWN_SWIPE = "[data-row-id], .week-bars, input, select";
 
 let findPageTurner = () => null;
 let touch = null;                    // { turner, startX, startY, startTime, movedX, isSwiping }

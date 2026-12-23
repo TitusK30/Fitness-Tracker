@@ -5,6 +5,7 @@
 // How it works, like cruise control with a destination:
 //   - A plan goal trains on some weekdays (goal.planning.weekdays, 1 = Monday ... 7 = Sunday).
 //     A missed weekday is just missed: nothing waits on it.
+//     Or it trains a number of times a week with no day picked (goal.planning.timesPerWeek, null = use the weekdays).
 //   - goal.planning.nextValue is the target for the very next session.
 //   - The sessions after it climb evenly from nextValue to the goal target on the deadline,
 //     rounded to 5 lb for lifts (whole reps, a tenth of a mile, 15 seconds...).
@@ -15,6 +16,7 @@
 import { data, saveData, isSwimType } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
 import { ensurePlan } from "./plan-schedule.js";
+import { getMondayOfDate } from "./streaks.js";
 import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart, getGoalUnitLabel, describeGoalDistance, YARDS_PER_MILE } from "./goals.js";
 import { isMetricWeight, getWeightUnit, toStoredWeight, toStoredSwim, formatWeight } from "./units.js";
 
@@ -83,12 +85,46 @@ function wasTrainedToday(goal) {
   return data.workouts.some((workout) => getCentralDate(workout.performedAt) === todayDate && doesWorkoutTrainGoal(goal, workout));
 }
 
+// "3 times a week", any day, instead of set weekdays.
+export const isAnyDayGoal = (goal) => Boolean(goal.planning?.timesPerWeek);
+
+const SHORT_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// "3× a week", "Every day", "Mon Wed Fri"
+export function describeTrainingDays({ weekdays, timesPerWeek }) {
+  if ((timesPerWeek ?? weekdays.length) === 7) return "Every day";
+  return timesPerWeek ? `${timesPerWeek}× a week` : weekdays.map((dayOfWeek) => SHORT_WEEKDAYS[dayOfWeek - 1]).join(" ");
+}
+
+function countDaysTrainedInWeek(goal, mondayDate) {
+  const sundayDate = addDaysToDate(mondayDate, 6);
+  return new Set(data.workouts.filter((workout) => doesWorkoutTrainGoal(goal, workout)).map((workout) => getCentralDate(workout.performedAt))
+    .filter((date) => date >= mondayDate && date <= sundayDate)).size;
+}
+
+// No day is picked, so each week's sessions are spread over the days it has left. The dates only put them in order:
+// what matters is how many there are, and which week they are in.
+function listAnyDaySessionDates(goal, firstDate) {
+  const thisMonday = getMondayOfDate(getTodayCentralDate());
+  const sessionDates = [];
+  for (let mondayDate = getMondayOfDate(firstDate); mondayDate <= goal.deadlineDate; mondayDate = addDaysToDate(mondayDate, 7)) {
+    const weekStart = mondayDate > firstDate ? mondayDate : firstDate;
+    const sundayDate = addDaysToDate(mondayDate, 6);
+    const daysLeft = countDaysBetween(weekStart, sundayDate < goal.deadlineDate ? sundayDate : goal.deadlineDate) + 1;
+    const doneCount = mondayDate === thisMonday ? countDaysTrainedInWeek(goal, mondayDate) : 0;
+    const sessionsLeft = Math.min(goal.planning.timesPerWeek - doneCount, daysLeft);
+    for (let sessionIndex = 0; sessionIndex < sessionsLeft; sessionIndex++) sessionDates.push(addDaysToDate(weekStart, Math.floor((sessionIndex * daysLeft) / sessionsLeft)));
+  }
+  return sessionDates;
+}
+
 // Every session left: training weekdays from today (or tomorrow, once today is done) to the deadline.
 export function getUpcomingSessionDates(goal) {
   if (!goal.deadlineDate || !goal.planning) return [];
   const todayDate = getTodayCentralDate();
   let firstDate = goal.startDate > todayDate ? goal.startDate : todayDate;
   if (firstDate === todayDate && wasTrainedToday(goal)) firstDate = addDaysToDate(todayDate, 1);
+  if (isAnyDayGoal(goal)) return listAnyDaySessionDates(goal, firstDate);
   const sessionDates = [];
   for (let date = firstDate; date <= goal.deadlineDate; date = addDaysToDate(date, 1)) {
     if (goal.planning.weekdays.includes(getDayOfWeek(date))) sessionDates.push(date);
@@ -135,7 +171,13 @@ export function buildSessionTargets(goal) {
 }
 
 // The session target for one date, or null if the goal does not train that day.
+// With no set days, every day of a week that still has a session left has that week's next one.
 export function findSessionTargetOnDate(goal, centralDate) {
+  if (isAnyDayGoal(goal)) {
+    const todayDate = getTodayCentralDate();
+    if (centralDate < todayDate || (centralDate === todayDate && wasTrainedToday(goal))) return null;
+    return buildSessionTargets(goal).find((session) => getMondayOfDate(session.date) === getMondayOfDate(centralDate)) ?? null;
+  }
   return buildSessionTargets(goal).find((session) => session.date === centralDate) ?? null;
 }
 
@@ -189,7 +231,8 @@ export function adjustPlanGoalsAfterWorkout(workout) {
     const skippedThisGoal = goal.exerciseName && (workout.skippedExerciseNames ?? []).some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName));
     if (!isRampGoal(goal) || (!doesWorkoutTrainGoal(goal, workout) && !skippedThisGoal)) continue;
     const plannedValue = clampToTarget(goal, goal.planning.nextValue ?? makeStartingNextValue(goal));
-    const achievedValue = measureGoal(goal, [workout]);
+    // A distance with a time limit is built up in distance first, so the session counts whatever the time (or without one).
+    const achievedValue = measureGoal(goal.kind === "farther" ? { ...goal, conditions: [] } : goal, [workout]);
     const sessionsLeft = getUpcomingSessionDates(goal).length; // today no longer counts, it's done
     const step = getStepSize(goal);
     const missStreakBefore = goal.planning.missStreak ?? 0;

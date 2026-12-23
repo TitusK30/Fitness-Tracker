@@ -1,29 +1,35 @@
-// Plan goals on screen: the goal card at the top of the Plan tab (pace, countdown, the session ramp,
-// the latest change with Undo / Edit, auto-adjust switch) and the goal sessions on Today and Plan.
+// Plan goals on screen: the list under "Plan toward a goal" on the Plan tab (every goal with a switch), a plan goal's own page
+// (the climb, what's next, your days), and the goal sessions on Today and Plan.
 // All the math is in plan-progression.js.
 import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
-import { buildIconSvg } from "./icons.js";
+import { buildIconSvg, buildActionRowHtml } from "./icons.js";
 import { data, saveData } from "./store.js";
-import { getCentralDate, getTodayCentralDate } from "./dates.js";
-import { findGoalKind, getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, toShownGoalValue, toStoredGoalValue } from "./goals.js";
+import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
+import { getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, getTimeNow, hasStartingPoint, toShownGoalValue, toStoredGoalValue } from "./goals.js";
 import {
-  getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism,
+  getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism, isAnyDayGoal, describeTrainingDays, spreadDaysOverWeek,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
 } from "./plan-progression.js";
-import { getGoalMoveId, describeGoalTarget, buildGoalTrackHtml, formatShortDate, buildStartTagHtml } from "./goal-screens.js";
+import { buildTrainingDaysHtml, showTrainingDays, switchTrainingMode, tapTrainingCircle } from "./training-days.js";
+import { buildClimbHtml, placeOnClimb } from "./goal-climb.js";
+import { buildFigureSvg } from "./figures.js";
+import { getGoalMoveId, describeGoalTarget, formatShortDate } from "./goal-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
-import { buildFigureStageHtml, redrawCurrentTab } from "./app.js";
+import { buildDoneAndEditButtonsHtml, redrawCurrentTab } from "./app.js";
 import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
-import { buildFoldHtml, toggleFold } from "./session-list.js";
+import { buildFoldHtml, buildSoftFigureHtml, toggleFold } from "./session-list.js";
+import { openInfoSheet } from "./sheets.js";
+import { showToast } from "./undo-toast.js";
+import { buzz } from "./haptics.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
-const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
-const PACE_LABELS = { on: "On pace", ahead: "Ahead", behind: "Behind", missed: "Past due" };
+const infoSheet = document.getElementById("info-sheet");
+const USUAL_TIMES_A_WEEK = 3;
+const SESSIONS_AFTER_NEXT = 3;
 
-const openPlanGoalIds = new Set(); // plan goal cards opened to show the ramp and changes
-let isPlanGoalSectionOpen = false; // the "Plan toward a goal" pill, folded by default
-let goalBeingEditedInlineId = null; // the goal whose next target is open in the inline stepper
+let isPlanGoalSectionOpen = false; // the "Plan toward a goal" line, folded by default
+let goalBeingEditedInlineId = null; // the goal whose next target is open in the stepper
 let inlineEditValue = null;
 
 function findPlanGoal(goalId) {
@@ -31,157 +37,197 @@ function findPlanGoal(goalId) {
 }
 
 
-
 // ============================================================
-// Plan tab: goal section
+// Plan tab: every goal on one list, with a switch that puts it on the plan
 // ============================================================
 
 export function buildPlanGoalSectionHtml() {
-  const planGoals = getPlanGoals();
-  const otherActiveGoals = (data.goals ?? []).filter((goal) => !goal.planning && !goal.completedDate);
-  const attachChipsHtml = otherActiveGoals.map((goal) => `
-    <button class="pill-button" data-plan-goal-action="attach-goal" data-goal-id="${goal.id}">+ ${escapeHtml(getGoalSubjectName(goal))} ${escapeHtml(describeGoalTarget(goal))}</button>`).join("");
-
-  const planAutoSwitchHtml = planGoals.some(isRampGoal) ? `
-    <button class="switch-row plan-auto-row" data-plan-goal-action="toggle-plan-auto">
-      <span class="switch-icon">${buildIconSvg("auto")}</span><span class="switch-text">Auto-adjust</span>
-      <span class="switch ${data.plan?.autoAdjust ?? true ? "on" : ""}"></span>
-    </button>` : "";
-
+  // They keep their place when you flip a switch, so nothing jumps under your finger.
+  const goals = (data.goals ?? []).filter((goal) => !goal.completedDate);
+  const onPlanCount = goals.filter((goal) => goal.planning).length;
   return buildFoldHtml({
     iconPath: `<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>`,
-    label: "Plan toward a goal", value: planGoals.length ? String(planGoals.length) : "",
+    label: "Plan toward a goal", value: onPlanCount ? `${onPlanCount} on` : "",
     isOpen: isPlanGoalSectionOpen, toggleAttributes: `data-plan-goal-action="toggle-section"`,
     bodyHtml: `
-      ${planGoals.map(buildPlanGoalCardHtml).join("")}
-      <button class="add-workout-button" data-plan-goal-action="new-plan-goal">+ ${planGoals.length ? "Another goal" : "New goal"}</button>
-      ${attachChipsHtml ? `<div class="plan-attach-label">Or add one you already have</div><div class="deadline-chips attach-goal-chips">${attachChipsHtml}</div>` : ""}
-      ${planAutoSwitchHtml}`,
+      <div class="plan-goal-list">
+        ${goals.map(buildPlanGoalRowHtml).join("")}
+        <div class="session-row plan-goal-row">
+          <button type="button" class="session-row-main" data-plan-goal-action="new-plan-goal">
+            <span class="soft-figure plan-new">${buildIconSvg("plus")}</span><span class="session-row-text"><strong>New goal</strong></span>
+          </button>
+        </div>
+      </div>`,
   });
 }
 
-function buildPlanGoalCardHtml(goal) {
-  const goalKind = findGoalKind(goal.kind);
-  const progress = getGoalProgress(goal);
-  const sessions = buildSessionTargets(goal);
-  const paceState = progress.paceState;
+// Off: the goal itself. On: when you train for it, and the next number.
+function describePlanGoalRow(goal) {
+  if (!goal.planning) return escapeHtml(describeGoalTarget(goal));
+  const { pendingChange } = goal.planning;
+  if (pendingChange) return `<b>Next time ${formatWithUnit(goal, pendingChange.toValue)}?</b>`;
+  const [nextSession] = buildSessionTargets(goal);
+  if (!nextSession) return "Pick a new date";
+  return `${describeTrainingDays(goal.planning)}${nextSession.value == null ? "" : ` · next ${formatWithUnit(goal, nextSession.value)}`}`;
+}
 
-  const statusHtml = progress.daysLeft != null
-    ? `<span class="goal-status ${paceState ?? ""}">${progress.daysLeft < 0 ? "Past" : `${progress.daysLeft}d`}</span>` : "";
-  const paceHtml = paceState ? `<span class="pace-pill ${paceState}">${PACE_LABELS[paceState]}</span>` : "";
+const formatWithUnit = (goal, value) => `${formatGoalValue(goal, value)} ${getGoalUnitLabel(goal)}`.trim();
 
-  const numbersHtml = goal.kind === "showup" && goal.scope === "week"
-    ? `<b>${progress.current ?? 0}</b><span>/ ${progress.target} wk</span>`
-    : `<b>${formatGoalValue(goal, progress.current ?? progress.start)}</b><span>→ ${escapeHtml(describeGoalTarget(goal))}</span>`;
-
-  // The ramp: the next sessions as chips, the first one highlighted. Biggest step is the deadline.
-  const shownSessions = sessions.slice(0, 8);
-  const getSessionLabel = (session, sessionIndex) => (sessionIndex === 0 && session.date === getTodayCentralDate() ? "Today" : formatShortDate(session.date));
-  const rampHtml = shownSessions.length ? `
-    <div class="session-ramp">
-      ${shownSessions.map((session, sessionIndex) => `
-        <span class="ramp-chip ${sessionIndex === 0 ? "is-next" : ""}">
-          <small>${getSessionLabel(session, sessionIndex)}</small>
-          <b>${session.value == null ? "✓" : formatGoalValue(goal, session.value)}</b>
-        </span>`).join("")}
-      ${sessions.length > shownSessions.length ? `<span class="ramp-chip more"><small>+${sessions.length - shownSessions.length}</small><b>${buildIconSvg("flag")}</b></span>` : ""}
-    </div>` : `<p class="muted ramp-empty">No sessions left</p>`;
-
-  // The weekdays it trains on (M T W...).
-  const weekdayChipsHtml = WEEKDAY_LETTERS.map((letter, dayIndex) => `
-      <button class="weekday-chip ${goal.planning.weekdays.includes(dayIndex + 1) ? "on" : ""}" data-plan-goal-action="toggle-weekday" data-goal-id="${goal.id}" data-day="${dayIndex + 1}">${letter}</button>`).join("");
-
-  // Folded: name, pace, the big number, the track and the next session. Open: days, the ramp, changes, edit.
-  const isOpen = openPlanGoalIds.has(goal.id);
-  const nextSession = sessions[0];
-  const nextChipHtml = nextSession ? `
-    <span class="next-session-chip"><small>Next · ${getSessionLabel(nextSession, 0)}</small><b>${nextSession.value == null ? "✓" : formatGoalValue(goal, nextSession.value)}</b></span>` : "";
-  const isChangeWaiting = Boolean(goal.planning.pendingChange) || goalBeingEditedInlineId === goal.id;
-
+function buildPlanGoalRowHtml(goal) {
+  const isOn = Boolean(goal.planning);
+  const name = escapeHtml(getGoalSubjectName(goal));
   return `
-    <div class="card goal-card plan-goal-card ${isOpen ? "is-expanded" : ""}" style="--goal-color:${getGoalColor(goal)}">
-      <button class="goal-card-top goal-card-summary" data-plan-goal-action="toggle-open" data-goal-id="${goal.id}" aria-expanded="${isOpen}">
-        ${buildFigureStageHtml(getGoalMoveId(goal))}
-        <div class="goal-card-title">
-          <strong>${escapeHtml(getGoalSubjectName(goal))}</strong>
-          <span class="goal-tags">${paceHtml || `<span class="goal-kind-tag">${goalKind.label}</span>`}</span>
-        </div>
-        ${statusHtml}
-        <span class="chevron goal-chevron">›</span>
+    <div class="session-row plan-goal-row ${isOn ? "is-on" : ""}" data-row-id="plan-goal:${goal.id}" style="--type-color:${getGoalColor(goal)}">
+      <button type="button" class="session-row-main" data-plan-goal-action="${isOn ? "open-plan-goal" : "edit-plan-goal"}" data-goal-id="${goal.id}">
+        ${buildSoftFigureHtml(getGoalMoveId(goal), getGoalColor(goal))}
+        <span class="session-row-text"><strong>${name}</strong><small>${describePlanGoalRow(goal)}</small></span>
       </button>
-      <div class="goal-numbers">${numbersHtml}${nextChipHtml}</div>
-      ${buildGoalTrackHtml(progress, progress.isDone)}
-      ${buildRealismWarningHtml(goal)}
-      ${isChangeWaiting && isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
-      <div class="goal-details"><div class="goal-details-inner">
-        ${goal.deadlineDate ? `<div class="goal-dates"><span>${buildStartTagHtml(goal, progress)}${formatShortDate(goal.startDate)}</span><span>${buildIconSvg("flag")} ${formatShortDate(goal.deadlineDate)}</span></div>` : ""}
-        <div class="weekday-chips">${weekdayChipsHtml}</div>
-        ${rampHtml}
-        ${!isChangeWaiting && isRampGoal(goal) ? buildChangeLineHtml(goal) : ""}
-        <div class="goal-card-actions">
-          <button class="pill-button" data-plan-goal-action="edit-plan-goal" data-goal-id="${goal.id}">${buildIconSvg("edit")} Edit</button>
-          <button class="pill-button" data-plan-goal-action="detach-goal" data-goal-id="${goal.id}">Take off plan</button>
-        </div>
-      </div></div>
+      <button type="button" class="plan-goal-switch" role="switch" aria-checked="${isOn}" aria-label="${name} on my plan" data-plan-goal-action="toggle-on-plan" data-goal-id="${goal.id}"><span class="switch ${isOn ? "on" : ""}"></span></button>
     </div>`;
 }
 
-// A goal that can't be reached at a steady pace gets a gentle warning and a one-tap later date.
-function buildRealismWarningHtml(goal) {
-  const { isTooFast, suggestedDate } = checkGoalRealism(goal);
-  if (!isTooFast) return "";
+// One tap: 3 times a week, any day, until the goal's date. Its page changes the days.
+function togglePlanGoal(goal) {
+  const planningBefore = goal.planning ?? null;
+  const planBefore = structuredClone(data.plan);
+  if (!goal.planning && !(goal.deadlineDate > getTodayCentralDate())) { openGoalSheet(goal, { forPlan: true }); return; } // a plan needs a last day
+  if (goal.planning) goal.planning = null;
+  else {
+    const timesPerWeek = goal.kind === "showup" && goal.scope === "week" ? goal.perWeek : USUAL_TIMES_A_WEEK;
+    goal.planning = { autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null, weekdays: spreadDaysOverWeek(timesPerWeek), timesPerWeek };
+    if (isRampGoal(goal)) goal.planning.nextValue = makeStartingNextValue(goal);
+    stretchPlanToDate(goal.deadlineDate);
+  }
+  saveData();
+  redrawCurrentTab();
+  glideSwitch(goal);
+  const name = getGoalSubjectName(goal);
+  showToast(goal.planning ? `${name} is on your plan` : `${name} is off your plan`, {
+    onTap: () => {
+      goal.planning = planningBefore;
+      data.plan = planBefore;
+      saveData();
+      redrawCurrentTab();
+    },
+  });
+}
+
+// The list was just drawn again: the switch starts from its old side, so you see it slide.
+function glideSwitch(goal) {
+  const switchElement = document.querySelector(`[data-row-id="plan-goal:${goal.id}"] .switch`);
+  if (!switchElement) return;
+  switchElement.classList.toggle("on", !goal.planning);
+  switchElement.getBoundingClientRect(); // so the browser sees the old side first
+  switchElement.classList.toggle("on", Boolean(goal.planning));
+}
+
+
+// ============================================================
+// A plan goal's page: you on the climb, what's next, your days
+// ============================================================
+
+export function openPlanGoalPage(goal) {
+  goalBeingEditedInlineId = null;
+  drawPlanGoalPage(goal);
+}
+
+function drawPlanGoalPage(goal) {
+  openInfoSheet(getGoalSubjectName(goal), buildPlanGoalPageHtml(goal));
+  showTrainingDays(infoSheet, goal.planning);
+}
+
+// After a change on the page: the tab behind it and the page itself show it.
+function redrawPlanGoal(goal) {
+  saveData();
+  redrawCurrentTab();
+  if (!isPageOpen(goal)) return;
+  // The days keep their buttons, so the circles change color instead of blinking.
+  const oldDays = infoSheet.querySelector(".training-days");
+  drawPlanGoalPage(goal);
+  infoSheet.querySelector(".training-days").replaceWith(oldDays);
+  showTrainingDays(infoSheet, goal.planning);
+}
+
+const isPageOpen = (goal) => !infoSheet.hidden && infoSheet.querySelector(".plan-goal-page")?.dataset.goalId === goal.id;
+
+function buildPlanGoalPageHtml(goal) {
+  const progress = getGoalProgress(goal);
+  const attributes = (action) => `data-plan-goal-action="${action}" data-goal-id="${goal.id}"`;
+  const nowValue = goal.kind === "faster" ? getTimeNow(progress) : Math.max(progress.current ?? 0, progress.start);
+  const [nextSession, ...laterSessions] = buildSessionTargets(goal);
+  const canLogToday = Boolean(findSessionTargetOnDate(goal, getTodayCentralDate()));
   return `
-    <div class="plan-warning">
-      <span>${buildIconSvg("warning")} Tough pace</span>
-      <button class="pill-button" data-plan-goal-action="move-deadline" data-goal-id="${goal.id}" data-date="${suggestedDate}">${buildIconSvg("flag")} ${formatShortDate(suggestedDate)}</button>
+    <div class="plan-goal-page" data-goal-id="${goal.id}" style="--type-color:${getGoalColor(goal)}">
+      <div class="goal-climb">
+        ${buildClimbHtml("plan", `<span class="climb-you" style="${placeOnClimb(Math.min(Math.max(progress.fraction, 0.06), 0.86))}">${buildFigureSvg(getGoalMoveId(goal), { isStill: true })}</span>`)}
+      </div>
+      <div class="climb-ends">
+        ${hasStartingPoint(goal) || goal.scope === "total" ? `<span><small>Now</small><b>${escapeHtml(formatWithUnit(goal, nowValue))}</b></span>` : `<span><small>So far</small><b>${progress.current ?? 0} of ${progress.target} weeks</b></span>`}
+        <span><small>${goal.deadlineDate ? `By ${formatShortDate(goal.deadlineDate)}` : "Goal"}</small><b>${escapeHtml(describeGoalTarget(goal))}</b></span>
+      </div>
+      ${buildNextSessionHtml(goal, nextSession, laterSessions)}
+      ${buildRealismWarningHtml(goal)}
+      ${buildTrainingDaysHtml(goal.planning, (part) => attributes(`days-${part}`))}
+      ${isRampGoal(goal) ? `
+        <button type="button" class="fold-toggle plan-goal-auto" role="switch" aria-checked="${isAutoAdjustOn(goal)}" ${attributes("toggle-goal-auto")}>
+          <span class="fold-label">Adjust from my logs</span><span class="switch ${isAutoAdjustOn(goal) ? "on" : ""}"></span>
+        </button>` : ""}
+      ${buildActionRowHtml([
+        { icon: "edit", label: "Edit goal", attributes: `${attributes("edit-plan-goal")} data-closes-sheet` },
+        { icon: "trash", label: "Off my plan", attributes: `${attributes("detach-goal")} data-closes-sheet` },
+      ])}
+      ${canLogToday ? `<div class="popup-bar" data-closes-sheet>${buildDoneAndEditButtonsHtml(attributes("log-session"), getGoalSubjectName(goal), getGoalColor(goal))}</div>` : ""}
     </div>`;
 }
 
-// The latest change with its reason (Undo / Edit), or a waiting suggestion (Accept / Edit / Skip),
-// or the inline stepper while editing. The auto switch for this goal sits on the right.
-function buildChangeLineHtml(goal) {
-  const goalAutoHtml = `
-    <button class="auto-pill ${isAutoAdjustOn(goal) ? "on" : ""}" data-plan-goal-action="toggle-goal-auto" data-goal-id="${goal.id}">${buildIconSvg("auto")} Auto</button>`;
+function describeWhenNext(goal, session) {
+  const todayDate = getTodayCentralDate();
+  const isThisWeek = session.date <= addDaysToDate(getMondayOfThisCentralWeek(), 6);
+  if (isAnyDayGoal(goal)) return isThisWeek ? "Next up, any day this week" : "Next up, any day next week";
+  if (session.date === todayDate) return "Next up today";
+  return `Next up ${new Date(`${session.date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", ...(isThisWeek ? {} : { month: "short", day: "numeric" }) })}`;
+}
 
+// The next session big, the ones after it small, and one line on why the number is what it is.
+function buildNextSessionHtml(goal, nextSession, laterSessions) {
+  if (!nextSession) return `<div class="plan-next"><small>No sessions left. Edit the goal to pick a later date.</small></div>`;
+  const attributes = (action) => `type="button" data-plan-goal-action="${action}" data-goal-id="${goal.id}"`;
   if (goalBeingEditedInlineId === goal.id) {
     const step = getStepSize(goal);
     return `
-      <div class="change-line editing">
-        <button class="round-step" data-plan-goal-action="step-inline" data-step="${-step}">−</button>
-        <span class="inline-value"><b>${goal.kind === "faster" ? buildTypedClockHtml("plan-goal-next", inlineEditValue) : buildTypedNumberHtml("plan-goal-next", toShownGoalValue(goal, inlineEditValue))}</b><small>${getGoalUnitLabel(goal)} next</small></span>
-        <button class="round-step" data-plan-goal-action="step-inline" data-step="${step}">+</button>
-        <button class="small-button" data-plan-goal-action="save-inline" data-goal-id="${goal.id}">✓</button>
-      </div>`;
-  }
-
-  const pendingChange = goal.planning.pendingChange;
-  if (pendingChange) {
-    return `
-      <div class="change-line pending">
-        <span class="change-arrow">${formatGoalValue(goal, pendingChange.fromValue)} → <b>${formatGoalValue(goal, pendingChange.toValue)}</b></span>
-        <span class="change-reason">${escapeHtml(pendingChange.reason)}</span>
-        <div class="change-buttons">
-          <button class="small-button" data-plan-goal-action="accept-change" data-goal-id="${goal.id}">Accept</button>
-          <button class="pill-button" data-plan-goal-action="edit-next" data-goal-id="${goal.id}">Edit</button>
-          <button class="pill-button" data-plan-goal-action="skip-change" data-goal-id="${goal.id}">Skip</button>
-          ${goalAutoHtml}
+      <div class="plan-next">
+        <small>Next time${getGoalUnitLabel(goal) ? `, ${getGoalUnitLabel(goal)}` : ""}</small>
+        <div class="plan-next-stepper">
+          <button class="round-step" ${attributes("step-inline")} data-step="${-step}" aria-label="Less">−</button>
+          <b>${goal.kind === "faster" ? buildTypedClockHtml("plan-goal-next", inlineEditValue) : buildTypedNumberHtml("plan-goal-next", toShownGoalValue(goal, inlineEditValue))}</b>
+          <button class="round-step" ${attributes("step-inline")} data-step="${step}" aria-label="More">+</button>
         </div>
+        <div class="plan-next-buttons"><button class="is-main" ${attributes("save-inline")}>Set</button></div>
       </div>`;
   }
 
+  const { pendingChange } = goal.planning;
   const latestChange = getLatestChange(goal);
-  const arrow = latestChange ? (latestChange.toValue === latestChange.fromValue ? "＝" : (latestChange.toValue > latestChange.fromValue) !== (goal.kind === "faster") ? buildIconSvg("up") : buildIconSvg("down")) : "";
+  const change = pendingChange ?? latestChange;
+  const laterText = goal.kind === "showup" ? "" : laterSessions.slice(0, SESSIONS_AFTER_NEXT).map((session) => formatGoalValue(goal, session.value)).join(" · ");
+  const buttonsHtml = !isRampGoal(goal) ? ""
+    : pendingChange ? `<button class="is-main" ${attributes("accept-change")}>Accept</button><button ${attributes("edit-next")}>Edit</button><button ${attributes("skip-change")}>Skip</button>`
+    : `<button ${attributes("edit-next")}>Change</button>${latestChange ? `<button ${attributes("undo-change")}>Undo last step</button>` : ""}`;
   return `
-    <div class="change-line">
-      ${latestChange ? `
-        <span class="change-arrow">${arrow} ${formatGoalValue(goal, latestChange.fromValue)} → <b>${formatGoalValue(goal, latestChange.toValue)}</b></span>
-        <span class="change-reason">${escapeHtml(latestChange.reason)}</span>` : ""}
-      <div class="change-buttons">
-        ${latestChange ? `<button class="pill-button" data-plan-goal-action="undo-change" data-goal-id="${goal.id}">${buildIconSvg("undo")} Undo</button>` : ""}
-        <button class="pill-button" data-plan-goal-action="edit-next" data-goal-id="${goal.id}">${buildIconSvg("edit")} Next</button>
-        ${goalAutoHtml}
-      </div>
+    <div class="plan-next">
+      <small>${describeWhenNext(goal, nextSession)}</small>
+      <b>${escapeHtml(describeSessionTarget(goal, pendingChange?.toValue ?? nextSession.value))}</b>
+      ${laterText && !pendingChange ? `<small>then ${laterText}</small>` : ""}
+      ${change ? `<p>${escapeHtml(change.reason)}</p>` : ""}
+      ${buttonsHtml ? `<div class="plan-next-buttons">${buttonsHtml}</div>` : ""}
     </div>`;
+}
+
+// A goal that can't be reached at a steady pace gets one gentle line with a later date.
+function buildRealismWarningHtml(goal) {
+  const { isTooFast, suggestedDate } = checkGoalRealism(goal);
+  if (!isTooFast) return "";
+  return `<button type="button" class="plan-goal-later" data-plan-goal-action="move-deadline" data-goal-id="${goal.id}" data-date="${suggestedDate}">That's a big jump. Make it ${formatShortDate(suggestedDate)}</button>`;
 }
 
 
@@ -211,25 +257,42 @@ export function applyGoalTargetsToDetails(targetDetails, centralDate) {
   return { ...targetDetails, exercise_sets: exerciseSets };
 }
 
-// One session item (see session-list.js) per plan goal that trains on this date, unless one of the day's workouts
+const hasExerciseOfGoal = (savedWorkouts, goal) => Boolean(goal.exerciseName) && savedWorkouts.some((savedWorkout) =>
+  (savedWorkout.targetDetails?.exercise_sets ?? []).some((exerciseSet) => isSameExercise(exerciseSet.exercise_name, goal.exerciseName)));
+
+const findGoalSessionLog = (goal, centralDate) => data.workouts.find((workout) => workout.goalSessionGoalId === goal.id && getCentralDate(workout.performedAt) === centralDate) ?? null;
+
+// A plan goal's session as an item for session-list.js.
+function makeGoalSessionItem(goal, centralDate, session, { canLog, doneWorkout = null }) {
+  return {
+    id: `goal:${goal.id}:${centralDate}`,
+    name: getGoalSubjectName(goal),
+    detail: session ? `Goal · ${describeSessionTarget(goal, session.value)}` : "",
+    color: getGoalColor(goal),
+    moveId: getGoalMoveId(goal),
+    doneWorkout,
+    logAttributes: canLog && !doneWorkout ? `data-plan-goal-action="log-session" data-goal-id="${goal.id}"` : "",
+  };
+}
+
+// One item per plan goal that trains on this date, unless one of the day's workouts
 // already has the goal's exercise in it (then that move shows the target instead).
 export function getGoalSessionItems(centralDate, savedWorkoutsThatDay, { canLog = false } = {}) {
-  const exerciseNamesThatDay = savedWorkoutsThatDay.flatMap((savedWorkout) =>
-    (savedWorkout.targetDetails?.exercise_sets ?? []).map((exerciseSet) => exerciseSet.exercise_name));
-  return getPlanGoals().flatMap((goal) => {
+  return getPlanGoals().filter((goal) => !isAnyDayGoal(goal)).flatMap((goal) => {
     const session = findSessionTargetOnDate(goal, centralDate);
-    if (!session) return [];
-    if (goal.exerciseName && exerciseNamesThatDay.some((exerciseName) => isSameExercise(exerciseName, goal.exerciseName))) return [];
-    const doneWorkout = data.workouts.find((workout) => workout.goalSessionGoalId === goal.id && getCentralDate(workout.performedAt) === centralDate) ?? null;
-    return [{
-      id: `goal:${goal.id}:${centralDate}`,
-      name: getGoalSubjectName(goal),
-      detail: `Goal · ${describeSessionTarget(goal, session.value)}`,
-      color: getGoalColor(goal),
-      moveId: getGoalMoveId(goal),
-      doneWorkout,
-      logAttributes: canLog && !doneWorkout ? `data-plan-goal-action="log-session" data-goal-id="${goal.id}"` : "",
-    }];
+    if (!session || hasExerciseOfGoal(savedWorkoutsThatDay, goal)) return [];
+    return [makeGoalSessionItem(goal, centralDate, session, { canLog, doneWorkout: findGoalSessionLog(goal, centralDate) })];
+  });
+}
+
+// "3 times a week" goals with a session left this week: offered any day, one at a time. Done today shows as done.
+export function getAnyDayGoalItems(savedWorkoutsOnOffer) {
+  const todayDate = getTodayCentralDate();
+  return getPlanGoals().filter(isAnyDayGoal).flatMap((goal) => {
+    const doneWorkout = findGoalSessionLog(goal, todayDate);
+    const session = findSessionTargetOnDate(goal, todayDate);
+    if (!doneWorkout && (!session || hasExerciseOfGoal(savedWorkoutsOnOffer, goal))) return [];
+    return [makeGoalSessionItem(goal, todayDate, session, { canLog: true, doneWorkout })];
   });
 }
 
@@ -256,74 +319,55 @@ document.addEventListener("click", (event) => {
   const { planGoalAction, goalId } = actionButton.dataset;
   const goal = goalId ? (findPlanGoal(goalId) ?? (data.goals ?? []).find((eachGoal) => eachGoal.id === goalId)) : null;
 
-  if (planGoalAction === "toggle-open") {
-    const isNowOpen = !openPlanGoalIds.has(goalId);
-    if (isNowOpen) openPlanGoalIds.add(goalId); else openPlanGoalIds.delete(goalId);
-    actionButton.closest(".goal-card").classList.toggle("is-expanded", isNowOpen);
-    actionButton.setAttribute("aria-expanded", isNowOpen);
-    return;
-  }
   if (planGoalAction === "toggle-section") {
     isPlanGoalSectionOpen = !isPlanGoalSectionOpen;
     toggleFold(actionButton, isPlanGoalSectionOpen);
     return;
   }
   if (planGoalAction === "new-plan-goal") { openGoalSheet(null, { forPlan: true }); return; }
-  if (planGoalAction === "edit-plan-goal" || planGoalAction === "attach-goal") { openGoalSheet(goal, { forPlan: true }); return; }
+  if (planGoalAction === "open-plan-goal") { openPlanGoalPage(goal); return; }
+  if (planGoalAction === "toggle-on-plan" || planGoalAction === "detach-goal") { buzz(); togglePlanGoal(goal); return; }
+  if (planGoalAction === "edit-plan-goal") { openGoalSheet(goal, { forPlan: true }); return; }
   if (planGoalAction === "log-session") {
     if (actionButton.dataset.quick) logAsPlanned(() => logGoalSession(goal)); else logGoalSession(goal);
     return;
   }
 
-  if (planGoalAction === "detach-goal") {
-    if (!confirm("Take this goal off the plan? The goal stays under Progress.")) return;
-    goal.planning = null;
-  }
-  if (planGoalAction === "toggle-plan-auto") {
-    if (!data.plan) return;
-    data.plan.autoAdjust = !(data.plan.autoAdjust ?? true);
-    for (const planGoal of getPlanGoals()) planGoal.planning.autoAdjust = null; // the plan switch sets them all
-  }
   if (planGoalAction === "toggle-goal-auto") goal.planning.autoAdjust = !isAutoAdjustOn(goal);
-  if (planGoalAction === "toggle-weekday") {
-    const dayOfWeek = Number(actionButton.dataset.day);
-    const weekdays = goal.planning.weekdays;
-    if (weekdays.includes(dayOfWeek) && weekdays.length === 1) return; // keep at least one day
-    goal.planning.weekdays = weekdays.includes(dayOfWeek) ? weekdays.filter((day) => day !== dayOfWeek) : [...weekdays, dayOfWeek].sort();
-  }
+  if (planGoalAction === "days-mode") { buzz(); Object.assign(goal.planning, switchTrainingMode(goal.planning, actionButton.dataset.value)); }
+  if (planGoalAction === "days-circle") { buzz(); Object.assign(goal.planning, tapTrainingCircle(goal.planning, Number(actionButton.dataset.day))); }
   if (planGoalAction === "move-deadline") {
     goal.deadlineDate = actionButton.dataset.date;
     stretchPlanToDate(goal.deadlineDate);
     if (isRampGoal(goal)) goal.planning.nextValue = makeStartingNextValue(goal);
   }
-  if (planGoalAction === "undo-change") { undoLatestChange(goal); redrawCurrentTab(); return; }
-  if (planGoalAction === "accept-change") { acceptPendingChange(goal); redrawCurrentTab(); return; }
-  if (planGoalAction === "skip-change") { skipPendingChange(goal); redrawCurrentTab(); return; }
+  if (planGoalAction === "undo-change") { undoLatestChange(goal); redrawPlanGoal(goal); return; }
+  if (planGoalAction === "accept-change") { acceptPendingChange(goal); redrawPlanGoal(goal); return; }
+  if (planGoalAction === "skip-change") { skipPendingChange(goal); redrawPlanGoal(goal); return; }
   if (planGoalAction === "edit-next") {
     goalBeingEditedInlineId = goal.id;
     inlineEditValue = goal.planning.pendingChange?.toValue ?? buildSessionTargets(goal)[0]?.value ?? goal.planning.nextValue;
-    redrawCurrentTab();
+    redrawPlanGoal(goal);
     return;
   }
   if (planGoalAction === "step-inline") {
     inlineEditValue = Math.max(Math.round((inlineEditValue + Number(actionButton.dataset.step)) * 10000) / 10000, 0);
-    navigator.vibrate?.(8);
-    redrawCurrentTab();
+    buzz();
+    redrawPlanGoal(goal);
     return;
   }
   if (planGoalAction === "save-inline") {
     goalBeingEditedInlineId = null;
     setNextValueByHand(goal, inlineEditValue);
-    redrawCurrentTab();
+    redrawPlanGoal(goal);
     return;
   }
-  saveData();
-  redrawCurrentTab();
+  redrawPlanGoal(goal);
 });
 
 // Typing the next target in the inline editor; ✓ still saves it.
 document.addEventListener("number-typed", (event) => {
   if (event.detail.key !== "plan-goal-next" || !goalBeingEditedInlineId) return;
   inlineEditValue = Math.max(toStoredGoalValue(findPlanGoal(goalBeingEditedInlineId), event.detail.value), 0);
-  if (event.detail.isDone) redrawCurrentTab();
+  if (event.detail.isDone) redrawPlanGoal(findPlanGoal(goalBeingEditedInlineId));
 });

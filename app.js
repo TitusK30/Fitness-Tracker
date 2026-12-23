@@ -15,7 +15,7 @@ import { buildGoalsViewHtml, buildAwardsViewHtml, buildMedalCountHtml, buildToda
 import { openGoalSheet } from "./goal-builder.js";
 import { takeProgressSnapshot, showWhatMoved } from "./what-moved.js";
 import {
-  buildPlanGoalSectionHtml, getGoalSessionItems, findGoalTargetTextForExercise,
+  buildPlanGoalSectionHtml, getGoalSessionItems, getAnyDayGoalItems, findGoalTargetTextForExercise,
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import {
@@ -424,19 +424,26 @@ export function getTodaysPlan() {
     })),
   ];
   const listItems = isPlanOver ? [] : getListItems();
-  return { raceToday, isPlanOver, todaysItems, listItems, openListItems: listItems.filter((item) => !item.doneWorkout) };
+  const openWorkoutItems = listItems.filter((item) => !item.doneWorkout);
+  const openListWorkouts = getListProgress().filter((entry) => !entry.doneWorkout).map((entry) => entry.savedWorkout);
+  const anyDayGoalItems = getAnyDayGoalItems([...plannedWorkouts, ...openListWorkouts]);
+  return {
+    raceToday, isPlanOver, todaysItems, listItems, anyDayGoalItems,
+    openListItems: [...openWorkoutItems, ...anyDayGoalItems.filter((item) => !item.doneWorkout)], // everything any day works for
+  };
 }
 
 // hero = the top of Today: { look, color, html }. rowItems = today's other sessions. weekCounts = the plan's week so far, or null.
 function getTodayFocus() {
   const todayDate = getTodayCentralDate();
-  const { raceToday, isPlanOver, todaysItems, listItems, openListItems } = getTodaysPlan();
+  const { raceToday, isPlanOver, todaysItems, listItems, anyDayGoalItems, openListItems } = getTodaysPlan();
   const isListDone = listItems.length > 0 && openListItems.length === 0;
+  const doneListCount = listItems.filter((item) => item.doneWorkout).length;
   const isWeekDone = raceToday ? raceToday.isWeekDone : isListDone;
-  const weekCounts = raceToday?.weekCounts ?? (listItems.length ? { doneCount: listItems.length - openListItems.length, totalCount: listItems.length } : null);
+  const weekCounts = raceToday?.weekCounts ?? (listItems.length ? { doneCount: doneListCount, totalCount: listItems.length } : null);
 
   const openItems = todaysItems.filter((item) => !item.doneWorkout);
-  const doneItems = [...todaysItems, ...listItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
+  const doneItems = [...todaysItems, ...listItems, ...anyDayGoalItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
   const nextItem = raceToday?.nextItem;
   const focusItem = openItems[0] ?? (doneItems.length ? null : openListItems[0] ?? nextItem);
   const moreListItems = openListItems.filter((item) => item !== focusItem).slice(0, MOST_LIST_ROWS_ON_TODAY);
@@ -1076,7 +1083,8 @@ function getListItems() {
 }
 
 function buildPlanListHtml() {
-  const items = getListItems();
+  const openListWorkouts = getListProgress().filter((entry) => !entry.doneWorkout).map((entry) => entry.savedWorkout);
+  const items = [...getListItems(), ...getAnyDayGoalItems(openListWorkouts)];
   const openFirst = [...items.filter((item) => !item.doneWorkout), ...items.filter((item) => item.doneWorkout)];
   return `
     ${items.length ? `<div class="card session-card">${openFirst.map((item) => buildSessionRowHtml(item)).join("")}</div>` : ""}

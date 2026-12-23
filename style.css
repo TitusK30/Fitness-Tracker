@@ -796,23 +796,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .medal-icon { width: 26px; height: 26px; flex: none; }
 
 /* Goal cards */
-.goal-card { --goal-color: var(--blue); animation: card-in 0.3s ease-out both; }
 @keyframes card-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.goal-card-top { display: flex; align-items: center; gap: 12px; }
-.goal-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.goal-card-title strong { font: 700 calc(21px * var(--text-scale))/1.1 "Barlow Semi Condensed", sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.goal-tags { display: flex; gap: 6px; margin-top: 4px; }
-.goal-kind-tag, .goal-scope-tag { padding: 2px 9px; border-radius: 999px; font-size: calc(13px * var(--text-scale)); font-weight: 700; white-space: nowrap; }
-.goal-kind-tag { background: var(--goal-color); color: #fff; }
-.goal-scope-tag { background: var(--card-inner); border: 1px solid var(--card-edge); color: var(--muted); }
-.goal-status { padding: 4px 10px; border-radius: 999px; font-weight: 700; font-size: calc(15px * var(--text-scale)); background: var(--card-inner); color: var(--muted); }
-.goal-status.on, .goal-status.ahead { background: rgba(31, 163, 91, 0.18); color: #43d07f; }
-.goal-status.behind { background: rgba(238, 138, 31, 0.18); color: #ffb54d; }
-.goal-status.missed { background: rgba(242, 72, 47, 0.18); color: var(--action); }
-.goal-status.done { background: var(--done); color: #fff; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; }
-.goal-numbers { display: flex; align-items: baseline; gap: 6px; margin: 12px 0 8px; }
-.goal-numbers b { font: 700 calc(40px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
-.goal-numbers span { color: var(--muted); font-weight: 600; }
 
 .goal-track { position: relative; height: 12px; border-radius: 6px; background: var(--card-inner); margin: 6px 14px 6px 0; }
 .goal-fill {
@@ -839,7 +823,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .checkpoint-chip.hit { border-color: var(--goal-color); background: color-mix(in srgb, var(--goal-color) 18%, var(--card)); }
 .checkpoint-chip.hit i { background: #fff; border-color: #fff; }
 .goal-dates { display: flex; justify-content: space-between; margin-top: 10px; color: var(--muted); font-size: calc(13px * var(--text-scale)); font-weight: 600; }
-.goal-card.is-done { border-color: color-mix(in srgb, var(--done) 50%, var(--card-edge)); }
 .goal-empty .primary-button { margin-bottom: 0; }
 .goal-kind-parade { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
 .goal-kind-parade .figure-stage { width: 100%; height: 78px; }
@@ -894,53 +877,19 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .medal.next { border: 0; padding: 3px; background: conic-gradient(var(--medal-color) var(--share), var(--card-edge) 0); }
 .medal.next span { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--text); }
 
-.goal-numbers { flex-wrap: wrap; }
-/* Plan goals: pace, training days, the session ramp, and the latest change */
-.plan-goal-card .goal-numbers b { font-size: calc(34px * var(--text-scale)); }
-.pace-pill { padding: 2px 9px; border-radius: 999px; font-size: calc(13px * var(--text-scale)); font-weight: 700; white-space: nowrap; background: var(--card-inner); color: var(--muted); }
-.pace-pill.on, .pace-pill.ahead { background: rgba(31, 163, 91, 0.18); color: #43d07f; }
-.pace-pill.behind { background: rgba(238, 138, 31, 0.18); color: #ffb54d; }
-.pace-pill.missed { background: rgba(242, 72, 47, 0.18); color: var(--action); }
 .weekday-chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 12px; }
 .weekday-chip {
   height: 36px; border-radius: 10px; background: var(--card-inner); border: 1px solid var(--card-edge);
   font: 700 calc(16px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; color: var(--muted);
 }
 .weekday-chip.on { background: var(--goal-color, var(--blue)); border-color: var(--goal-color, var(--blue)); color: #fff; }
-.session-ramp { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -2px 0; padding: 2px; }
-.session-ramp::-webkit-scrollbar { display: none; }
-.ramp-chip {
-  flex: none; min-width: 54px; display: flex; flex-direction: column; align-items: center; padding: 6px 8px; border-radius: 12px;
-  background: var(--card-inner); border: 1px solid var(--card-edge);
-}
-.ramp-chip small { font-size: calc(11px * var(--text-scale)); font-weight: 700; color: var(--muted); white-space: nowrap; }
-.ramp-chip b { font: 700 calc(20px * var(--text-scale))/1.1 "Barlow Semi Condensed", sans-serif; }
-.ramp-chip.is-next { background: var(--goal-color); border-color: var(--goal-color); box-shadow: 0 0 12px color-mix(in srgb, var(--goal-color) 45%, transparent); }
-.ramp-chip.is-next small { color: rgba(255, 255, 255, 0.85); }
-.ramp-empty { margin: 10px 0 0; }
 .plan-warning {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 8px 8px 12px;
   border-radius: 12px; background: rgba(238, 138, 31, 0.14); color: #ffb54d; font-weight: 700;
 }
 .plan-warning .pill-button { padding: 6px 12px; }
-.change-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--card-edge); }
-.change-arrow { font-weight: 700; color: var(--muted); }
-.change-arrow b { color: var(--text); font-size: calc(18px * var(--text-scale)); }
-.change-reason { flex: 1 1 100%; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 600; }
-.change-line.pending .change-reason { color: #ffb54d; }
-.change-buttons { display: flex; gap: 6px; width: 100%; margin-top: 4px; }
-.change-buttons .pill-button, .change-buttons .small-button { padding: 7px 12px; font-size: calc(15px * var(--text-scale)); }
-.auto-pill { margin-left: auto; padding: 7px 12px; border-radius: 12px; border: 1px solid var(--card-edge); color: var(--muted); font-weight: 700; font-size: calc(15px * var(--text-scale)); }
-.auto-pill.on { background: rgba(31, 163, 91, 0.18); border-color: rgba(31, 163, 91, 0.5); color: #43d07f; }
-.change-line.editing { flex-wrap: nowrap; }
 .round-step { width: 44px; height: 44px; border-radius: 12px; background: var(--card-inner); border: 1px solid var(--card-edge); font-size: calc(24px * var(--text-scale)); font-weight: 700; color: var(--blue); }
 .round-step:active { transform: scale(0.92); }
-.inline-value { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.inline-value b { font: 700 calc(30px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
-.inline-value small { color: var(--muted); font-weight: 700; font-size: calc(12px * var(--text-scale)); }
-.attach-goal-chips { margin-bottom: 12px; }
-.attach-goal-chips .pill-button { font-size: calc(14px * var(--text-scale)); }
-.plan-auto-row { margin: 0 0 12px; }
 
 /* Mon-Sun strip: ✓ only when logged or marked done; a planned day that passed empty is dim; D# under the day */
 .week-strip-tag { min-height: 12px; font-size: calc(10px * var(--text-scale)); font-weight: 700; color: #c4d6ea; line-height: 1; }
@@ -1191,10 +1140,10 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 /* ============================================================
    Plan, Goals + Awards, Crew polish: fold the detail away, keep one big thing per card
    ============================================================ */
-.goal-card-summary, .done-goals-toggle, .weekday-chip, .add-workout-button {
+.done-goals-toggle, .weekday-chip, .add-workout-button {
   transition: transform 0.35s var(--spring), background-color 0.2s, border-color 0.2s, opacity 0.2s;
 }
-.goal-card-summary:active, .done-goals-toggle:active, .add-workout-button:active { transform: scale(0.985); transition-duration: 0.08s; }
+.done-goals-toggle:active, .add-workout-button:active { transform: scale(0.985); transition-duration: 0.08s; }
 .weekday-chip:active { transform: scale(0.92); transition-duration: 0.08s; }
 .card { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.18); }
 
@@ -1204,9 +1153,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .is-expanded > .goal-details { grid-template-rows: 1fr; }
 .is-expanded > .goal-details > .goal-details-inner { opacity: 1; }
 .goal-details-inner > :first-child { margin-top: 12px; }
-.goal-chevron { transition: transform 0.3s var(--ease-out); margin-left: 2px; }
-.is-expanded .goal-chevron { transform: rotate(90deg); }
-.goal-card-summary { width: 100%; text-align: left; }
 .pill-button.danger-text { color: var(--danger); }
 
 /* ---------- Goals tab ---------- */
@@ -1215,12 +1161,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 .goal-ring circle { fill: none; stroke-width: 4.5; }
 .goal-ring .ring-track { stroke: var(--card-edge); }
 .goal-ring .figure { position: absolute; inset: 8px; width: 42px; height: 42px; }
-.goal-numbers.small { display: flex; align-items: baseline; gap: 5px; margin: 3px 0 0; }
-.goal-numbers.small b { font-size: calc(24px * var(--text-scale)); }
-.goal-numbers.small span { font-size: calc(14px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.goal-card .goal-tags { flex-wrap: wrap; }
-.goal-card .goal-details .goal-track { margin-top: 14px; }
-.goal-card.is-done .goal-ring { background: color-mix(in srgb, var(--done) 14%, var(--figure-stage)); }
 .done-goals-toggle {
   display: flex; align-items: center; gap: 8px; width: 100%; margin: 14px 0 10px; padding: 10px 4px;
   color: var(--muted); font-weight: 700; font-size: calc(15px * var(--text-scale));
@@ -1245,17 +1185,6 @@ span.typed-number { display: inline-flex; flex-direction: row; align-items: base
 }
 .copy-day-row .muted { font-size: calc(14px * var(--text-scale)); font-weight: 600; margin-right: auto; }
 .copy-day-row .weekday-chip { width: 36px; height: 36px; padding: 0; }
-
-.plan-attach-label { margin: 4px 2px 8px; font-size: calc(14px * var(--text-scale)); color: var(--muted, #8b92a0); }
-
-.plan-goal-card .goal-numbers { flex-wrap: wrap; margin: 12px 0 6px; }
-.next-session-chip {
-  margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; padding: 4px 10px; border-radius: 12px;
-  background: color-mix(in srgb, var(--goal-color) 16%, var(--card-inner));
-}
-.next-session-chip small { font-size: calc(11px * var(--text-scale)); font-weight: 700; color: var(--muted); letter-spacing: 0.04em; }
-.next-session-chip b { font: 700 calc(20px * var(--text-scale))/1.1 "Barlow Semi Condensed", sans-serif; color: var(--text); }
-.plan-goal-card .goal-numbers span.next-session-chip { color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) {
   #screen.is-entering .tab-body > *, .check-circle.just-tapped, .done-banner, .copy-day-row { animation: none; }
@@ -2132,9 +2061,8 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .goal-dials { margin-top: 0; }
 .goal-climb { position: relative; display: block; width: 100%; margin: 0 0 2px; line-height: 0; }
 .goal-climb > svg { display: block; width: 100%; height: auto; overflow: visible; }
-.climb-hill { fill: url(#climb-fade); }
-#climb-fade stop { stop-color: var(--type-color); stop-opacity: 0.32; }
-#climb-fade stop + stop { stop-opacity: 0; }
+.climb-fade stop { stop-color: var(--type-color); stop-opacity: 0.32; }
+.climb-fade stop + stop { stop-opacity: 0; }
 .climb-line { fill: none; stroke: var(--soft-color); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; animation: climb-up 0.9s var(--ease-out) both; }
 @keyframes climb-up { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .climb-start, .climb-stop, .climb-flag { position: absolute; width: 0; height: 0; }
@@ -2148,10 +2076,21 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .climb-stop small { translate: -50% calc(-50% - 19px); color: var(--muted); font: 700 calc(14px * var(--text-scale)) "Barlow Semi Condensed", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .has-long-numbers .wheel-number { font-size: 25px; }
-.goal-by { flex: 1; min-width: 0; display: flex; }
-.goal-date-label { position: relative; margin: 0; color: var(--soft-color) !important; }
-.goal-date-label input { position: absolute; inset: -8px 0 -4px; width: 100%; height: auto; margin: 0; padding: 0; opacity: 0; }
-.goal-date-label input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wheel-slot { flex: 1; min-width: 0; display: flex; }
+/* The two ends of the climb: where you are, and by when. Tap one to change it. */
+.climb-ends { display: flex; justify-content: space-between; margin: 0 2px 10px; }
+.climb-ends > * { min-height: 48px; display: flex; flex-direction: column; justify-content: center; text-align: left; transition: transform 0.35s var(--spring); }
+.climb-ends > :last-child { text-align: right; }
+.climb-ends small { color: var(--muted); font-size: calc(14px * var(--text-scale)); }
+.climb-ends b { font-size: calc(17px * var(--text-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.climb-ends button b { color: var(--soft-color); }
+.climb-ends button:active { transform: scale(0.94); }
+.goal-exact-date { position: relative; width: max-content; min-height: 44px; margin: 0 auto; display: flex; align-items: center; gap: 8px; color: var(--soft-color); font-weight: 600; }
+.goal-exact-date .icon { width: 18px; height: 18px; }
+.goal-exact-date input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; }
+.goal-exact-date input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; }
+.goal-words { margin: 2px 0 0; text-align: center; font-size: calc(18px * var(--text-scale)); font-weight: 600; text-wrap: balance; }
+.goal-words:empty { display: none; }
 .goal-hint { min-height: 44px; margin-top: -4px; display: grid; place-items: center; text-align: center; color: var(--muted); font-weight: 600; }
 .goal-hint button { min-height: 44px; color: #ffb54d; font-weight: 600; }
 .goal-hint .is-done { color: #6fd49b; font-weight: 600; }
@@ -2160,20 +2099,54 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .goal-options { background: var(--card); }
 .goal-option .chevron { opacity: 0.6; color: var(--muted); }
 .fold-value.is-set { color: var(--soft-color); font-weight: 600; }
-.goal-plan .switch { margin-left: auto; }
-.goal-plan .switch.on { background: var(--type-color); }
+.goal-options .switch { margin-left: auto; }
+.goal-options .switch.on { background: var(--type-color); }
 .goal-plan-days { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.36s var(--ease-out), opacity 0.25s, visibility 0.36s; }
 .goal-plan.is-open .goal-plan-days { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
 .goal-plan-days > div { min-height: 0; overflow: hidden; padding: 0 18px; }
-.goal-plan-days .day-circles { padding: 6px 0; }
 .goal-plan-line { margin: 6px 0 12px; text-align: center; color: var(--muted); font-size: calc(15px * var(--text-scale)); }
 .goal-wheel-page .wheels { width: 180px; margin: 0 auto; }
 .goal-checkpoint-list { min-height: 170px; max-width: 220px; margin: 8px auto 0; }
 .goal-checkpoint-list p { display: flex; justify-content: space-between; margin: 0; line-height: 34px; color: var(--muted); }
 .goal-checkpoint-list b { color: var(--text); font-weight: 600; }
 
+/* Which days: a switch between "times a week" and "specific days" over seven circles (training-days.js) */
+.training-days .slide-tabs { border-radius: 22px; background: var(--card-inner); }
+.training-days .slide-tabs button { flex: 1; font-size: calc(15px * var(--text-scale)); }
+.training-days .slide-tabs > i { background: color-mix(in srgb, var(--type-color) 45%, var(--card)); }
+.training-days .day-circles { padding: 12px 0 6px; }
+
+/* Plan toward a goal: every goal with a switch, and a plan goal's page (plan-goal-screens.js) */
+.plan-goal-list { margin: 0 -14px -8px; }
+.plan-goal-row .soft-figure { transition: opacity 0.3s, background-color 0.3s; }
+.plan-goal-row:not(.is-on) .soft-figure:not(.plan-new) { opacity: 0.55; }
+.plan-goal-row.is-on .session-row-text small { color: var(--soft-color); }
+.plan-goal-switch { flex: none; align-self: stretch; min-height: 44px; padding: 0 18px 0 12px; display: grid; place-items: center; }
+.plan-goal-switch .switch.on, .plan-goal-auto .switch.on { background: var(--type-color); }
+.plan-goal-page { --soft-color: color-mix(in srgb, var(--type-color) 65%, white); }
+.climb-you { position: absolute; width: 0; height: 0; }
+.climb-you .figure { position: absolute; left: 0; top: 5px; width: 52px; height: 52px; translate: -50% -100%; }
+.climb-you .floor { stroke: none; }
+.plan-goal-page .climb-start { display: none; } /* you stand there */
+.climb-you .water { display: none; }
+.plan-next { margin: 8px 0 16px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: 22px; background: color-mix(in srgb, var(--type-color) 16%, var(--card-inner)); text-align: center; }
+.plan-next small, .plan-next p { margin: 0; color: var(--muted); font-size: calc(15px * var(--text-scale)); }
+.plan-next > b { font: 700 calc(30px * var(--text-scale))/1.2 "Barlow Semi Condensed", sans-serif; }
+.plan-next p { margin-top: 6px; }
+.plan-next-buttons { display: flex; justify-content: center; gap: 4px; margin: 4px 0 -8px; }
+.plan-next-buttons button { min-height: 44px; padding: 0 14px; border-radius: 22px; color: var(--soft-color); font-weight: 600; transition: transform 0.35s var(--spring); }
+.plan-next-buttons button:active { transform: scale(0.94); }
+.plan-next-buttons .is-main { background: var(--type-color); color: #fff; }
+.plan-next-buttons:has(.is-main) { margin: 10px 0 0; }
+.plan-next-stepper { display: flex; align-items: center; gap: 18px; margin: 6px 0; }
+.plan-next-stepper b { min-width: 96px; font: 700 calc(34px * var(--text-scale))/1 "Barlow Semi Condensed", sans-serif; }
+.plan-next-stepper .round-step { border: 0; border-radius: 50%; background: var(--card); color: var(--soft-color); }
+.plan-goal-later { display: block; min-height: 44px; margin: -10px auto 6px; color: #ffb54d; font-weight: 600; }
+.plan-goal-auto { margin: 4px 0 8px; padding: 0 2px; }
+.plan-goal-auto .switch { margin-left: auto; }
+
 @media (prefers-reduced-motion: reduce) {
-  .slide-tabs > i, .climb-stop, .goal-plan-days { transition: none; }
+  .slide-tabs > i, .climb-stop, .goal-plan-days, .climb-ends > *, .plan-goal-row .soft-figure, .plan-next-buttons button { transition: none; }
   .climb-line { animation: none; }
 }
 

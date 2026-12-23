@@ -71,7 +71,7 @@ function describeGoalConditions(goal) {
   const allowedIds = getConditionsForGoal(goal).map((condition) => condition.id);
   return (goal.conditions ?? []).filter((condition) => allowedIds.includes(condition.id)).map((condition) => {
     const value = formatNumber(condition.value);
-    if (condition.id === "reps") return `× ${value} reps`;
+    if (condition.id === "reps") return `× ${value} ${condition.value === 1 ? "rep" : "reps"}`;
     if (condition.id === "weight") return `@ ${formatWeight(condition.value)}`;
     if (condition.id === "sets") return `× ${value} sets`;
     if (condition.id === "underMinutes") return `in ${formatMinutesAsClock(condition.value)}`;
