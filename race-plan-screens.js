@@ -16,6 +16,7 @@ import {
   saveRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
   getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession,
 } from "./race-plan.js";
+import { addGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
 import { redrawCurrentTab, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
 import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { deleteWithUndo } from "./trash.js";
@@ -30,7 +31,7 @@ const SPORT_LOOKS = {
   bike:     { label: "Bike",     get color() { return SPORT_COLORS.bike; }, moveId: "bike" },
   run:      { label: "Run",      get color() { return SPORT_COLORS.run; }, moveId: "run" },
   strength: { label: "Strength", get color() { return SPORT_COLORS.strength; }, moveId: null },
-  saved:    { label: "KOT",      get color() { return SPORT_COLORS.kot; }, moveId: null },
+  saved:    { label: "Physical therapy",      get color() { return SPORT_COLORS.kot; }, moveId: null },
 };
 const PACE_LABELS = { on: "On track", ahead: "Ahead" };
 
@@ -94,11 +95,18 @@ function findSavedWorkoutOfSession(session) {
   return data.savedWorkouts.find((savedWorkout) => savedWorkout.id === session.savedWorkoutId);
 }
 
+// A lifting session's exercises. Strength has your goal lifts in it.
+function getSessionExercises(session) {
+  const ownExercises = findSavedWorkoutOfSession(session)?.targetDetails?.exercise_sets ?? session.exercises ?? [];
+  return session.category === "strength" ? addGoalLifts(ownExercises) : ownExercises;
+}
+
 // "8 × 50 yd", "3 mi", or "4 moves · 20 min" for a lift.
 function describeSessionSize(session) {
   if (!["saved", "strength"].includes(session.sport)) return describeSessionAmount(session);
-  const moveCount = (findSavedWorkoutOfSession(session)?.targetDetails?.exercise_sets ?? session.exercises ?? []).length;
-  return [moveCount && `${moveCount} ${moveCount === 1 ? "move" : "moves"}`, session.minutes && `${session.minutes} min`].filter(Boolean).join(" · ");
+  const exercises = getSessionExercises(session);
+  const moveCount = exercises.length;
+  return [describeGoalLifts(exercises), moveCount && `${moveCount} ${moveCount === 1 ? "move" : "moves"}`, session.minutes && `${session.minutes} min`].filter(Boolean).join(" · ");
 }
 
 function makeRaceSessionItem(session, weekProgress, { canLog }) {
@@ -126,7 +134,7 @@ function makeRaceSessionItem(session, weekProgress, { canLog }) {
 function buildRaceSheetHtml(session, goal) {
   const savedWorkout = findSavedWorkoutOfSession(session);
   const movesHtml = session.sport === "saved" && savedWorkout?.targetDetails?.exercise_sets?.length ? buildMoveChecklistHtml(savedWorkout, { isCheckable: !session.isDone })
-    : session.sport === "strength" ? `<div class="exercise-list">${session.exercises.map(buildExerciseRowHtml).join("")}</div>` : "";
+    : session.sport === "strength" ? `<div class="exercise-list">${putGoalLiftsFirst(getSessionExercises(session)).map(buildExerciseRowHtml).join("")}</div>` : "";
   const usualDay = new Date(`${session.hintDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
   return `
     ${goal ? buildSessionGoalHtml(session, goal) : ""}
@@ -649,7 +657,7 @@ function logRaceSession(weekNumber, sessionKey) {
     name: describeSessionName(session),
     savedWorkoutId: session.savedWorkoutId ?? null,
     activityTypeId: session.sport === "saved" ? findSavedWorkoutOfSession(session)?.activityTypeId ?? "lift" : getActivityTypeIdForSport(session.sport),
-    targetDetails: buildSessionLogDetails(session),
+    targetDetails: session.sport === "strength" ? { exercise_sets: putGoalLiftsFirst(getSessionExercises(session)) } : buildSessionLogDetails(session), // a saved Strength gets its goal lifts in openLogScreen
     targetDurationMinutes: session.sport === "strength" ? null : session.minutes ?? null,
     raceSession: { weekNumber, sessionKey },
   });

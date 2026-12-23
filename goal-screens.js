@@ -10,15 +10,16 @@ import {
   describeGoalDistance, getTimeNow, isDistanceUnderTime, canAlreadyGoTheDistance, makeBestTimeGoal,
 } from "./goals.js";
 import { formatWeight, toShownWeight } from "./units.js";
-import { buildFigureStageHtml, redrawCurrentTab } from "./app.js";
+import { buildFigureStageHtml, redrawCurrentTab, getMoveIdForSavedWorkout, makeSavedWorkoutCardItem } from "./app.js";
 import { openInfoSheet } from "./sheets.js";
-import { buildInfoRowHtml, buildBigNumbersHtml } from "./session-list.js";
+import { buildInfoRowHtml, buildBigNumbersHtml, rememberSessionItem } from "./session-list.js";
 import { buildRingAttributes } from "./ring-animation.js";
 import { setRowActionsFinder } from "./row-gestures.js";
 import { deleteWithUndo } from "./trash.js";
 import { buildRaceForecastHtml, takeNewBests } from "./insights-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
 import { makeStartingNextValue } from "./plan-progression.js";
+import { GOAL_GROUPS, splitIntoGroups, buildGoalGroupHtml, nameGoals, listTherapyWorkouts, describeTherapyCount, addUpTherapy } from "./goal-groups.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
@@ -117,14 +118,57 @@ function buildGoalListHtml() {
       </div>`;
   }
   const buildRowsHtml = (someGoals) => `<div class="card session-card">${someGoals.map(buildGoalRowHtml).join("")}</div>`;
+  const sets = splitIntoGroups(activeGoals);
+  const groupedRowsHtml = [
+    ...sets.filter(({ groupId }) => groupId).map(({ groupId, members }) => buildGoalSetHtml(groupId, members)),
+    buildTherapySetHtml(),
+    ...sets.filter(({ groupId }) => !groupId).map(({ members: [goal] }) => buildGoalRowHtml(goal)),
+  ].join("");
   return `
-    ${activeGoals.length ? buildRowsHtml(activeGoals) : ""}
+    ${groupedRowsHtml ? `<div class="card session-card">${groupedRowsHtml}</div>` : ""}
     <button class="add-workout-button" data-goal-action="new-goal">+ New goal</button>
     ${doneGoals.length ? `
       <button class="done-goals-toggle ${isShowingDoneGoals ? "is-open" : ""}" data-goal-action="toggle-done-goals">
         <span>Done</span><b>${doneGoals.length}</b><span class="chevron">›</span>
       </button>
       ${isShowingDoneGoals ? buildRowsHtml(doneGoals) : ""}` : ""}`;
+}
+
+// How far along a set of goals is, all counting the same.
+function getAverageShareDone(goals) {
+  const shares = goals.map((goal) => { const progress = getGoalProgress(goal); return progress.isDone ? 1 : progress.fraction; });
+  return shares.reduce((sum, share) => sum + share, 0) / shares.length;
+}
+
+function buildGoalSetHtml(groupId, goals) {
+  const { color, moveId } = GOAL_GROUPS[groupId];
+  const shareDone = getAverageShareDone(goals);
+  return buildGoalGroupHtml({
+    place: "progress", groupId, detail: nameGoals(goals), valueText: `${Math.round(shareDone * 100)}%`,
+    figureHtml: buildFigureRingHtml({ color, moveId, shareDone, ringKey: `goal-group:${groupId}` }), rowsHtml: goals.map(buildGoalRowHtml).join(""),
+  });
+}
+
+// Your KOT workouts have no finish line, so they count this week's sessions.
+function buildTherapySetHtml() {
+  const therapyWorkouts = listTherapyWorkouts();
+  if (!therapyWorkouts.length) return "";
+  const { color } = GOAL_GROUPS.therapy;
+  const { doneCount, totalCount } = addUpTherapy(therapyWorkouts);
+  const buildRingHtml = (savedWorkout, shareDone, ringKey) => buildFigureRingHtml({ color, moveId: getMoveIdForSavedWorkout(savedWorkout), shareDone, ringKey });
+  return buildGoalGroupHtml({
+    place: "progress", groupId: "therapy", detail: therapyWorkouts.map(({ savedWorkout }) => savedWorkout.name).join(" · "),
+    valueText: totalCount ? `${doneCount} of ${totalCount}` : "",
+    figureHtml: buildRingHtml(therapyWorkouts[0].savedWorkout, totalCount ? doneCount / totalCount : 0, "goal-group:therapy"),
+    rowsHtml: therapyWorkouts.map((therapyWorkout) => {
+      const item = rememberSessionItem(makeSavedWorkoutCardItem(therapyWorkout.savedWorkout));
+      const shareDone = therapyWorkout.totalCount ? Math.min(therapyWorkout.doneCount / therapyWorkout.totalCount, 1) : 0;
+      return buildInfoRowHtml({
+        name: item.name, detailHtml: describeTherapyCount(therapyWorkout), color,
+        figureHtml: buildRingHtml(therapyWorkout.savedWorkout, shareDone, `therapy:${therapyWorkout.savedWorkout.id}`), attributes: `data-open-session="${item.id}"`,
+      });
+    }).join(""),
+  });
 }
 
 // One goal on one line: a ring filling around its figure, the name, "150 / 185 lb", and the days left.
@@ -149,13 +193,16 @@ function buildGoalNumbersHtml(goal, progress) {
 }
 
 function buildGoalRingHtml(goal, progress, isCompleted) {
+  return buildFigureRingHtml({ color: getGoalColor(goal), moveId: getGoalMoveId(goal), shareDone: isCompleted ? 1 : progress.fraction, ringKey: goal.id ? `goal:${goal.id}` : "" });
+}
+
+function buildFigureRingHtml({ color, moveId, shareDone, ringKey }) {
   const ringLength = 2 * Math.PI * 27;
-  const shareDone = isCompleted ? 1 : progress.fraction;
   return `
-    <span class="goal-ring" style="--goal-color:${getGoalColor(goal)}">
+    <span class="goal-ring" style="--goal-color:${color}">
       <svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="27" class="ring-track"/>
-        ${shareDone ? `<circle cx="30" cy="30" r="27" class="goal-ring-fill" ${goal.id ? buildRingAttributes(`goal:${goal.id}`, shareDone) : ""} stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}</svg>
-      ${buildFigureSvg(getGoalMoveId(goal), { isStill: true })}
+        ${shareDone ? `<circle cx="30" cy="30" r="27" class="goal-ring-fill" ${ringKey ? buildRingAttributes(ringKey, shareDone) : ""} stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}</svg>
+      ${buildFigureSvg(moveId, { isStill: true })}
     </span>`;
 }
 
@@ -226,29 +273,43 @@ function deleteGoal(goalId) {
 
 const MOST_GOALS_ON_TODAY = 3;
 
-// The goals due soonest, each a ring with how far along it is. Tap one for its page.
+// Your sets of goals first (Triathlon, Lifting, Physical therapy), then the goals on their own, soonest first.
+// Each is a ring with how far along it is. Tap one for its page.
+function listTodayGoalRings(activeGoals) {
+  const { doneCount, totalCount } = addUpTherapy(listTherapyWorkouts());
+  const sets = splitIntoGroups(activeGoals);
+  const makeSetRing = (groupId, detail, shareDone) => ({
+    key: `group:${groupId}`, name: GOAL_GROUPS[groupId].label, detail, color: GOAL_GROUPS[groupId].color, shareDone, attributes: `data-show-goal-group="${groupId}"`,
+  });
+  return [
+    ...sets.filter(({ groupId }) => groupId).map(({ groupId, members }) => makeSetRing(groupId, nameGoals(members), getAverageShareDone(members))),
+    ...(totalCount ? [makeSetRing("therapy", `${doneCount} of ${totalCount} this week`, doneCount / totalCount)] : []),
+    ...sets.filter(({ groupId }) => !groupId).map(({ members: [goal] }) => ({
+      key: goal.id, name: getGoalSubjectName(goal), detail: describeGoalTarget(goal), color: getGoalColor(goal), shareDone: getAverageShareDone([goal]),
+      attributes: `data-goal-action="open-goal" data-goal-id="${goal.id}"`,
+    })),
+  ];
+}
+
 export function buildTodayGoalsHtml() {
   const activeGoals = getActiveGoals();
   if (activeGoals.length === 0) return `<button class="today-set-goal" data-goal-action="new-goal">${buildIconSvg("target")} Set a goal</button>`;
   const ringLength = 2 * Math.PI * 30;
+  const rings = listTodayGoalRings(activeGoals);
   return `
     <button class="today-heading" data-action="go-tab" data-tab="progress" data-view="goals">
-      <span>Goals</span><span class="today-heading-value">${activeGoals.length > MOST_GOALS_ON_TODAY ? `See all ${activeGoals.length}` : ""}</span><span class="chevron">›</span>
+      <span>Goals</span><span class="today-heading-value">${rings.length > MOST_GOALS_ON_TODAY ? "See all" : ""}</span><span class="chevron">›</span>
     </button>
     <div class="today-goals">
-      ${activeGoals.slice(0, MOST_GOALS_ON_TODAY).map((goal) => {
-        const progress = getGoalProgress(goal);
-        const shareDone = progress.isDone ? 1 : progress.fraction;
-        return `
-          <button class="today-goal" data-goal-action="open-goal" data-goal-id="${goal.id}" style="--goal-color:${getGoalColor(goal)}">
+      ${rings.slice(0, MOST_GOALS_ON_TODAY).map(({ key, name, detail, color, shareDone, attributes }) => `
+          <button class="today-goal" ${attributes} style="--goal-color:${color}">
             <span class="today-goal-ring">
               <svg viewBox="0 0 68 68" aria-hidden="true"><circle cx="34" cy="34" r="30" class="ring-track"/>
-                ${shareDone ? `<circle cx="34" cy="34" r="30" class="goal-ring-fill" ${buildRingAttributes(`today-goal:${goal.id}`, shareDone)} stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}</svg>
+                ${shareDone ? `<circle cx="34" cy="34" r="30" class="goal-ring-fill" ${buildRingAttributes(`today-goal:${key}`, shareDone)} stroke-dasharray="${ringLength * shareDone} ${ringLength}"/>` : ""}</svg>
               <b>${Math.round(shareDone * 100)}<small>%</small></b>
             </span>
-            <span class="today-goal-text"><strong>${escapeHtml(getGoalSubjectName(goal))}</strong><small>${escapeHtml(describeGoalTarget(goal))}</small></span>
-          </button>`;
-      }).join("")}
+            <span class="today-goal-text"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(detail)}</small></span>
+          </button>`).join("")}
     </div>`;
 }
 

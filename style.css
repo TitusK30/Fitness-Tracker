@@ -1293,6 +1293,14 @@ button.ring-button:active { transform: scale(0.86); transition-duration: 0.08s; 
 .kind-group .goal-details-inner, .fold .goal-details-inner { visibility: hidden; transition: opacity 0.25s, visibility 0.35s; }
 .is-expanded > .goal-details > .goal-details-inner { visibility: visible; }
 
+/* A set of goals (Triathlon, Lifting, Physical therapy) folds open to its goals (goal-groups.js) */
+.goal-group .session-row-end { gap: 10px; }
+.goal-group-value { color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.goal-group > .session-row .chevron { transition: transform 0.3s var(--ease-out); }
+.goal-group.is-expanded > .session-row .chevron { transform: rotate(90deg); }
+.goal-group-rows { margin: 0 0 8px 16px; border-left: 2px solid var(--line); }
+.goal-group-rows .session-row-main { min-height: 58px; }
+
 /* ---------- Plan: the week ---------- */
 .week-nav { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 12px; }
 .week-nav-title { text-align: center; }

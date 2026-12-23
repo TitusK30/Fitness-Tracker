@@ -307,6 +307,12 @@ function buildSavedStrengthSession() {
   return savedStrength && { ...savedStrength, minutes: 60 };
 }
 
+// How many strength sessions a normal week of the race plan has. 0 while no race week is on.
+export function countRaceStrengthSessions(racePlan = data.racePlan) {
+  if (!racePlan || getTodayCentralDate() > racePlan.raceDate || getCurrentWeekNumber(racePlan) < 1) return 0;
+  return buildDaysForWeek(getEffectiveWeeks(racePlan)[0], racePlan).flat().filter((session) => getSessionCategory(session) === "strength").length;
+}
+
 function buildStrengthSession(racePlan) {
   const plannedExercises = STRENGTH_EXERCISES.map(({ isKneeLoading, ...exercise }) => exercise);
   const hurtSwaps = listHurtSwaps(plannedExercises); // something sore: kinder moves until it's better

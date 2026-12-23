@@ -18,6 +18,8 @@ import {
   buildPlanGoalSectionHtml, getGoalSessionItems, getAnyDayGoalItems, findGoalTargetTextForExercise,
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
+import { withGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
+import { GOAL_GROUPS, isTherapyWorkout, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
 import {
   ensurePlan, isListPlan, hasOwnWeekVersion, removeDayOneToNOnce, forgetPastWeekVersions, getPlanDayIds, setPlanDayIds,
   getListIds, setListIds, getListProgress, isPlanEmpty, describeWhereInPlan, wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
@@ -369,12 +371,38 @@ const MOST_ROWS_ON_TODAY = 2;
 // Today's other sessions. More than two fold behind "2 more", but a plan goal still to do this week always shows.
 function buildTodayRowsHtml(rowItems) {
   if (rowItems.length === 0) return "";
-  const shownItems = areMoreTodayRowsOpen ? rowItems : rowItems.filter((item, index) => index < MOST_ROWS_ON_TODAY || (item.isAnyDayGoal && !item.doneWorkout));
+  const rows = groupSessionRows(rowItems, "today");
+  const shownRows = areMoreTodayRowsOpen ? rows : rows.filter((row, index) => index < MOST_ROWS_ON_TODAY || row.items.some((item) => item.isAnyDayGoal && !item.doneWorkout));
   return `
     <div class="card session-card">
-      ${shownItems.map((item) => buildSessionRowHtml(item)).join("")}
-      ${shownItems.length < rowItems.length ? `<button class="today-more-button" data-action="toggle-more-today">${rowItems.length - shownItems.length} more</button>` : ""}
+      ${shownRows.map((row) => row.html).join("")}
+      ${shownRows.length < rows.length ? `<button class="today-more-button" data-action="toggle-more-today">${rows.length - shownRows.length} more</button>` : ""}
     </div>`;
+}
+
+// Session rows in order, with the goals of one set (Triathlon...) and the day's KOT workouts folded into one row each.
+// Returns [{ items, html }].
+function groupSessionRows(items, place) {
+  const goalGroups = splitIntoGroups(items.filter((item) => item.goal).map((item) => item.goal)).filter(({ groupId }) => groupId);
+  const therapyItems = items.filter((item) => isTherapyWorkout(item.name));
+  const groups = [
+    ...goalGroups.map(({ groupId, members }) => ({ groupId, detail: nameGoals(members), groupItems: items.filter((item) => members.includes(item.goal)) })),
+    ...(therapyItems.length > 1 ? [{ groupId: "therapy", detail: therapyItems.map((item) => item.name).join(" · "), groupItems: therapyItems }] : []),
+  ];
+  return items.flatMap((item) => {
+    const group = groups.find(({ groupItems }) => groupItems.includes(item));
+    if (!group) return [{ items: [item], html: buildSessionRowHtml(item) }];
+    const { groupId, detail, groupItems } = group;
+    if (groupItems[0] !== item) return []; // already in the row of the first one
+    const doneCount = groupItems.filter((each) => each.doneWorkout).length;
+    return [{
+      items: groupItems,
+      html: buildGoalGroupHtml({
+        place, groupId, detail, valueText: doneCount ? `${doneCount} of ${groupItems.length}` : "",
+        figureHtml: buildSoftFigureHtml(GOAL_GROUPS[groupId].moveId ?? item.moveId, GOAL_GROUPS[groupId].color), rowsHtml: groupItems.map((each) => buildSessionRowHtml(each)).join(""),
+      }),
+    }];
+  });
 }
 
 // "This week  1/3 days · 1/11 workouts ›" over the seven days. The top line opens the plan.
@@ -447,7 +475,7 @@ function getTodayFocus() {
   const moreListItems = openListItems.filter((item) => item !== focusItem);
 
   if (focusItem) {
-    const label = openItems.length ? "Today" : focusItem === nextItem ? "Next up" : "Any day this week";
+    const label = openItems.length ? (isTherapyWorkout(focusItem.name) ? "Today · Physical therapy" : "Today") : focusItem === nextItem ? "Next up" : "Any day this week";
     return {
       hero: { look: "focus", color: focusItem.color, html: buildFocusCardHtml(focusItem, label) },
       rowItems: [...openItems.slice(1), ...moreListItems, ...doneItems], weekCounts,
@@ -607,7 +635,7 @@ export function applyTodaysSwaps(savedWorkoutId, targetDetails = {}) {
     ...targetDetails,
     exercise_sets: targetDetails.exercise_sets.map((exerciseSet, itemIndex) => {
       const swap = swaps[itemIndex];
-      return swap ? { ...exerciseSet, exercise_name: swap.to, weight_lbs: findLastTimeSet(swap.to)?.weight_lbs ?? null, swappedFrom: swap.from, swappedFor: swap.becauseOf } : exerciseSet;
+      return swap ? { ...exerciseSet, exercise_name: swap.to, weight_lbs: findLastTimeSet(swap.to)?.weight_lbs ?? null, goalText: null, swappedFrom: swap.from, swappedFor: swap.becauseOf } : exerciseSet;
     }),
   };
 }
@@ -615,18 +643,22 @@ export function applyTodaysSwaps(savedWorkoutId, targetDetails = {}) {
 // The rows of a saved workout: one per exercise for lifts, or one row for a run, swim, ride...
 // With a sessionDate, a lift that a plan goal trains that day shows the goal's target instead.
 function getSavedWorkoutItems(savedWorkout, sessionDate = null, { isForToday = false } = {}) {
-  const targetDetails = isForToday ? applyTodaysSwaps(savedWorkout.id, savedWorkout.targetDetails) : savedWorkout.targetDetails ?? {};
+  const plannedDetails = withGoalLifts(savedWorkout).targetDetails;
+  const targetDetails = isForToday ? applyTodaysSwaps(savedWorkout.id, plannedDetails) : plannedDetails ?? {};
   const exerciseSets = targetDetails.exercise_sets ?? [];
   if (exerciseSets.length) {
     return exerciseSets.map((exerciseSet, setIndex) => ({
       name: exerciseSet.exercise_name,
+      setIndex,
+      isAddedLift: exerciseSet.isAddedLift,
       supersetClasses: getSupersetClasses(exerciseSets, setIndex),
-      target: [(sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeLastTime(exerciseSet), exerciseSet.rest_seconds && `${formatClock(exerciseSet.rest_seconds)} rest`, exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}${exerciseSet.swappedFor ? ` (${exerciseSet.swappedFor})` : ""}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
+      target: [exerciseSet.goalText || (sessionDate && findGoalTargetTextForExercise(exerciseSet.exercise_name, sessionDate)) || describeLastTime(exerciseSet), exerciseSet.rest_seconds && `${formatClock(exerciseSet.rest_seconds)} rest`, exerciseSet.swappedFrom && `instead of ${exerciseSet.swappedFrom}${exerciseSet.swappedFor ? ` (${exerciseSet.swappedFor})` : ""}`, exerciseSet.exercise_note].filter(Boolean).join(" · "),
       moveId: findMoveIdForExercise(exerciseSet.exercise_name),
     }));
   }
   const activityType = findActivityType(savedWorkout.activityTypeId);
   return [{
+    setIndex: 0,
     name: targetDetails.activity_name || activityType?.name || "Workout",
     target: [
       targetDetails.distance_miles && `${targetDetails.distance_miles} mi`,
@@ -650,7 +682,7 @@ function getTodaysCheckedKeys() {
 function toggleCheckedItem(checkKey) {
   const checkedKeys = getTodaysCheckedKeys();
   const [savedWorkoutId, itemIndex] = checkKey.split(":");
-  const exerciseSets = findSavedWorkout(savedWorkoutId)?.targetDetails?.exercise_sets ?? [];
+  const exerciseSets = withGoalLifts(findSavedWorkout(savedWorkoutId))?.targetDetails?.exercise_sets ?? [];
   const tappedKeys = listSupersetIndexes(exerciseSets, Number(itemIndex)).map((index) => makeCheckKey(savedWorkoutId, index));
   const updatedKeys = checkedKeys.filter((eachKey) => !tappedKeys.includes(eachKey));
   if (!checkedKeys.includes(checkKey)) updatedKeys.push(...tappedKeys);
@@ -661,8 +693,8 @@ function toggleCheckedItem(checkKey) {
 // The moves of a saved workout: figure, name, target, and (today) a circle to check each one off as you go.
 export function buildMoveChecklistHtml(savedWorkout, { isCheckable = false, sessionDate = null } = {}) {
   const checkedKeys = getTodaysCheckedKeys();
-  const rowsHtml = getSavedWorkoutItems(savedWorkout, sessionDate, { isForToday: isCheckable }).map((item, itemIndex) => {
-    const checkKey = makeCheckKey(savedWorkout.id, itemIndex);
+  const rowsHtml = putGoalLiftsFirst(getSavedWorkoutItems(savedWorkout, sessionDate, { isForToday: isCheckable })).map((item) => {
+    const checkKey = makeCheckKey(savedWorkout.id, item.setIndex);
     const isChecked = isCheckable && checkedKeys.includes(checkKey);
     return `
       <div class="plan-row ${isChecked ? "is-checked" : ""} ${item.supersetClasses ?? ""}">
@@ -681,8 +713,10 @@ export function buildMoveChecklistHtml(savedWorkout, { isCheckable = false, sess
 
 // "4 moves · 20 min", or "6 mi · 30 min" for a run, ride or swim.
 export function describeSavedWorkoutSize(savedWorkout) {
-  const moveCount = savedWorkout.targetDetails?.exercise_sets?.length ?? 0;
+  const exerciseSets = withGoalLifts(savedWorkout).targetDetails?.exercise_sets ?? [];
+  const moveCount = exerciseSets.length;
   return [
+    describeGoalLifts(exerciseSets),
     moveCount ? `${moveCount} ${moveCount === 1 ? "move" : "moves"}` : getSavedWorkoutItems(savedWorkout)[0].target,
     savedWorkout.targetDurationMinutes && `${savedWorkout.targetDurationMinutes} min`,
   ].filter(Boolean).join(" · ");
@@ -922,7 +956,7 @@ function buildSavedWorkoutRowHtml(savedWorkout) {
     </div>`;
 }
 
-function makeSavedWorkoutCardItem(savedWorkout) {
+export function makeSavedWorkoutCardItem(savedWorkout) {
   const whereOnPlan = describeWhereOnPlan(savedWorkout.id);
   const lastDoneText = describeLastDone(savedWorkout.id);
   const isShared = isWorkoutShared(savedWorkout.id);
@@ -1085,7 +1119,7 @@ function buildPlanListHtml() {
   const items = [...getListItems(), ...getAnyDayGoalItems(openListWorkouts)];
   const openFirst = [...items.filter((item) => !item.doneWorkout), ...items.filter((item) => item.doneWorkout)];
   return `
-    ${items.length ? `<div class="card session-card">${openFirst.map((item) => buildSessionRowHtml(item)).join("")}</div>` : ""}
+    ${items.length ? `<div class="card session-card">${groupSessionRows(openFirst, "plan-list").map((row) => row.html).join("")}</div>` : ""}
     <button class="add-workout-button" data-action="open-plan-workout-picker">+ Add workout</button>
     <div class="day-buttons"><button class="quiet-button accent" data-action="edit-plan">Edit plan</button></div>`;
 }
@@ -1462,7 +1496,7 @@ export function openMoveSheet(moveId, { target = "", checkKey = "" } = {}) {
 // ⇄ Swap for today: only a move from today's session can be swapped. The saved workout stays as it is.
 function findMoveOfCheckKey(checkKey) {
   const [savedWorkoutId, itemIndex] = (checkKey ?? "").split(":");
-  const exerciseSets = findSavedWorkout(savedWorkoutId)?.targetDetails?.exercise_sets ?? [];
+  const exerciseSets = withGoalLifts(findSavedWorkout(savedWorkoutId))?.targetDetails?.exercise_sets ?? [];
   const exerciseName = exerciseSets[Number(itemIndex)]?.exercise_name;
   return exerciseName ? { exerciseName, swap: listTodaysSwaps(savedWorkoutId, exerciseSets)[Number(itemIndex)] } : null;
 }
@@ -1484,7 +1518,7 @@ function setTodaysSwap(checkKey, swap) {
 export function swapExerciseForToday(exerciseName, newExerciseName) {
   let swapCount = 0;
   for (const savedWorkout of data.savedWorkouts) {
-    (savedWorkout.targetDetails?.exercise_sets ?? []).forEach((exerciseSet, itemIndex) => {
+    (withGoalLifts(savedWorkout).targetDetails?.exercise_sets ?? []).forEach((exerciseSet, itemIndex) => {
       if (exerciseSet.exercise_name.toLowerCase() !== exerciseName.toLowerCase()) return;
       setTodaysSwap(makeCheckKey(savedWorkout.id, itemIndex), { from: exerciseSet.exercise_name, to: newExerciseName });
       swapCount += 1;
