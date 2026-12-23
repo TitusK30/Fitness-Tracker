@@ -10,6 +10,7 @@ import { buildIconSvg } from "./icons.js";
 import { buildRingAttributes } from "./ring-animation.js";
 import { buildSessionRowHtml, rememberSessionItem } from "./session-list.js";
 import { openInfoSheet } from "./sheets.js";
+import { getGoalGroup } from "./goal-groups.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const infoSheet = document.getElementById("info-sheet");
@@ -62,7 +63,7 @@ const KIND_LOOKS = {
   bike:     { label: "Bike", get color() { return SPORT_COLORS.bike; }, moveId: "bike" },
   run:      { label: "Run", get color() { return SPORT_COLORS.run; }, moveId: "run" },
   strength: { label: "Strength", get color() { return SPORT_COLORS.strength; } },
-  therapy:  { label: "Physical therapy", get color() { return SPORT_COLORS.kot; } },
+  therapy:  { get label() { return getGoalGroup("therapy").label; }, get color() { return SPORT_COLORS.kot; } },
 };
 const ENDURANCE_KINDS = ["swim", "bike", "run"];
 

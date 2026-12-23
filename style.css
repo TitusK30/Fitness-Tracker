@@ -1300,6 +1300,22 @@ button.ring-button:active { transform: scale(0.86); transition-duration: 0.08s; 
 .goal-group.is-expanded > .session-row .chevron { transform: rotate(90deg); }
 .goal-group-rows { margin: 0 0 8px 16px; border-left: 2px solid var(--line); }
 .goal-group-rows .session-row-main { min-height: 58px; }
+.goal-group-buttons { display: flex; gap: 4px; white-space: nowrap; padding: 4px 16px 4px 10px; }
+.goal-group-buttons button { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--muted); font-size: calc(15px * var(--text-scale)); font-weight: 600; transition: opacity 0.2s; }
+.goal-group-buttons button:first-child { color: var(--blue); }
+.goal-group-buttons button:active { opacity: 0.6; }
+.goal-group-buttons .icon { flex: none; width: 17px; height: 17px; }
+
+/* A group's name, subtitle and goals (goal-group-sheet.js) */
+.group-form label:first-child { margin-top: 0; }
+.group-goals { margin: 0 -2px; }
+.group-goals .session-row + .session-row { border-top: 1px solid var(--line); }
+.group-goals .session-row-main { padding-left: 0; }
+.group-goals .session-row-end { padding-right: 0; }
+.group-goals .check-ring { transition: transform 0.35s var(--spring); }
+.group-goals [aria-checked="true"] .check-ring { transform: scale(1.06); }
+.group-form .error:empty { display: none; }
+.group-form .danger, #goal-body > .danger { display: block; margin: 14px auto 0; min-height: 44px; color: var(--danger); }
 
 /* ---------- Plan: the week ---------- */
 .week-nav { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 12px; }
@@ -2191,6 +2207,7 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .plan-goal-row .soft-figure { transition: opacity 0.3s, background-color 0.3s; }
 .plan-goal-row:not(.is-on) .soft-figure:not(.plan-new) { opacity: 0.55; }
 .plan-goal-row.is-on .session-row-text small { color: var(--soft-color); }
+.plan-goal-row .chevron { flex: none; opacity: 0.5; }
 .plan-goal-switch { flex: none; align-self: stretch; min-height: 44px; padding: 0 18px 0 12px; display: grid; place-items: center; }
 .plan-goal-switch .switch.on, .plan-goal-auto .switch.on { background: var(--type-color); }
 .plan-goal-page { --soft-color: color-mix(in srgb, var(--type-color) 65%, white); }

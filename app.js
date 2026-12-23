@@ -19,7 +19,8 @@ import {
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import { withGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
-import { GOAL_GROUPS, isTherapyWorkout, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
+import "./goal-group-sheet.js";
+import { getGoalGroup, getGroupIdOfGoal, isGroupRemoved, isTherapyWorkout, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
 import {
   ensurePlan, isListPlan, hasOwnWeekVersion, removeDayOneToNOnce, forgetPastWeekVersions, getPlanDayIds, setPlanDayIds,
   getListIds, setListIds, getListProgress, isPlanEmpty, describeWhereInPlan, wasAnythingLoggedOn, isDateMarkedDone, toggleDateMarkedDone,
@@ -367,8 +368,8 @@ function drawTodayTab() {
 // Session rows in order, with the goals of one set (Triathlon...) and the day's KOT workouts folded into one row each.
 // Returns [{ items, html }].
 function groupSessionRows(items, place) {
-  const goalGroups = splitIntoGroups(items.filter((item) => item.goal).map((item) => item.goal)).filter(({ groupId }) => groupId);
-  const therapyItems = items.filter((item) => isTherapyWorkout(item.name));
+  const goalGroups = splitIntoGroups(items.filter((item) => item.goal).map((item) => item.goal)).filter(({ groupId }) => groupId && groupId !== "therapy");
+  const therapyItems = isGroupRemoved("therapy") ? [] : items.filter((item) => (item.goal ? getGroupIdOfGoal(item.goal) === "therapy" : isTherapyWorkout(item.name)));
   const groups = [
     ...goalGroups.map(({ groupId, members }) => ({ groupId, detail: nameGoals(members), groupItems: items.filter((item) => members.includes(item.goal)) })),
     ...(therapyItems.length > 1 ? [{ groupId: "therapy", detail: therapyItems.map((item) => item.name).join(" · "), groupItems: therapyItems }] : []),
@@ -383,7 +384,7 @@ function groupSessionRows(items, place) {
       items: groupItems,
       html: buildGoalGroupHtml({
         place, groupId, detail, valueText: doneCount ? `${doneCount} of ${groupItems.length}` : "",
-        figureHtml: buildSoftFigureHtml(GOAL_GROUPS[groupId].moveId ?? item.moveId, GOAL_GROUPS[groupId].color), rowsHtml: groupItems.map((each) => buildSessionRowHtml(each)).join(""),
+        figureHtml: buildSoftFigureHtml(getGoalGroup(groupId).moveId ?? item.moveId, getGoalGroup(groupId).color), rowsHtml: groupItems.map((each) => buildSessionRowHtml(each)).join(""),
       }),
     }];
   });
@@ -430,7 +431,7 @@ function getThisWeeksItems() {
   return [
     ...raceItems,
     ...ownItems.map((item) => ({ ...item, kind: getKindOfTraining(findSavedWorkout(item.savedWorkoutId).activityTypeId, item.name) })),
-    ...getGoalItemsThisWeek(openOwnWorkouts, usedWorkouts).map((item) => ({ ...item, kind: getKindOfTraining(item.goal.exerciseName ? "lift" : item.goal.activityTypeId, item.name) })),
+    ...getGoalItemsThisWeek(openOwnWorkouts, usedWorkouts).map((item) => ({ ...item, kind: getGroupIdOfGoal(item.goal) === "therapy" ? "therapy" : getKindOfTraining(item.goal.exerciseName ? "lift" : item.goal.activityTypeId, item.name) })),
   ];
 }
 

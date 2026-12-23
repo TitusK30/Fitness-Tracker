@@ -19,7 +19,7 @@ import { deleteWithUndo } from "./trash.js";
 import { buildRaceForecastHtml, takeNewBests } from "./insights-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
 import { makeStartingNextValue } from "./plan-progression.js";
-import { GOAL_GROUPS, splitIntoGroups, buildGoalGroupHtml, nameGoals, listTherapyWorkouts, describeTherapyCount, addUpTherapy } from "./goal-groups.js";
+import { getGoalGroup, splitIntoGroups, buildGoalGroupHtml, nameGoals, listTherapyWorkouts, describeTherapyCount, addUpTherapy } from "./goal-groups.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
@@ -118,10 +118,10 @@ function buildGoalListHtml() {
       </div>`;
   }
   const buildRowsHtml = (someGoals) => `<div class="card session-card">${someGoals.map(buildGoalRowHtml).join("")}</div>`;
-  const sets = splitIntoGroups(activeGoals);
+  const sets = splitIntoGroups(activeGoals, { isWholeList: true });
   const groupedRowsHtml = [
-    ...sets.filter(({ groupId }) => groupId).map(({ groupId, members }) => buildGoalSetHtml(groupId, members)),
-    buildTherapySetHtml(),
+    ...sets.filter(({ groupId }) => groupId && groupId !== "therapy").map(({ groupId, members }) => buildGoalSetHtml(groupId, members)),
+    buildTherapySetHtml(sets.find(({ groupId }) => groupId === "therapy")?.members ?? []),
     ...sets.filter(({ groupId }) => !groupId).map(({ members: [goal] }) => buildGoalRowHtml(goal)),
   ].join("");
   return `
@@ -141,23 +141,23 @@ function getAverageShareDone(goals) {
 }
 
 function buildGoalSetHtml(groupId, goals) {
-  const { color, moveId } = GOAL_GROUPS[groupId];
-  const shareDone = getAverageShareDone(goals);
+  const { color, moveId } = getGoalGroup(groupId);
+  const shareDone = goals.length ? getAverageShareDone(goals) : 0;
   return buildGoalGroupHtml({
-    place: "progress", groupId, detail: nameGoals(goals), valueText: `${Math.round(shareDone * 100)}%`,
+    place: "progress", groupId, detail: nameGoals(goals), valueText: goals.length ? `${Math.round(shareDone * 100)}%` : "",
     figureHtml: buildFigureRingHtml({ color, moveId, shareDone, ringKey: `goal-group:${groupId}` }), rowsHtml: goals.map(buildGoalRowHtml).join(""),
   });
 }
 
-// Your KOT workouts have no finish line, so they count this week's sessions.
-function buildTherapySetHtml() {
+// Your KOT workouts have no finish line, so they count this week's sessions. Goals you put in this group come after them.
+function buildTherapySetHtml(goals) {
   const therapyWorkouts = listTherapyWorkouts();
-  if (!therapyWorkouts.length) return "";
-  const { color } = GOAL_GROUPS.therapy;
+  if (!therapyWorkouts.length) return goals.length ? buildGoalSetHtml("therapy", goals) : "";
+  const { color } = getGoalGroup("therapy");
   const { doneCount, totalCount } = addUpTherapy(therapyWorkouts);
   const buildRingHtml = (savedWorkout, shareDone, ringKey) => buildFigureRingHtml({ color, moveId: getMoveIdForSavedWorkout(savedWorkout), shareDone, ringKey });
   return buildGoalGroupHtml({
-    place: "progress", groupId: "therapy", detail: therapyWorkouts.map(({ savedWorkout }) => savedWorkout.name).join(" · "),
+    place: "progress", groupId: "therapy", detail: [...therapyWorkouts.map(({ savedWorkout }) => savedWorkout.name), nameGoals(goals)].filter(Boolean).join(" · "),
     valueText: totalCount ? `${doneCount} of ${totalCount}` : "",
     figureHtml: buildRingHtml(therapyWorkouts[0].savedWorkout, totalCount ? doneCount / totalCount : 0, "goal-group:therapy"),
     rowsHtml: therapyWorkouts.map((therapyWorkout) => {
@@ -167,7 +167,7 @@ function buildTherapySetHtml() {
         name: item.name, detailHtml: describeTherapyCount(therapyWorkout), color,
         figureHtml: buildRingHtml(therapyWorkout.savedWorkout, shareDone, `therapy:${therapyWorkout.savedWorkout.id}`), attributes: `data-open-session="${item.id}"`,
       });
-    }).join(""),
+    }).join("") + goals.map(buildGoalRowHtml).join(""),
   });
 }
 
@@ -273,17 +273,20 @@ function deleteGoal(goalId) {
 
 const MOST_GOALS_ON_TODAY = 3;
 
-// Your sets of goals first (Triathlon, Lifting, Physical therapy), then the goals on their own, soonest first.
+// Your groups of goals first (Triathlon, Lifting, Physical therapy...), then the goals on their own, soonest first.
 // Each is a ring with how far along it is. Tap one for its page.
 function listTodayGoalRings(activeGoals) {
   const { doneCount, totalCount } = addUpTherapy(listTherapyWorkouts());
-  const sets = splitIntoGroups(activeGoals);
-  const makeSetRing = (groupId, detail, shareDone) => ({
-    key: `group:${groupId}`, name: GOAL_GROUPS[groupId].label, detail, color: GOAL_GROUPS[groupId].color, shareDone, attributes: `data-show-goal-group="${groupId}"`,
-  });
+  const sets = splitIntoGroups(activeGoals, { isWholeList: true }).filter(({ members }) => members.length);
+  const makeSetRing = (groupId, detail, shareDone) => {
+    const { label, color } = getGoalGroup(groupId);
+    return { key: `group:${groupId}`, name: label, detail, color, shareDone, attributes: `data-show-goal-group="${groupId}"` };
+  };
+  const isTherapyCounted = totalCount > 0; // then its ring is this week's workouts
   return [
-    ...sets.filter(({ groupId }) => groupId).map(({ groupId, members }) => makeSetRing(groupId, nameGoals(members), getAverageShareDone(members))),
-    ...(totalCount ? [makeSetRing("therapy", `${doneCount} of ${totalCount} this week`, doneCount / totalCount)] : []),
+    ...sets.filter(({ groupId }) => groupId && !(isTherapyCounted && groupId === "therapy"))
+      .map(({ groupId, members }) => makeSetRing(groupId, getGoalGroup(groupId).subtitle || nameGoals(members), getAverageShareDone(members))),
+    ...(isTherapyCounted ? [makeSetRing("therapy", `${doneCount} of ${totalCount} this week`, doneCount / totalCount)] : []),
     ...sets.filter(({ groupId }) => !groupId).map(({ members: [goal] }) => ({
       key: goal.id, name: getGoalSubjectName(goal), detail: describeGoalTarget(goal), color: getGoalColor(goal), shareDone: getAverageShareDone([goal]),
       attributes: `data-goal-action="open-goal" data-goal-id="${goal.id}"`,
