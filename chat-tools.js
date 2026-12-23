@@ -8,7 +8,8 @@ import { moveToTrash } from "./trash.js";
 import { applyTodaysSwaps } from "./app.js";
 import { applyGoalTargetsToDetails } from "./plan-goal-screens.js";
 import { collectDetails, readDraft } from "./workout-draft.js";
-import { GOAL_KINDS, findGoalKind, measureGoalStart, getGoalProgress } from "./goals.js";
+import { GOAL_KINDS, YARDS_PER_MILE, findGoalKind, measureGoalStart, getGoalProgress, getGoalSubjectName } from "./goals.js";
+import { describeGoalTarget } from "./goal-screens.js";
 import { isRampGoal, makeStartingNextValue, stretchPlanToDate, spreadDaysOverWeek } from "./plan-progression.js";
 import { makeRacePlanDraft, saveRacePlan, RACE_TYPES } from "./race-plan.js";
 import { positiveNumber, asDate, sameText, cleanExercises, buildDetails, formatMinutes, findSavedWorkoutByName, findGoalById, readActivityType } from "./chat-tool-helpers.js";
@@ -32,6 +33,25 @@ function attachPlanning(goal, weekdays) {
   goal.planning = { autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null, ...goal.planning, weekdays };
   if (isRampGoal(goal)) { goal.planning.nextValue = makeStartingNextValue(goal); goal.planning.pendingChange = null; }
   stretchPlanToDate(goal.deadlineDate);
+}
+
+const readGoalMiles = (action) => positiveNumber(action.miles) ?? (positiveNumber(action.yards) && positiveNumber(action.yards) / YARDS_PER_MILE);
+
+// Where the goal starts: the number they said, else their logged best.
+function setGoalStart(goal, saidStart) {
+  goal.isStartSetByYou = Boolean(positiveNumber(saidStart));
+  goal.startValue = positiveNumber(saidStart) ?? measureGoalStart(goal);
+  goal.startValueDate = getTodayCentralDate();
+}
+
+// A goal that measures something else from now on, like "swim 1,760 yd" becoming "1 mi in 35:00".
+function changeGoalKind(goal, action) {
+  const goalKind = findGoalKind(action.kind);
+  if (!goalKind) throw new Error("I don't know that kind of goal.");
+  if ((goalKind.needs === "exercise") !== Boolean(goal.exerciseName)) throw new Error("That needs a new goal.");
+  if (!positiveNumber(action.target)) throw new Error("What number should the goal reach?");
+  if (goalKind.id === "faster" && !readGoalMiles(action)) throw new Error("Over what distance?");
+  Object.assign(goal, { kind: goalKind.id, scope: goalKind.scopes.includes(goal.scope) ? goal.scope : goalKind.scopes[0], conditions: [], startDate: getTodayCentralDate(), swimUnit: "yd" });
 }
 
 export function buildTools({ logWorkout, findNextOpenSession }) {
@@ -120,9 +140,10 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
     },
 
     add_goal: {
-      help: `{"do":"add_goal","kind":"${GOAL_KINDS.map((kind) => kind.id).join("|")}","scope":"one|total|week","exercise_name":"for heavier/reps","activity_type":"run|bike|swim|lift|any|<id>","target":225,"miles":3.1,"per_week":3,"deadline_days":56,"plan_days_per_week":null}
+      help: `{"do":"add_goal","kind":"${GOAL_KINDS.map((kind) => kind.id).join("|")}","scope":"one|total|week","exercise_name":"for heavier/reps","activity_type":"run|bike|swim|lift|any|<id>","target":225,"start":185,"miles":3.1,"yards":1760,"per_week":3,"deadline_days":56,"plan_days_per_week":null}
   plan_days_per_week (1 to 7) turns it into a "plan toward a goal": the app builds a step-by-step ramp of sessions on those weekdays up to the deadline, and adjusts it from the logs.
-  kinds: heavier = max weight (lb), reps = most reps, farther = distance (mi; swim in yd), faster = pace over "miles" (target minutes), time = minutes, showup = days (per_week target). deadline_days counts from today.`,
+  kinds: heavier = max weight (lb), reps = most reps, farther = distance (mi; swim in yd), faster = best time over a fixed distance (target and start in minutes; distance in "miles", or "yards" for a swim), time = longest workout in minutes (more is better), showup = days (per_week target). deadline_days counts from today. start = what they can do now, only when they say it.
+  "I can go this far, I want to do it faster" is always kind faster, never farther or time.`,
       run(action) {
         const goalKind = findGoalKind(action.kind);
         if (!goalKind) throw new Error("I don't know that kind of goal.");
@@ -130,40 +151,46 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
         const goal = {
           kind: goalKind.id, scope, exerciseName: goalKind.needs === "exercise" ? String(action.exercise_name ?? "").trim() : null,
           activityTypeId: readActivityType(action.activity_type)?.id ?? "any",
-          target: positiveNumber(action.target), distanceMiles: positiveNumber(action.miles) ?? 3.1, perWeek: positiveNumber(action.per_week) ?? 3,
+          target: positiveNumber(action.target), distanceMiles: readGoalMiles(action) ?? 3.1, perWeek: positiveNumber(action.per_week) ?? 3,
           swimUnit: "yd", deadlineDate: addDaysToDate(getTodayCentralDate(), Math.round(positiveNumber(action.deadline_days) ?? 56)),
           checkpointCount: 3, conditions: [], startDate: getTodayCentralDate(), completedDate: null, id: newId(),
         };
         if (!goal.target) throw new Error("What number should the goal reach?");
         if (goalKind.needs === "exercise" && !goal.exerciseName) throw new Error("Which exercise is the goal for?");
-        goal.startValue = measureGoalStart(goal);
-        goal.startValueDate = getTodayCentralDate();
+        setGoalStart(goal, action.start);
         goal.celebratedCheckpointCount = getGoalProgress(goal).checkpoints.filter((checkpoint) => checkpoint.isHit).length;
         const planDays = Math.round(Number(action.plan_days_per_week));
         if (planDays >= 1 && planDays <= 7) attachPlanning(goal, spreadDaysOverWeek(planDays));
         (data.goals ??= []).push(goal);
         saveData();
-        return `New ${goalKind.label.toLowerCase()} goal: ${goal.exerciseName || goal.activityTypeId} to ${goal.target}${goal.planning ? `, planned ${planDays}x a week` : ""}`;
+        return `New goal: ${getGoalSubjectName(goal)}, ${describeGoalTarget(goal)}${goal.planning ? `, planned ${planDays}x a week` : ""}`;
       },
     },
 
     edit_goal: {
-      help: `{"do":"edit_goal","id":"<goal id>","target":235,"deadline_days":70,"miles":3.1,"per_week":4,"exercise_name":"","plan_days_per_week":3}
-  Changes a goal (leave out what stays). Its kind cannot change: make a new goal for that. A goal that has a plan gets a fresh ramp when its target, deadline or days change.`,
+      help: `{"do":"edit_goal","id":"<goal id>","kind":"faster","target":235,"start":205,"deadline_days":70,"miles":3.1,"yards":1760,"per_week":4,"exercise_name":"","plan_days_per_week":3}
+  Changes a goal (leave out what stays). kind only when what it measures changes, together with a target in the new unit (a swim distance goal that should be about time: kind faster, yards, start and target in minutes). A goal that has a plan gets a fresh ramp when its target, deadline or days change.`,
       run(action) {
         const goal = findGoalById(action.id);
+        const kindBefore = goal.kind;
+        const milesBefore = goal.distanceMiles;
+        if (action.kind && action.kind !== goal.kind) changeGoalKind(goal, action);
         const before = JSON.stringify([goal.target, goal.deadlineDate, goal.planning?.weekdays]);
         if (positiveNumber(action.target)) goal.target = positiveNumber(action.target);
         if (positiveNumber(action.deadline_days)) goal.deadlineDate = addDaysToDate(getTodayCentralDate(), Math.round(positiveNumber(action.deadline_days)));
-        if (positiveNumber(action.miles)) goal.distanceMiles = positiveNumber(action.miles);
+        if (readGoalMiles(action)) goal.distanceMiles = readGoalMiles(action);
         if (positiveNumber(action.per_week)) goal.perWeek = positiveNumber(action.per_week);
         if (action.exercise_name && goal.exerciseName) goal.exerciseName = String(action.exercise_name).trim();
         const planDays = Math.round(Number(action.plan_days_per_week));
         if (planDays >= 1 && planDays <= 7) attachPlanning(goal, spreadDaysOverWeek(planDays));
+        const isNewSubject = goal.kind !== kindBefore || (goal.kind === "faster" && goal.distanceMiles !== milesBefore);
+        if (isNewSubject || positiveNumber(action.start)) setGoalStart(goal, action.start);
+        if (isNewSubject) goal.celebratedCheckpointCount = getGoalProgress(goal).checkpoints.filter((checkpoint) => checkpoint.isHit).length;
+        if (isNewSubject && goal.planning) Object.assign(goal.planning, { changes: [], missStreak: 0 }); // the old steps were about something else
         goal.completedDate = null;
-        if (goal.planning && JSON.stringify([goal.target, goal.deadlineDate, goal.planning.weekdays]) !== before) attachPlanning(goal, goal.planning.weekdays);
+        if (goal.planning && (isNewSubject || positiveNumber(action.start) || JSON.stringify([goal.target, goal.deadlineDate, goal.planning.weekdays]) !== before)) attachPlanning(goal, goal.planning.weekdays);
         saveData();
-        return `Updated the ${goal.exerciseName || goal.activityTypeId} goal (target ${goal.target})`;
+        return `Goal is now ${getGoalSubjectName(goal)}, ${describeGoalTarget(goal)}`;
       },
     },
 
