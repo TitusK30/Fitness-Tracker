@@ -47,8 +47,17 @@ export function buildTotalsTilesHtml(totals, { isCompact = false } = {}) {
     </div>`;
 }
 
+// One color fills the square; several share it in equal stripes with hard edges.
+function buildSplitBackground(colors) {
+  if (colors.length === 1) return colors[0];
+  const stripeWidth = 100 / colors.length;
+  const stripes = colors.map((color, index) => `${color} ${index * stripeWidth}% ${(index + 1) * stripeWidth}%`);
+  return `linear-gradient(to right, ${stripes.join(", ")})`;
+}
+
 // A grid of little squares, one per day (rows Mon-Sun, a column per week, newest week on the right).
 // A day you worked out is filled with that workout's type color; more workouts = brighter.
+// Different sports on one day split the square into equal side-by-side colors.
 export function buildActivityGridHtml(workouts, numberOfWeeks = 12) {
   const workoutsByDate = new Map();
   for (const workout of workouts) {
@@ -63,8 +72,8 @@ export function buildActivityGridHtml(workouts, numberOfWeeks = 12) {
     for (let dayIndex = 0; dayIndex < 7; dayIndex += 1) {
       const cellDate = addDaysToDate(firstMonday, weekIndex * 7 + dayIndex);
       const workoutsThatDay = workoutsByDate.get(cellDate) ?? [];
-      const typeColor = workoutsThatDay.length ? getWorkoutLook(workoutsThatDay[0]).color : "";
-      const cellStyle = typeColor ? `style="background:${typeColor};opacity:${Math.min(0.65 + workoutsThatDay.length * 0.2, 1)}"` : "";
+      const sportColors = [...new Set(workoutsThatDay.map((workout) => getWorkoutLook(workout).color))];
+      const cellStyle = sportColors.length ? `style="background:${buildSplitBackground(sportColors)};opacity:${Math.min(0.65 + workoutsThatDay.length * 0.2, 1)}"` : "";
       const cellClass = [cellDate === todayDate && "is-today", cellDate > todayDate && "is-future"].filter(Boolean).join(" ");
       cellsHtml += `<span class="activity-cell ${cellClass}" ${cellStyle}></span>`;
     }
