@@ -366,10 +366,10 @@ function drawTodayTab() {
 
 const MOST_ROWS_ON_TODAY = 2;
 
-// Today's other sessions. More than two fold behind "2 more".
+// Today's other sessions. More than two fold behind "2 more", but a plan goal still to do this week always shows.
 function buildTodayRowsHtml(rowItems) {
   if (rowItems.length === 0) return "";
-  const shownItems = areMoreTodayRowsOpen ? rowItems : rowItems.slice(0, MOST_ROWS_ON_TODAY);
+  const shownItems = areMoreTodayRowsOpen ? rowItems : rowItems.filter((item, index) => index < MOST_ROWS_ON_TODAY || (item.isAnyDayGoal && !item.doneWorkout));
   return `
     <div class="card session-card">
       ${shownItems.map((item) => buildSessionRowHtml(item)).join("")}
@@ -406,8 +406,6 @@ function buildWeekAtAGlanceHtml(thisWeekDates, weekCounts) {
       <div class="week-strip">${daysHtml}</div>
     </section>`;
 }
-
-const MOST_LIST_ROWS_ON_TODAY = 2;
 
 // Everything planned for today counts the same: race sessions, plan goals, and the workouts you put on this weekday.
 // A workout list has no "today": its open workouts are offered for any day, and one done today is enough for today.
@@ -446,7 +444,7 @@ function getTodayFocus() {
   const doneItems = [...todaysItems, ...listItems, ...anyDayGoalItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
   const nextItem = raceToday?.nextItem;
   const focusItem = openItems[0] ?? (doneItems.length ? null : openListItems[0] ?? nextItem);
-  const moreListItems = openListItems.filter((item) => item !== focusItem).slice(0, MOST_LIST_ROWS_ON_TODAY);
+  const moreListItems = openListItems.filter((item) => item !== focusItem);
 
   if (focusItem) {
     const label = openItems.length ? "Today" : focusItem === nextItem ? "Next up" : "Any day this week";
