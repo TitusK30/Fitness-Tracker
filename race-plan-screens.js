@@ -14,9 +14,11 @@ import {
   getActivityTypeIdForSport, getCurrentWeekNumber, getWeekProgress, getWeekPace,
   undoChange, reviewFinishedWeeks, projectFinish, getGoalSplits, makeRacePlanDraft,
   saveRacePlan, countPlanWeeks, buildWeekRowsFromAnswers, getSessionGoal, getRaceLegs, storeImportedPlanWeeksOnce,
-  getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession,
+  getRaceDaysPerWeek, getRaceWeekdays, getDefaultRaceWeekdays, describeSessionName, getOtherSessionsOfKind, moveWorkoutToNextSession, isRaceWeekOn,
 } from "./race-plan.js";
 import { addGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
+import { getPlanGoals, isInRacePlan } from "./plan-progression.js";
+import { describeGoalTarget } from "./goal-screens.js";
 import { redrawCurrentTab, buildExerciseRowHtml, buildMoveChecklistHtml } from "./app.js";
 import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { deleteWithUndo } from "./trash.js";
@@ -109,6 +111,9 @@ function describeSessionSize(session) {
   return [describeGoalLifts(exercises), moveCount && `${moveCount} ${moveCount === 1 ? "move" : "moves"}`, session.minutes && `${session.minutes} min`].filter(Boolean).join(" · ");
 }
 
+// The goal you plan toward that this week's long swim, ride or run is a step of, if any.
+const findGoalOfSession = (session) => (session.style === "long" ? getPlanGoals().find((goal) => goal.activityTypeId === session.sport && isInRacePlan(goal)) ?? null : null);
+
 function makeRaceSessionItem(session, weekProgress, { canLog }) {
   const { weekNumber } = weekProgress;
   const look = SPORT_LOOKS[session.category];
@@ -117,7 +122,7 @@ function makeRaceSessionItem(session, weekProgress, { canLog }) {
   return {
     id: `race:${weekNumber}:${session.key}`,
     name: describeSessionName(session),
-    detail: [describeSessionSize(session), goal?.lowMinutes && formatMinutesRange(goal.lowMinutes, goal.highMinutes), session.isOptional && "optional"].filter(Boolean).join(" · "),
+    detail: [findGoalOfSession(session) && "Goal", describeSessionSize(session), goal?.lowMinutes && formatMinutesRange(goal.lowMinutes, goal.highMinutes), session.isOptional && "optional"].filter(Boolean).join(" · "),
     color: look.color,
     moveId: getMoveIdForSession(session),
     savedWorkoutId: findSavedWorkoutOfSession(session)?.id ?? null,
@@ -136,8 +141,10 @@ function buildRaceSheetHtml(session, goal) {
   const movesHtml = session.sport === "saved" && savedWorkout?.targetDetails?.exercise_sets?.length ? buildMoveChecklistHtml(savedWorkout, { isCheckable: !session.isDone })
     : session.sport === "strength" ? `<div class="exercise-list">${putGoalLiftsFirst(getSessionExercises(session)).map(buildExerciseRowHtml).join("")}</div>` : "";
   const usualDay = new Date(`${session.hintDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
+  const planGoal = findGoalOfSession(session);
   return `
     ${goal ? buildSessionGoalHtml(session, goal) : ""}
+    ${planGoal ? `<p class="session-sheet-hint">A step toward ${escapeHtml(describeGoalTarget(planGoal))}</p>` : ""}
     ${movesHtml}
     ${session.isRaceDay ? `<p class="session-sheet-hint">Race day, ${formatShortDate(session.hintDate)}</p>`
       : session.isDone ? "" : `<p class="session-sheet-hint">Usually ${usualDay}. Any day counts.</p>`}`;
@@ -240,10 +247,12 @@ export function buildRaceWeekHtml() {
     ${viewedWeekNumber !== null && !isThisWeek && currentWeekNumber >= 1 ? `<button class="quiet-button accent week-back-button" data-race-action="show-week" data-week="${currentWeekNumber}">Back to this week</button>` : ""}`;
 }
 
+// Days until a session's usual weekday comes round again.
+const countDaysUntilUsual = (session) => (countDaysBetween(getTodayCentralDate(), session.hintDate) % 7 + 7) % 7;
+
 // The next open session: the one that usually comes up soonest from today, wrapping round the week.
 function pickNextSession(openSessions) {
-  const daysAfterToday = (session) => (countDaysBetween(getTodayCentralDate(), session.hintDate) % 7 + 7) % 7;
-  return openSessions.reduce((next, session) => (!next || daysAfterToday(session) < daysAfterToday(next) ? session : next), null);
+  return openSessions.reduce((next, session) => (!next || countDaysUntilUsual(session) < countDaysUntilUsual(next) ? session : next), null);
 }
 
 // "Swim   Intervals · 8 × 50 yd   ring": the ring shows how much of that kind is done, and tapping it checks off the next one.
@@ -416,6 +425,17 @@ export function getRaceToday() {
     isWeekDone,
     weekCounts: { doneCount: weekProgress.doneSessionCount, totalCount: weekProgress.requiredSessionCount },
   };
+}
+
+// This week's long sessions still to do that are a step toward a goal: Today offers them on any day.
+export function getOpenGoalLongItems() {
+  if (!isRaceWeekOn()) return [];
+  const weekProgress = getWeekProgress(getCurrentWeekNumber(data.racePlan));
+  const openSessions = weekProgress.sessions.filter((session) => !session.isDone).sort((first, second) => countDaysUntilUsual(first) - countDaysUntilUsual(second));
+  return openSessions.flatMap((session) => {
+    const goal = findGoalOfSession(session);
+    return goal ? [{ ...makeRaceSessionItem(session, weekProgress, { canLog: true }), goal, isAnyDayGoal: true }] : [];
+  });
 }
 
 // Before week 1: "Mon, Jan 4". Null once the plan has started (or there isn't one).

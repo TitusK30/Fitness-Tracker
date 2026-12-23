@@ -29,7 +29,7 @@ import { forgetPageScroll } from "./sheets.js";
 import "./exercise-reorder.js";
 import { buildLastTimeLineHtml, findLastTimeSet, describeLastTime } from "./lift-hints.js";
 import {
-  isRacePlanActive, getShownRaceWeekTitle, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getRaceStartText,
+  isRacePlanActive, getShownRaceWeekTitle, RACE_WEEK_TURNER, showCurrentRaceWeek, getRaceHeader, buildRaceWeekHtml, buildRaceDayFoldHtml, getRaceToday, getOpenGoalLongItems, getRaceStartText,
   countSavedWorkoutInRaceWeek,
 } from "./race-plan-screens.js";
 import { getRaceHintOnDate } from "./race-plan.js";
@@ -452,7 +452,10 @@ export function getTodaysPlan() {
   const listItems = isPlanOver ? [] : getListItems();
   const openWorkoutItems = listItems.filter((item) => !item.doneWorkout);
   const openListWorkouts = getListProgress().filter((entry) => !entry.doneWorkout).map((entry) => entry.savedWorkout);
-  const anyDayGoalItems = getAnyDayGoalItems([...plannedWorkouts, ...openListWorkouts]);
+  const anyDayGoalItems = [
+    ...getOpenGoalLongItems().filter((item) => !todaysItems.some((todaysItem) => todaysItem.id === item.id)),
+    ...getAnyDayGoalItems([...plannedWorkouts, ...openListWorkouts]),
+  ];
   return {
     raceToday, isPlanOver, todaysItems, listItems, anyDayGoalItems,
     openListItems: [...openWorkoutItems, ...anyDayGoalItems.filter((item) => !item.doneWorkout)], // everything any day works for
@@ -471,7 +474,8 @@ function getTodayFocus() {
   const openItems = todaysItems.filter((item) => !item.doneWorkout);
   const doneItems = [...todaysItems, ...listItems, ...anyDayGoalItems].filter((item) => item.doneWorkout && getCentralDate(item.doneWorkout.performedAt) === todayDate);
   const nextItem = raceToday?.nextItem;
-  const focusItem = openItems[0] ?? (doneItems.length ? null : openListItems[0] ?? nextItem);
+  const nextGoalItem = openListItems.find((item) => item.id === nextItem?.id); // next in the race plan, and already offered as a goal
+  const focusItem = openItems[0] ?? (doneItems.length ? null : nextGoalItem ?? openListItems[0] ?? nextItem);
   const moreListItems = openListItems.filter((item) => item !== focusItem);
 
   if (focusItem) {
@@ -482,7 +486,7 @@ function getTodayFocus() {
     };
   }
   if (doneItems.length || isWeekDone) {
-    const nextItems = nextItem ? [{ ...nextItem, detail: `Next up · ${nextItem.detail}` }] : [];
+    const nextItems = nextItem && !nextGoalItem ? [{ ...nextItem, detail: `Next up · ${nextItem.detail}` }] : [];
     return {
       hero: { look: "done", html: buildHeroMessageHtml({ iconName: "check", title: isWeekDone ? "Week done" : "Done for today" }) },
       rowItems: [...doneItems, ...moreListItems, ...nextItems], weekCounts,

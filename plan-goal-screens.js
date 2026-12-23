@@ -7,7 +7,7 @@ import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
 import { getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, getTimeNow, hasStartingPoint, toShownGoalValue, toStoredGoalValue } from "./goals.js";
 import {
-  getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism, isAnyDayGoal, isInStrengthWorkout, describeGoalDays, spreadDaysOverWeek,
+  getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, findSessionTargetOnDate, checkGoalRealism, isAnyDayGoal, isInStrengthWorkout, isInRacePlan, getPendingChange, describeGoalDays, spreadDaysOverWeek,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
   describeSessionTarget, buildSessionLogDetails, buildSessionLogMinutes, makeStartingNextValue, stretchPlanToDate,
 } from "./plan-progression.js";
@@ -71,13 +71,16 @@ function buildPlanGoalGroupHtml(groupId, goals) {
   });
 }
 
+const isRaceLeg = (session) => session.longSession?.session.style === "race"; // race week: the race itself is the long session
+
 // Off: the goal itself. On: when you train for it, and the next number.
 function describePlanGoalRow(goal) {
   if (!goal.planning) return escapeHtml(describeGoalTarget(goal));
-  const { pendingChange } = goal.planning;
+  const pendingChange = getPendingChange(goal);
   if (pendingChange) return `<b>Next time ${formatWithUnit(goal, pendingChange.toValue)}?</b>`;
   const [nextSession] = buildSessionTargets(goal);
   if (!nextSession) return "Pick a new date";
+  if (nextSession.longSession) return escapeHtml(`${isRaceLeg(nextSession) ? "Race day" : describeGoalDays(goal)} · next ${nextSession.text}`);
   return `${describeGoalDays(goal)}${nextSession.value == null ? "" : ` · next ${formatWithUnit(goal, nextSession.value)}`}`;
 }
 
@@ -166,7 +169,8 @@ function buildPlanGoalPageHtml(goal) {
   const nowValue = goal.kind === "faster" ? getTimeNow(progress) : Math.max(progress.current ?? 0, progress.start);
   const [nextSession, ...laterSessions] = buildSessionTargets(goal);
   const isInStrength = isInStrengthWorkout(goal); // then it has no days or ✓ of its own
-  const canLogToday = !isInStrength && Boolean(findSessionTargetOnDate(goal, getTodayCentralDate()));
+  const isInRace = isInRacePlan(goal); // the race plan's long session, with its days and numbers
+  const canLogToday = !isInStrength && !isInRace && Boolean(findSessionTargetOnDate(goal, getTodayCentralDate()));
   return `
     <div class="plan-goal-page" data-goal-id="${goal.id}" style="--type-color:${getGoalColor(goal)}">
       <div class="goal-climb">
@@ -178,8 +182,8 @@ function buildPlanGoalPageHtml(goal) {
       </div>
       ${buildNextSessionHtml(goal, nextSession, laterSessions)}
       ${buildRealismWarningHtml(goal)}
-      <div ${isInStrength ? "hidden" : ""}>${buildTrainingDaysHtml(goal.planning, (part) => attributes(`days-${part}`))}</div>
-      ${isRampGoal(goal) ? `
+      <div ${isInStrength || isInRace ? "hidden" : ""}>${buildTrainingDaysHtml(goal.planning, (part) => attributes(`days-${part}`))}</div>
+      ${isRampGoal(goal) && !isInRace ? `
         <button type="button" class="fold-toggle plan-goal-auto" role="switch" aria-checked="${isAutoAdjustOn(goal)}" ${attributes("toggle-goal-auto")}>
           <span class="fold-label">Adjust from my logs</span><span class="switch ${isAutoAdjustOn(goal) ? "on" : ""}"></span>
         </button>` : ""}
@@ -195,6 +199,7 @@ function describeWhenNext(goal, session) {
   const todayDate = getTodayCentralDate();
   const isThisWeek = session.date <= addDaysToDate(getMondayOfThisCentralWeek(), 6);
   if (isInStrengthWorkout(goal)) return isThisWeek ? "In this week's Strength workout" : "In your next Strength workout";
+  if (session.longSession) return isRaceLeg(session) ? "Race day" : `${isThisWeek ? "This" : "Next"} week's ${describeGoalDays(goal).toLowerCase()}`;
   if (isAnyDayGoal(goal)) return isThisWeek ? "Next up, any day this week" : "Next up, any day next week";
   if (session.date === todayDate) return "Next up today";
   return `Next up ${new Date(`${session.date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", ...(isThisWeek ? {} : { month: "short", day: "numeric" }) })}`;
@@ -203,6 +208,15 @@ function describeWhenNext(goal, session) {
 // The next session big, the ones after it small, and one line on why the number is what it is.
 function buildNextSessionHtml(goal, nextSession, laterSessions) {
   if (!nextSession) return `<div class="plan-next"><small>No sessions left. Edit the goal to pick a later date.</small></div>`;
+  if (nextSession.longSession) {
+    return `
+      <div class="plan-next">
+        <small>${describeWhenNext(goal, nextSession)}</small>
+        <b>${escapeHtml(nextSession.text)}</b>
+        ${laterSessions.length ? `<small>then ${escapeHtml(laterSessions.slice(0, SESSIONS_AFTER_NEXT).map((session) => session.text).join(" · "))}</small>` : ""}
+        <p>From your race plan</p>
+      </div>`;
+  }
   const attributes = (action) => `type="button" data-plan-goal-action="${action}" data-goal-id="${goal.id}"`;
   if (goalBeingEditedInlineId === goal.id) {
     const step = getStepSize(goal);
@@ -218,7 +232,7 @@ function buildNextSessionHtml(goal, nextSession, laterSessions) {
       </div>`;
   }
 
-  const { pendingChange } = goal.planning;
+  const pendingChange = getPendingChange(goal);
   const latestChange = getLatestChange(goal);
   const change = pendingChange ?? latestChange;
   const laterText = goal.kind === "showup" ? "" : laterSessions.slice(0, SESSIONS_AFTER_NEXT).map((session) => formatGoalValue(goal, session.value)).join(" · ");
@@ -301,10 +315,10 @@ export function getGoalSessionItems(centralDate, savedWorkoutsThatDay, { canLog 
 }
 
 // "3 times a week" goals with a session left this week: offered any day, one at a time. Done today shows as done.
-// Lift goals inside Strength are not here: they come with that workout.
+// Lift goals inside Strength are not here: they come with that workout. Nor are the race plan's long sessions (getOpenGoalLongItems).
 export function getAnyDayGoalItems(savedWorkoutsOnOffer) {
   const todayDate = getTodayCentralDate();
-  return getPlanGoals().filter((goal) => isAnyDayGoal(goal) && !isInStrengthWorkout(goal)).flatMap((goal) => {
+  return getPlanGoals().filter((goal) => isAnyDayGoal(goal) && !isInStrengthWorkout(goal) && !isInRacePlan(goal)).flatMap((goal) => {
     const doneWorkout = findGoalSessionLog(goal, todayDate);
     const session = findSessionTargetOnDate(goal, todayDate);
     if (!doneWorkout && (!session || hasExerciseOfGoal(savedWorkoutsOnOffer, goal))) return [];
