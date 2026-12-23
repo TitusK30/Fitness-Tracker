@@ -19,7 +19,7 @@ import {
 } from "./plan-goal-screens.js";
 import { adjustPlanGoalsAfterWorkout } from "./plan-progression.js";
 import { withGoalLifts, putGoalLiftsFirst, describeGoalLifts } from "./strength-goals.js";
-import "./goal-group-sheet.js";
+import { makeTherapyGoalsOnce } from "./goal-group-sheet.js";
 import { getGoalGroup, getGroupIdOfGoal, isGroupRemoved, isTherapyWorkout, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
 import {
   ensurePlan, isListPlan, hasOwnWeekVersion, removeDayOneToNOnce, forgetPastWeekVersions, getPlanDayIds, setPlanDayIds,
@@ -487,7 +487,7 @@ export function getTodaysPlan() {
   };
 }
 
-function hasPlanEnded() {
+export function hasPlanEnded() {
   const plan = data.plan;
   return Boolean(plan?.numberOfWeeks) && countDaysBetween(plan.startDate, getTodayCentralDate()) >= plan.numberOfWeeks * 7;
 }
@@ -1616,4 +1616,5 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 removeDayOneToNOnce();
 forgetPastWeekVersions();
+makeTherapyGoalsOnce();
 drawCurrentTab();

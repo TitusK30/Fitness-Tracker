@@ -1,8 +1,8 @@
 // All goal, award and personal-record math lives here, so every screen shows the same numbers.
 // Nothing in this file draws anything; goal-screens.js does the drawing.
 import { listEverySet } from "./set-by-set.js";
-import { data, findActivityType, getSwimYards, isSwimType, POOL_LAP_YARDS, SPORT_COLORS } from "./store.js";
-import { getCentralDate, getTodayCentralDate, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
+import { data, newId, findActivityType, getTrainingLook, getSwimYards, isSwimType, POOL_LAP_YARDS, SPORT_COLORS } from "./store.js";
+import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, countDaysBetween, addDaysToDate, CREW_TIME_ZONE } from "./dates.js";
 import { getMondayOfDate, computePersonalStreak } from "./streaks.js";
 import { findMoveIdByName } from "./figures.js";
 import { isMetricWeight, isMetricSwim, getWeightUnit, getSwimUnit, toShownWeight, toStoredWeight, toShownSwim, toStoredSwim, formatWeight, formatSwim } from "./units.js";
@@ -101,6 +101,7 @@ function meetsSetConditions(goal, exerciseSet) {
 // A goal wears its sport's color (lifts are strength); an "any workout" goal wears its metric's color.
 export function getGoalColor(goal) {
   if (goal.exerciseName) return SPORT_COLORS.strength;
+  if (goal.savedWorkoutId) return getTrainingLook(goal.activityTypeId, getGoalSubjectName(goal)).color;
   return findActivityType(goal.activityTypeId)?.color ?? findGoalKind(goal.kind).color;
 }
 
@@ -127,6 +128,7 @@ export function getGoalUnit(goal) {
   if (goal.kind === "farther") return isSwimType(goal.activityTypeId) ? getSwimGoalUnit(goal) : "mi";
   if (goal.kind === "faster") return "";
   if (goal.kind === "time") return "min";
+  if (goal.savedWorkoutId) return "workouts";
   return goal.scope === "week" ? "wk" : "times";
 }
 
@@ -149,6 +151,7 @@ export function toStoredGoalValue(goal, shownValue) {
 // "Bench press", "Run", "Any workout"
 export function getGoalSubjectName(goal) {
   if (goal.exerciseName) return goal.exerciseName;
+  if (goal.savedWorkoutId) return findWorkoutOfGoal(goal)?.name ?? goal.savedWorkoutName;
   if (goal.activityTypeId === "any") return "Any workout";
   return findActivityType(goal.activityTypeId)?.name ?? "Workout";
 }
@@ -161,6 +164,7 @@ export function isSameExercise(firstName, secondName) {
 }
 
 function isWorkoutOfGoalType(workout, goal) {
+  if (goal.savedWorkoutId) return workout.savedWorkoutId === goal.savedWorkoutId;
   return goal.activityTypeId === "any" || workout.activityTypeId === goal.activityTypeId;
 }
 
@@ -175,7 +179,7 @@ function findFastestTimeForDistance(workouts, goalMiles) {
 }
 
 // Monday to Sunday weeks from the goal's start week through its deadline week.
-function getGoalWeekMondays(goal) {
+export function getGoalWeekMondays(goal) {
   const firstMonday = getMondayOfDate(goal.startDate);
   const lastMonday = getMondayOfDate(goal.deadlineDate ?? addDaysToDate(goal.startDate, 7 * 8));
   const mondays = [];
@@ -227,6 +231,38 @@ export function measureGoal(goal, workouts = data.workouts) {
 export function getGoalTarget(goal) {
   return goal.kind === "showup" && goal.scope === "week" ? getGoalWeekMondays(goal).length : goal.target;
 }
+
+// ---------- "KOT Hard, 2 times a week until Apr 9": one of your saved workouts as a goal ----------
+
+// A "Days" goal counted in total, with savedWorkoutId and perWeek. Its target is every workout planned up to its date,
+// so its % is workouts done out of workouts planned. Physical therapy is made of these (goal-group-sheet.js).
+export const findWorkoutOfGoal = (goal) => data.savedWorkouts.find((savedWorkout) => savedWorkout.id === goal.savedWorkoutId);
+
+// The first and the last week count whole.
+const countWorkoutsAhead = (perWeek, deadlineDate) =>
+  perWeek * Math.max(Math.floor(countDaysBetween(getMondayOfThisCentralWeek(), deadlineDate) / 7) + 1, 0);
+
+export function makeWorkoutGoal(savedWorkout, { perWeek, deadlineDate, groupId }) {
+  return {
+    id: newId(), kind: "showup", scope: "total", savedWorkoutId: savedWorkout.id, savedWorkoutName: savedWorkout.name,
+    exerciseName: null, activityTypeId: savedWorkout.activityTypeId, conditions: [], checkpointCount: 3, groupId,
+    perWeek, target: countWorkoutsAhead(perWeek, deadlineDate), startValue: 0, startDate: getMondayOfThisCentralWeek(), deadlineDate, completedDate: null,
+    planning: { autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null, weekdays: [], timesPerWeek: perWeek },
+  };
+}
+
+// Only the weeks ahead are counted again: what was planned in the weeks behind you stays planned.
+export function changeWorkoutGoal(goal, { perWeek = goal.perWeek, deadlineDate = goal.deadlineDate }) {
+  const target = goal.target - countWorkoutsAhead(goal.perWeek, goal.deadlineDate) + countWorkoutsAhead(perWeek, deadlineDate);
+  Object.assign(goal, { perWeek, deadlineDate, target: Math.max(target, 1) });
+  if (goal.planning) goal.planning.timesPerWeek = perWeek;
+}
+
+export const listWorkoutLogsInWeek = (savedWorkoutId, mondayDate) => data.workouts.filter((workout) => {
+  const date = getCentralDate(workout.performedAt);
+  return workout.savedWorkoutId === savedWorkoutId && date >= mondayDate && date <= addDaysToDate(mondayDate, 6);
+});
+
 
 // ---------- Starting point: where you begin, so nothing assumes 0 lb, 0 reps or 0 seconds ----------
 

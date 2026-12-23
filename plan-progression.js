@@ -81,6 +81,7 @@ export function doesWorkoutTrainGoal(goal, workout) {
   if (goal.exerciseName) {
     return (workout.details?.exercise_sets ?? []).some((exerciseSet) => isSameExercise(exerciseSet.exercise_name, goal.exerciseName));
   }
+  if (goal.savedWorkoutId) return workout.savedWorkoutId === goal.savedWorkoutId;
   return goal.activityTypeId === "any" || workout.activityTypeId === goal.activityTypeId;
 }
 
@@ -412,6 +413,7 @@ export function describeSessionTarget(goal, sessionValue) {
     return `${setsText}${formatGoalValue(goal, sessionValue)} reps${weight ? ` @ ${formatWeight(weight)}` : ""}`;
   }
   if (goal.kind === "faster") return `${describeGoalDistance(goal)} in ${formatGoalValue(goal, sessionValue)}`;
+  if (goal.savedWorkoutId) return `Workout ${Math.min(measureGoal(goal) + 1, goal.target)} of ${goal.target}`;
   if (goal.kind === "showup") return "Show up";
   return `${formatGoalValue(goal, sessionValue)} ${getGoalUnitLabel(goal)}`;
 }

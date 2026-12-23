@@ -9,7 +9,7 @@ import { applyTodaysSwaps } from "./app.js";
 import { applyGoalTargetsToDetails } from "./plan-goal-screens.js";
 import { withGoalLifts } from "./strength-goals.js";
 import { collectDetails, readDraft } from "./workout-draft.js";
-import { GOAL_KINDS, YARDS_PER_MILE, findGoalKind, measureGoalStart, getGoalProgress, getGoalSubjectName } from "./goals.js";
+import { GOAL_KINDS, YARDS_PER_MILE, findGoalKind, measureGoalStart, getGoalProgress, getGoalSubjectName, changeWorkoutGoal } from "./goals.js";
 import { describeGoalTarget } from "./goal-screens.js";
 import { isRampGoal, makeStartingNextValue, stretchPlanToDate, spreadDaysOverWeek, describeTrainingDays } from "./plan-progression.js";
 import { makeRacePlanDraft, saveRacePlan, RACE_TYPES } from "./race-plan.js";
@@ -178,9 +178,15 @@ export function buildTools({ logWorkout, findNextOpenSession }) {
 
     edit_goal: {
       help: `{"do":"edit_goal","id":"<goal id>","kind":"faster","target":235,"start":205,"deadline_days":70,"miles":3.1,"yards":1760,"per_week":4,"exercise_name":"","plan_days_per_week":3,"plan_weekdays":null}
-  Changes a goal (leave out what stays). kind only when what it measures changes, together with a target in the new unit (a swim distance goal that should be about time: kind faster, yards, start and target in minutes). A goal that has a plan gets a fresh ramp when its target, deadline or days change.`,
+  Changes a goal (leave out what stays). kind only when what it measures changes, together with a target in the new unit (a swim distance goal that should be about time: kind faster, yards, start and target in minutes). A goal with savedWorkout (physical therapy) only takes per_week and deadline_days; its target follows. A goal that has a plan gets a fresh ramp when its target, deadline or days change.`,
       run(action) {
         const goal = findGoalById(action.id);
+        if (goal.savedWorkoutId) {
+          const daysAway = positiveNumber(action.deadline_days);
+          changeWorkoutGoal(goal, { perWeek: positiveNumber(action.per_week ?? action.plan_days_per_week) ?? goal.perWeek, deadlineDate: daysAway ? addDaysToDate(getTodayCentralDate(), Math.round(daysAway)) : goal.deadlineDate });
+          saveData();
+          return `Goal is now ${getGoalSubjectName(goal)}, ${goal.perWeek} times a week, ${describeGoalTarget(goal)}`;
+        }
         const kindBefore = goal.kind;
         const milesBefore = goal.distanceMiles;
         if (action.kind && action.kind !== goal.kind) changeGoalKind(goal, action);

@@ -33,7 +33,7 @@ import { openInfoSheet } from "./sheets.js";
 import { openActionMenu } from "./action-menu.js";
 import { deleteWithUndo } from "./trash.js";
 import { getGoalGroup, getGroupIdOfGoal, listGroupIds, splitIntoGroups, saveGoalGroup, rememberGroups, keepGroupOpen } from "./goal-groups.js";
-import { askForGroupName } from "./goal-group-sheet.js";
+import { askForGroupName, openGroupSheet } from "./goal-group-sheet.js";
 import { showToast, hideToast } from "./undo-toast.js";
 import { buzz } from "./haptics.js";
 import { describeGoalTarget, getGoalMoveId, formatShortDate } from "./goal-screens.js";
@@ -163,6 +163,7 @@ const isNowAGuess = () => hasStartingPoint(draft) && !draft.isStartSetByYou && !
 // forPlan: opened from the Plan tab, so "On my plan" starts switched on.
 // groupId: a new goal for that group (see goal-groups.js).
 export function openGoalSheet(goalToEdit = null, { forPlan = false, groupId } = {}) {
+  if (goalToEdit?.savedWorkoutId) { openGroupSheet({ groupId: "therapy", place: forPlan ? "plan" : "progress" }); return; } // its times a week and date are set there
   goalBeingEditedId = goalToEdit?.id ?? null;
   isOpenedFromPlan = forPlan;
   draft = makeDraft(goalToEdit, forPlan, groupId);
