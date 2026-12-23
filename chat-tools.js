@@ -7,6 +7,7 @@ import { ensurePlan, toggleDateMarkedDone, isDateMarkedDone } from "./plan-sched
 import { moveToTrash } from "./trash.js";
 import { applyTodaysSwaps } from "./app.js";
 import { applyGoalTargetsToDetails } from "./plan-goal-screens.js";
+import { withGoalLifts } from "./strength-goals.js";
 import { collectDetails, readDraft } from "./workout-draft.js";
 import { GOAL_KINDS, YARDS_PER_MILE, findGoalKind, measureGoalStart, getGoalProgress, getGoalSubjectName } from "./goals.js";
 import { describeGoalTarget } from "./goal-screens.js";
@@ -350,7 +351,7 @@ const readFeeling = (felt) => (Number(felt) >= 1 && Number(felt) <= 5 ? Math.rou
 
 // A saved workout logged by name: its planned numbers (with today's swaps and goal targets), changed where the person said so.
 function fillFromSavedWorkout(action, savedWorkout, activityType) {
-  const details = applyGoalTargetsToDetails(applyTodaysSwaps(savedWorkout.id, savedWorkout.targetDetails), getTodayCentralDate());
+  const details = applyGoalTargetsToDetails(applyTodaysSwaps(savedWorkout.id, withGoalLifts(savedWorkout).targetDetails), getTodayCentralDate());
   const planned = collectDetails(readDraft({ activityTypeId: activityType.id, details }));
   const { exercise_sets: saidExercises = [], ...said } = buildDetails(action, activityType);
   for (const [field, value] of Object.entries(said)) if (value) planned[field] = value;
