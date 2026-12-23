@@ -17,6 +17,7 @@ import {
 import {
   isLiftGoal, isDistanceGoal, readLift, changeLift, makeLiftFields, canBeBodyweight, readDistance, changeDistance, makeDistanceFields, suggestMinutes, suggestTarget,
 } from "./goal-forms.js";
+import { getRaceTarget, stretchStartTime } from "./race-goals.js";
 import { getWeightUnit, isMetricWeight, toShownWeight, toStoredWeight, formatWeight, isMetricSwim, toShownSwim, toStoredSwim } from "./units.js";
 import {
   spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart, checkGoalRealism, buildSessionTargets, describeSessionTarget, isAnyDayGoal, isInStrengthWorkout, isInRacePlan, describeGoalDays,
@@ -112,7 +113,7 @@ const isOnlyDaysOrMinutes = (subjectId) => subjectId !== LIFT_SUBJECT_ID && !has
 function makeFreshFields(subjectId, { exerciseName = null, kind = isOnlyDaysOrMinutes(subjectId) ? OTHER_KIND_IDS[0] : null, scope } = {}) {
   const fields = {
     exerciseName: null, activityTypeId: subjectId, distanceMiles: 3.1, perWeek: 3, swimUnit: "yd", conditions: [],
-    startDate: getTodayCentralDate(), isStartSetByYou: false,
+    startDate: getTodayCentralDate(), isStartSetByYou: false, isMatchingRace: false,
   };
   if (kind) {
     const daysOrMinutes = { ...fields, kind, scope: scope ?? findGoalKind(kind).scopes[0] };
@@ -477,6 +478,7 @@ function useNewFields(fields, { isNewQuestion = false } = {}) {
 function turnWheel(wheelId, value) {
   if (isMovingWheelItself || wheelId === emptiedWheelId) return;
   if (value == null) { emptiedWheelId = wheelId; setTimeout(putNumberBack, 40); return; } // an empty box: the wheel goes back to its number
+  draft.isMatchingRace = false; // your own numbers from now on
   WHEEL_TURNS[wheelId](value);
   turnedWheelId = wheelId;
   element("goal-message").textContent = "";
@@ -614,6 +616,7 @@ function openDeadlineSheet() {
 }
 
 function setDeadline(date) {
+  draft.isMatchingRace = false;
   draft.deadlineDate = date;
   drawAroundWheels();
 }
@@ -718,6 +721,7 @@ function buildSwitchRowHtml(tapName, label, isOn) {
 function buildOptionsHtml() {
   const isBodyweight = draft.kind === "reps" && readLift(draft).weight == null;
   return `
+    ${getRaceTarget(draft) ? buildSwitchRowHtml("toggle-race", "Match race day", draft.isMatchingRace) : ""}
     ${isDistanceGoal(draft) ? buildSwitchRowHtml("toggle-time", "Aim for a time", readDistance(draft).minutes != null) : ""}
     ${isLiftGoal(draft) && (isBodyweight || canBeBodyweight(draft.exerciseName)) ? buildSwitchRowHtml("toggle-bodyweight", "Just bodyweight", isBodyweight) : ""}
     ${listShownRules().map(({ id }) => buildOptionRowHtml(`data-goal-tap="rule" data-rule="${id}"`, RULES[id].name, id)).join("")}
@@ -745,6 +749,9 @@ function drawOptions() {
     valueBox.textContent = value ?? (["checkpoints", "group"].includes(valueBox.dataset.valueOf) ? "None" : "Any");
     valueBox.classList.toggle("is-set", value != null);
   }
+  const raceRow = box.querySelector(`[data-goal-tap="toggle-race"]`);
+  raceRow?.setAttribute("aria-checked", Boolean(draft.isMatchingRace));
+  raceRow?.querySelector(".switch").classList.toggle("on", Boolean(draft.isMatchingRace));
   const plan = box.querySelector(".goal-plan");
   plan.classList.toggle("is-open", draft.isOnPlan);
   plan.querySelector("[role=switch]").setAttribute("aria-checked", draft.isOnPlan);
@@ -838,7 +845,22 @@ function changeTrainingDays(days) {
   drawOptions();
 }
 
+// On: the race's distance, time and date (race-goals.js). Off: the numbers stay, and are yours to change.
+function toggleRace() {
+  draft.isMatchingRace = !draft.isMatchingRace;
+  if (draft.isMatchingRace) {
+    paceToKeep = null;
+    const { miles, minutes, deadlineDate } = getRaceTarget(draft);
+    const milesBefore = readDistance(draft).miles;
+    draft.deadlineDate = deadlineDate;
+    if (isClock() && draft.isStartSetByYou) draft.startValue = stretchStartTime(draft.startValue, milesBefore, miles);
+    useNewFields(changeDistance(draft, { miles, minutes }), { isNewQuestion: true });
+  }
+  drawBody();
+}
+
 function toggleTime() {
+  draft.isMatchingRace = false;
   paceToKeep = null;
   const { miles, minutes } = readDistance(draft);
   useNewFields(changeDistance(draft, { minutes: minutes == null ? suggestMinutes(getDraftAsGoal(), miles) : null }), { isNewQuestion: true });
@@ -973,6 +995,7 @@ const TAPS = {
     const { miles, minutes } = readDistance(draft);
     const newMiles = Number(value);
     if (newMiles === miles) return;
+    draft.isMatchingRace = false;
     // A race distance you have a time for gets a fresh goal time from it; any other keeps your pace, like the wheel does.
     const hasTimeForIt = measureGoal({ ...getDraftAsGoal(), kind: "faster", distanceMiles: newMiles, conditions: [] }) != null;
     paceToKeep = minutes == null ? null : hasTimeForIt ? suggestMinutes(getDraftAsGoal(), newMiles) / newMiles : minutes / miles;
@@ -996,6 +1019,7 @@ const TAPS = {
   by: openDeadlineSheet,
   "give-time": ({ date }) => setDeadline(date),
   "toggle-time": toggleTime,
+  "toggle-race": toggleRace,
   "toggle-bodyweight": toggleBodyweight,
   rule: openRuleSheet,
   checkpoints: openCheckpointSheet,

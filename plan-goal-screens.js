@@ -426,6 +426,7 @@ document.addEventListener("click", (event) => {
   if (planGoalAction === "days-circle") { buzz(); Object.assign(goal.planning, tapTrainingCircle(goal.planning, Number(actionButton.dataset.day))); }
   if (planGoalAction === "move-deadline") {
     goal.deadlineDate = actionButton.dataset.date;
+    goal.isMatchingRace = false; // its own date from now on
     stretchPlanToDate(goal.deadlineDate);
     if (isRampGoal(goal)) goal.planning.nextValue = makeStartingNextValue(goal);
   }
