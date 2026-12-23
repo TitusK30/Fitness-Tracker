@@ -19,7 +19,7 @@ import {
 } from "./goal-forms.js";
 import { getWeightUnit, isMetricWeight, toShownWeight, toStoredWeight, formatWeight, isMetricSwim, toShownSwim, toStoredSwim } from "./units.js";
 import {
-  spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart, checkGoalRealism, buildSessionTargets, describeSessionTarget, isAnyDayGoal,
+  spreadDaysOverWeek, makeStartingNextValue, stretchPlanToDate, isRampGoal, replanFromNewStart, checkGoalRealism, buildSessionTargets, describeSessionTarget, isAnyDayGoal, isInStrengthWorkout,
 } from "./plan-progression.js";
 import { buildSlideTabsHtml, placeSlide, pickSlideTab, buildTrainingDaysHtml, showTrainingDays, switchTrainingMode, tapTrainingCircle } from "./training-days.js";
 import { buildClimbHtml, placeOnClimb } from "./goal-climb.js";
@@ -740,6 +740,7 @@ function drawOptions() {
   plan.classList.toggle("is-open", draft.isOnPlan);
   plan.querySelector("[role=switch]").setAttribute("aria-checked", draft.isOnPlan);
   plan.querySelector(".switch").classList.toggle("on", draft.isOnPlan);
+  plan.querySelector(".training-days").hidden = isInStrengthWorkout({ ...draft, planning: draft }); // Strength's days are its days
   showTrainingDays(plan, draft);
   plan.querySelector(".goal-plan-line").textContent = describeFirstSession();
 }
@@ -752,6 +753,7 @@ function describeFirstSession() {
   const [firstSession] = buildSessionTargets(goal);
   if (!firstSession) return "No training days before that date";
   const targetText = firstSession.value == null ? "" : `: ${describeSessionTarget(goal, firstSession.value)}`;
+  if (isInStrengthWorkout(goal)) return `Next in your Strength workout${targetText}`;
   if (isAnyDayGoal(goal)) return targetText ? `Next up${targetText}` : "Any day you like";
   const dayName = firstSession.date === getTodayCentralDate() ? "today" : new Date(`${firstSession.date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" });
   return `Next up ${dayName}${targetText}`;

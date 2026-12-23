@@ -6,6 +6,7 @@
 //   - A plan goal trains on some weekdays (goal.planning.weekdays, 1 = Monday ... 7 = Sunday).
 //     A missed weekday is just missed: nothing waits on it.
 //     Or it trains a number of times a week with no day picked (goal.planning.timesPerWeek, null = use the weekdays).
+//     A lift goal is part of the weekly Strength workout while there is one, so it trains as often as that (strength-goals.js).
 //   - goal.planning.nextValue is the target for the very next session.
 //   - The sessions after it climb evenly from nextValue to the goal target on the deadline,
 //     rounded to 5 lb for lifts (whole reps, a tenth of a mile, 15 seconds...).
@@ -15,7 +16,8 @@
 //     so the rest of the ramp gets rebalanced on its own.
 import { data, saveData, isSwimType } from "./store.js";
 import { getCentralDate, getTodayCentralDate, addDaysToDate, countDaysBetween } from "./dates.js";
-import { ensurePlan } from "./plan-schedule.js";
+import { ensurePlan, getListIds, getPlanDayIds } from "./plan-schedule.js";
+import { countRaceStrengthSessions, findSavedWorkoutByKotName } from "./race-plan.js";
 import { getMondayOfDate } from "./streaks.js";
 import { measureGoal, getGoalProgress, roundGoalValue, getGoalUnit, isSameExercise, formatGoalValue, getCurrentLevel, getGoalStart, getGoalUnitLabel, describeGoalDistance, YARDS_PER_MILE } from "./goals.js";
 import { isMetricWeight, getWeightUnit, toStoredWeight, toStoredSwim, formatWeight } from "./units.js";
@@ -85,8 +87,22 @@ function wasTrainedToday(goal) {
   return data.workouts.some((workout) => getCentralDate(workout.performedAt) === todayDate && doesWorkoutTrainGoal(goal, workout));
 }
 
+// The race plan's strength sessions, or how often your saved "Strength" workout is on your own plan.
+function countStrengthWorkoutsAWeek() {
+  const raceCount = countRaceStrengthSessions();
+  if (raceCount) return raceCount;
+  const strengthId = findSavedWorkoutByKotName("Strength")?.id;
+  if (!strengthId) return 0;
+  return [...getListIds(), ...[1, 2, 3, 4, 5, 6, 7].flatMap((dayOfWeek) => getPlanDayIds(dayOfWeek))].filter((plannedId) => plannedId === strengthId).length;
+}
+
+// A lift you plan toward is part of Strength, as long as a Strength workout comes up in your week.
+export const isInStrengthWorkout = (goal) => Boolean(goal.planning && goal.exerciseName) && countStrengthWorkoutsAWeek() > 0;
+
+const getTimesPerWeek = (goal) => (isInStrengthWorkout(goal) ? countStrengthWorkoutsAWeek() : goal.planning?.timesPerWeek);
+
 // "3 times a week", any day, instead of set weekdays.
-export const isAnyDayGoal = (goal) => Boolean(goal.planning?.timesPerWeek);
+export const isAnyDayGoal = (goal) => Boolean(getTimesPerWeek(goal));
 
 const SHORT_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -95,6 +111,9 @@ export function describeTrainingDays({ weekdays, timesPerWeek }) {
   if ((timesPerWeek ?? weekdays.length) === 7) return "Every day";
   return timesPerWeek ? `${timesPerWeek}× a week` : weekdays.map((dayOfWeek) => SHORT_WEEKDAYS[dayOfWeek - 1]).join(" ");
 }
+
+// When a goal on your plan is trained: "In Strength", or its own days.
+export const describeGoalDays = (goal) => (isInStrengthWorkout(goal) ? "In Strength" : describeTrainingDays(goal.planning));
 
 function countDaysTrainedInWeek(goal, mondayDate) {
   const sundayDate = addDaysToDate(mondayDate, 6);
@@ -106,13 +125,14 @@ function countDaysTrainedInWeek(goal, mondayDate) {
 // what matters is how many there are, and which week they are in.
 function listAnyDaySessionDates(goal, firstDate) {
   const thisMonday = getMondayOfDate(getTodayCentralDate());
+  const timesPerWeek = getTimesPerWeek(goal);
   const sessionDates = [];
   for (let mondayDate = getMondayOfDate(firstDate); mondayDate <= goal.deadlineDate; mondayDate = addDaysToDate(mondayDate, 7)) {
     const weekStart = mondayDate > firstDate ? mondayDate : firstDate;
     const sundayDate = addDaysToDate(mondayDate, 6);
     const daysLeft = countDaysBetween(weekStart, sundayDate < goal.deadlineDate ? sundayDate : goal.deadlineDate) + 1;
     const doneCount = mondayDate === thisMonday ? countDaysTrainedInWeek(goal, mondayDate) : 0;
-    const sessionsLeft = Math.min(goal.planning.timesPerWeek - doneCount, daysLeft);
+    const sessionsLeft = Math.min(timesPerWeek - doneCount, daysLeft);
     for (let sessionIndex = 0; sessionIndex < sessionsLeft; sessionIndex++) sessionDates.push(addDaysToDate(weekStart, Math.floor((sessionIndex * daysLeft) / sessionsLeft)));
   }
   return sessionDates;

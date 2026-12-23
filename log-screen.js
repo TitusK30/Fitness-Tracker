@@ -16,6 +16,7 @@ import { showDials } from "./distance-dials.js";
 import { buildTypeButtonsHtml, markPickedType, askForNewType, CUSTOM_TYPE } from "./type-buttons.js";
 import { nameMainMuscles } from "./move-picker.js";
 import { applyGoalTargetsToDetails } from "./plan-goal-screens.js";
+import { withGoalLifts, putGoalLiftsFirst } from "./strength-goals.js";
 import { refreshCrewsInBackground } from "./crew-screens.js";
 import { resetRaceCheckFields, readRaceCheck } from "./race-plan-screens.js";
 import { openInfoSheet } from "./sheets.js";
@@ -59,7 +60,10 @@ let isSaving = false;
 // isExactCopy leaves out today's goal numbers and swaps. The rest goes straight into the draft.
 export function openLogScreen({ startingWorkout = null, isExactCopy = false, ...extras } = {}) {
   let details = startingWorkout?.targetDetails ?? {};
-  if (startingWorkout && !isExactCopy) details = applyGoalTargetsToDetails(applyTodaysSwaps(startingWorkout.id, details), getTodayCentralDate());
+  if (startingWorkout && !isExactCopy) {
+    details = applyGoalTargetsToDetails(applyTodaysSwaps(startingWorkout.id, withGoalLifts(startingWorkout).targetDetails), getTodayCentralDate());
+    details.exercise_sets = putGoalLiftsFirst(details.exercise_sets);
+  }
   draft = {
     ...readDraft({ activityTypeId: startingWorkout?.activityTypeId ?? "lift", minutes: startingWorkout?.targetDurationMinutes, details }),
     title: startingWorkout?.name ?? "", savedWorkoutId: startingWorkout?.id ?? null, raceSession: null, goalId: null,
