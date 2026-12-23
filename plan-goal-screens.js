@@ -13,7 +13,7 @@ import {
 } from "./plan-progression.js";
 import { buildTrainingDaysHtml, showTrainingDays, switchTrainingMode, tapTrainingCircle } from "./training-days.js";
 import { buildClimbHtml, placeOnClimb } from "./goal-climb.js";
-import { GOAL_GROUPS, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
+import { getGoalGroup, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./goal-groups.js";
 import { buildFigureSvg } from "./figures.js";
 import { getGoalMoveId, describeGoalTarget, formatShortDate } from "./goal-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
@@ -22,6 +22,8 @@ import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { buildFoldHtml, buildSoftFigureHtml, toggleFold } from "./session-list.js";
 import { openInfoSheet } from "./sheets.js";
 import { showToast } from "./undo-toast.js";
+import { setRowActionsFinder } from "./row-gestures.js";
+import { deleteWithUndo } from "./trash.js";
 import { buzz } from "./haptics.js";
 
 const escapeHtml = (text) => String(text ?? "").replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -52,10 +54,15 @@ export function buildPlanGoalSectionHtml() {
     isOpen: isPlanGoalSectionOpen, toggleAttributes: `data-plan-goal-action="toggle-section"`,
     bodyHtml: `
       <div class="plan-goal-list">
-        ${splitIntoGroups(goals).map(({ groupId, members }) => (groupId ? buildPlanGoalGroupHtml(groupId, members) : buildPlanGoalRowHtml(members[0]))).join("")}
+        ${splitIntoGroups(goals, { isWholeList: true }).map(({ groupId, members }) => (groupId ? buildPlanGoalGroupHtml(groupId, members) : buildPlanGoalRowHtml(members[0]))).join("")}
         <div class="session-row plan-goal-row">
           <button type="button" class="session-row-main" data-plan-goal-action="new-plan-goal">
             <span class="soft-figure plan-new">${buildIconSvg("plus")}</span><span class="session-row-text"><strong>New goal</strong></span>
+          </button>
+        </div>
+        <div class="session-row plan-goal-row">
+          <button type="button" class="session-row-main" data-group-tap="new" data-place="plan">
+            <span class="soft-figure plan-new">${buildIconSvg("open")}</span><span class="session-row-text"><strong>New group</strong></span>
           </button>
         </div>
       </div>`,
@@ -64,10 +71,10 @@ export function buildPlanGoalSectionHtml() {
 
 function buildPlanGoalGroupHtml(groupId, goals) {
   const onCount = goals.filter((goal) => goal.planning).length;
-  const { moveId, color } = GOAL_GROUPS[groupId];
+  const { moveId, color } = getGoalGroup(groupId);
   return buildGoalGroupHtml({
     place: "plan", groupId, detail: nameGoals(goals), valueText: onCount ? `${onCount} on` : "",
-    figureHtml: buildSoftFigureHtml(moveId, color), rowsHtml: goals.map(buildPlanGoalRowHtml).join(""),
+    figureHtml: moveId ? buildSoftFigureHtml(moveId, color) : `<span class="soft-figure plan-new">${buildIconSvg("open")}</span>`, rowsHtml: goals.map(buildPlanGoalRowHtml).join(""),
   });
 }
 
@@ -94,10 +101,20 @@ function buildPlanGoalRowHtml(goal) {
       <button type="button" class="session-row-main" data-plan-goal-action="${isOn ? "open-plan-goal" : "edit-plan-goal"}" data-goal-id="${goal.id}">
         ${buildSoftFigureHtml(getGoalMoveId(goal), getGoalColor(goal))}
         <span class="session-row-text"><strong>${name}</strong><small>${describePlanGoalRow(goal)}</small></span>
+        <span class="chevron">›</span>
       </button>
       <button type="button" class="plan-goal-switch" role="switch" aria-checked="${isOn}" aria-label="${name} on my plan" data-plan-goal-action="toggle-on-plan" data-goal-id="${goal.id}"><span class="switch ${isOn ? "on" : ""}"></span></button>
     </div>`;
 }
+
+// Swipe a row left, or hold it.
+setRowActionsFinder("plan-goal", (rowId) => {
+  const goal = (data.goals ?? []).find((each) => each.id === rowId.slice("plan-goal:".length));
+  return goal ? { title: getGoalSubjectName(goal), runDone: null, actions: [
+    { id: "edit", label: "Edit", run: () => openGoalSheet(goal, { forPlan: Boolean(goal.planning) }) },
+    { id: "delete", label: "Delete", isDanger: true, run: () => deleteWithUndo("goal", goal.id) },
+  ] } : null;
+});
 
 // One tap: 3 times a week, any day, until the goal's date. Its page changes the days.
 function togglePlanGoal(goal) {
@@ -189,7 +206,8 @@ function buildPlanGoalPageHtml(goal) {
         </button>` : ""}
       ${buildActionRowHtml([
         { icon: "edit", label: "Edit goal", attributes: `${attributes("edit-plan-goal")} data-closes-sheet` },
-        { icon: "trash", label: "Off my plan", attributes: `${attributes("detach-goal")} data-closes-sheet` },
+        { icon: "calendar", label: "Off my plan", attributes: `${attributes("detach-goal")} data-closes-sheet` },
+        { icon: "trash", label: "Delete", isDanger: true, attributes: `${attributes("delete-goal")} data-closes-sheet` },
       ])}
       ${canLogToday ? `<div class="popup-bar" data-closes-sheet>${buildDoneAndEditButtonsHtml(attributes("log-session"), getGoalSubjectName(goal), getGoalColor(goal))}</div>` : ""}
     </div>`;
@@ -357,7 +375,8 @@ document.addEventListener("click", (event) => {
   if (planGoalAction === "new-plan-goal") { openGoalSheet(null, { forPlan: true }); return; }
   if (planGoalAction === "open-plan-goal") { openPlanGoalPage(goal); return; }
   if (planGoalAction === "toggle-on-plan" || planGoalAction === "detach-goal") { buzz(); togglePlanGoal(goal); return; }
-  if (planGoalAction === "edit-plan-goal") { openGoalSheet(goal, { forPlan: true }); return; }
+  if (planGoalAction === "edit-plan-goal") { openGoalSheet(goal, { forPlan: Boolean(goal.planning) }); return; } // editing never switches it on
+  if (planGoalAction === "delete-goal") { deleteWithUndo("goal", goalId); return; }
   if (planGoalAction === "log-session") {
     if (actionButton.dataset.quick) logAsPlanned(() => logGoalSession(goal)); else logGoalSession(goal);
     return;

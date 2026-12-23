@@ -49,10 +49,11 @@ const KINDS = {
   goal: {
     label: "Goal",
     takeOut(id) {
+      const listIndex = data.goals.findIndex((goal) => goal.id === id);
       const item = takeFromList("goals", id);
-      return item && { item, name: getGoalSubjectName(item) };
+      return item && { item, listIndex, name: getGoalSubjectName(item) };
     },
-    putBack: ({ item }) => data.goals.push(item),
+    putBack: ({ item, listIndex = data.goals.length }) => data.goals.splice(listIndex, 0, item), // back in its old place on the list
   },
   // A plan put back while another is on swaps places with it, so neither is lost.
   plan: makeOnlyOneKind("Plan", "plan", "Weekly plan"),
