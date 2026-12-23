@@ -220,6 +220,20 @@ export function getRaceHeader() {
   };
 }
 
+// "Spread out again: ..." is news, not a label: it shows with Undo right after the change, then goes away. The new days stay.
+const LAYOUT_NOTE_MINUTES = 10;
+let layoutNoteTimer = null;
+
+function buildLayoutNoteHtml(weekNumber) {
+  const layout = data.racePlan.weekLayouts?.[weekNumber];
+  const millisecondsLeft = (layout?.createdAt ?? 0) + LAYOUT_NOTE_MINUTES * 60 * 1000 - Date.now();
+  if (millisecondsLeft <= 0) return "";
+  clearTimeout(layoutNoteTimer);
+  layoutNoteTimer = setTimeout(() => document.getElementById("layout-note")?.remove(), millisecondsLeft);
+  return `
+      <p class="week-note" id="layout-note">${escapeHtml(layout.reason)} <button data-race-action="undo-layout" data-week="${weekNumber}">Undo</button></p>`;
+}
+
 export function buildRaceWeekHtml() {
   const racePlan = data.racePlan;
   const weeks = getEffectiveWeeks(racePlan);
@@ -242,8 +256,7 @@ export function buildRaceWeekHtml() {
     </div>
     ${noteText ? `
       <p class="week-note">${escapeHtml(noteText)}${row.change ? ` <button data-race-action="undo-change" data-change-id="${row.change.id}">Undo</button>` : ""}</p>` : ""}
-    ${racePlan.weekLayouts?.[weekNumber] ? `
-      <p class="week-note">${escapeHtml(racePlan.weekLayouts[weekNumber].reason)} <button data-race-action="undo-layout" data-week="${weekNumber}">Undo</button></p>` : ""}
+    ${buildLayoutNoteHtml(weekNumber)}
     <div class="card session-card">
       ${Object.keys(SPORT_LOOKS).map((category) => buildKindRowHtml(category, weekProgress, { canLog: isThisWeek })).join("")}
     </div>
