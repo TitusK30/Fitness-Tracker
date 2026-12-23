@@ -301,6 +301,17 @@ function buildSavedWorkoutSession(kotName) {
   return { sport: "saved", style: "saved", savedWorkoutId: savedWorkout.id, savedWorkoutName: savedWorkout.name, minutes: savedWorkout.targetDurationMinutes ?? null };
 }
 
+// The plan has each KOT workout twice a week. A goal for it sets the number instead, from this week up to the goal's date.
+// (Without the imported plan the goal's workouts come on their own: listWorkoutGoalItems in plan-goal-screens.js.)
+const THERAPY_TIMES_A_WEEK = 2;
+function getTherapyTimesInWeek(kotName, row, racePlan) {
+  const savedWorkoutId = findSavedWorkoutByKotName(kotName)?.id;
+  const goal = savedWorkoutId && (data.goals ?? []).find((each) => each.savedWorkoutId === savedWorkoutId && each.planning && !each.completedDate);
+  const weekStart = getWeekStartDate(racePlan, row.weekNumber);
+  const isGoalWeek = goal && weekStart <= goal.deadlineDate && addDaysToDate(weekStart, 6) >= getTodayCentralDate();
+  return isGoalWeek ? goal.perWeek : THERAPY_TIMES_A_WEEK;
+}
+
 // Your saved "Strength" workout as the D2 session. It always counts as a 1 hr session. Null if you do not have one.
 function buildSavedStrengthSession() {
   const savedStrength = buildSavedWorkoutSession("Strength");
@@ -377,14 +388,20 @@ export function buildDaysForWeek(row, racePlan = data.racePlan) {
   // long bike each get their own day, and the brick run is dropped (never all three events on one day).
   if (racePlan.source === "imported") {
     // The KOT sessions go last on their day, so the earlier sessions keep their numbers.
-    return [
-      [swimIntervals, bikeIntervals, buildSavedWorkoutSession("KOT Hard")],
+    const timesLeft = { "KOT Hard": getTherapyTimesInWeek("KOT Hard", row, racePlan), "KOT Easy": getTherapyTimesInWeek("KOT Easy", row, racePlan) };
+    const buildTherapySession = (kotName) => (timesLeft[kotName]-- > 0 ? buildSavedWorkoutSession(kotName) : null);
+    const days = [
+      [swimIntervals, bikeIntervals, buildTherapySession("KOT Hard")],
       [buildSavedStrengthSession() ?? strength, shortRun],
-      [continuousSwim, buildSavedWorkoutSession("KOT Hard")],
-      [longBike, buildSavedWorkoutSession("KOT Easy")],
-      [longRun, buildSavedWorkoutSession("KOT Easy")],
-    ]
-      .map((daySessions) => daySessions.filter(Boolean)).filter((daySessions) => daySessions.length > 0);
+      [continuousSwim, buildTherapySession("KOT Hard")],
+      [longBike, buildTherapySession("KOT Easy")],
+      [longRun, buildTherapySession("KOT Easy")],
+    ];
+    // More than twice a week: the rest goes on the strength day first, then around the week.
+    for (const kotName of Object.keys(timesLeft)) {
+      for (let dayIndex = 1; timesLeft[kotName] > 0; dayIndex += 1) days[dayIndex % days.length].push(buildTherapySession(kotName));
+    }
+    return days.map((daySessions) => daySessions.filter(Boolean)).filter((daySessions) => daySessions.length > 0);
   }
 
   const layouts = {

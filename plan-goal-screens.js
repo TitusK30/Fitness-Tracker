@@ -5,7 +5,7 @@ import { buildTypedClockHtml, buildTypedNumberHtml } from "./typed-number.js";
 import { buildIconSvg, buildActionRowHtml } from "./icons.js";
 import { data, saveData } from "./store.js";
 import { getCentralDate, getTodayCentralDate, getMondayOfThisCentralWeek, addDaysToDate } from "./dates.js";
-import { getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, getTimeNow, hasStartingPoint, toShownGoalValue, toStoredGoalValue } from "./goals.js";
+import { getGoalColor, getGoalProgress, formatGoalValue, getGoalSubjectName, isSameExercise, getGoalUnitLabel, getTimeNow, findWorkoutOfGoal, listWorkoutLogsInWeek, hasStartingPoint, toShownGoalValue, toStoredGoalValue } from "./goals.js";
 import {
   getPlanGoals, isRampGoal, isAutoAdjustOn, buildSessionTargets, doesWorkoutTrainGoal, findSessionTargetOnDate, checkGoalRealism, isAnyDayGoal, isInStrengthWorkout, isInRacePlan, getPendingChange, describeGoalDays, spreadDaysOverWeek,
   getLatestChange, undoLatestChange, acceptPendingChange, skipPendingChange, setNextValueByHand, getStepSize,
@@ -17,8 +17,10 @@ import { getGoalGroup, splitIntoGroups, buildGoalGroupHtml, nameGoals } from "./
 import { buildFigureSvg } from "./figures.js";
 import { getGoalMoveId, describeGoalTarget, formatShortDate } from "./goal-screens.js";
 import { openGoalSheet } from "./goal-builder.js";
-import { buildDoneAndEditButtonsHtml, redrawCurrentTab } from "./app.js";
-import { openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
+import { buildDoneAndEditButtonsHtml, redrawCurrentTab, makeSavedWorkoutCardItem, hasPlanEnded } from "./app.js";
+import { countSavedWorkoutInRaceWeek } from "./race-plan-screens.js";
+import { getListIds, getPlanDayIds } from "./plan-schedule.js";
+import { openLogScreen, openLogSheetPrefilled, logAsPlanned } from "./log-screen.js";
 import { buildFoldHtml, buildSoftFigureHtml, toggleFold } from "./session-list.js";
 import { openInfoSheet } from "./sheets.js";
 import { showToast } from "./undo-toast.js";
@@ -91,7 +93,7 @@ function describePlanGoalRow(goal) {
   return `${describeGoalDays(goal)}${nextSession.value == null ? "" : ` · next ${formatWithUnit(goal, nextSession.value)}`}`;
 }
 
-const formatWithUnit = (goal, value) => `${formatGoalValue(goal, value)} ${getGoalUnitLabel(goal)}`.trim();
+const formatWithUnit = (goal, value) => `${formatGoalValue(goal, value)} ${getGoalUnitLabel(goal)}`.trim().replace(/^1 workouts$/, "1 workout");
 
 function buildPlanGoalRowHtml(goal) {
   const isOn = Boolean(goal.planning);
@@ -123,7 +125,7 @@ function togglePlanGoal(goal) {
   if (!goal.planning && !(goal.deadlineDate > getTodayCentralDate())) { openGoalSheet(goal, { forPlan: true }); return; } // a plan needs a last day
   if (goal.planning) goal.planning = null;
   else {
-    const timesPerWeek = goal.kind === "showup" && goal.scope === "week" ? goal.perWeek : USUAL_TIMES_A_WEEK;
+    const timesPerWeek = goal.savedWorkoutId || (goal.kind === "showup" && goal.scope === "week") ? goal.perWeek : USUAL_TIMES_A_WEEK;
     goal.planning = { autoAdjust: null, changes: [], missStreak: 0, pendingChange: null, nextValue: null, weekdays: spreadDaysOverWeek(timesPerWeek), timesPerWeek };
     if (isRampGoal(goal)) goal.planning.nextValue = makeStartingNextValue(goal);
     stretchPlanToDate(goal.deadlineDate);
@@ -187,7 +189,7 @@ function buildPlanGoalPageHtml(goal) {
   const [nextSession, ...laterSessions] = buildSessionTargets(goal);
   const isInStrength = isInStrengthWorkout(goal); // then it has no days or ✓ of its own
   const isInRace = isInRacePlan(goal); // the race plan's long session, with its days and numbers
-  const canLogToday = !isInStrength && !isInRace && Boolean(findSessionTargetOnDate(goal, getTodayCentralDate()));
+  const canLogToday = (!goal.savedWorkoutId || Boolean(findWorkoutOfGoal(goal))) && !isInStrength && !isInRace && Boolean(findSessionTargetOnDate(goal, getTodayCentralDate()));
   return `
     <div class="plan-goal-page" data-goal-id="${goal.id}" style="--type-color:${getGoalColor(goal)}">
       <div class="goal-climb">
@@ -199,7 +201,7 @@ function buildPlanGoalPageHtml(goal) {
       </div>
       ${buildNextSessionHtml(goal, nextSession, laterSessions)}
       ${buildRealismWarningHtml(goal)}
-      <div ${isInStrength || isInRace ? "hidden" : ""}>${buildTrainingDaysHtml(goal.planning, (part) => attributes(`days-${part}`))}</div>
+      <div ${isInStrength || isInRace || goal.savedWorkoutId ? "hidden" : ""}>${buildTrainingDaysHtml(goal.planning, (part) => attributes(`days-${part}`))}</div>
       ${isRampGoal(goal) && !isInRace ? `
         <button type="button" class="fold-toggle plan-goal-auto" role="switch" aria-checked="${isAutoAdjustOn(goal)}" ${attributes("toggle-goal-auto")}>
           <span class="fold-label">Adjust from my logs</span><span class="switch ${isAutoAdjustOn(goal) ? "on" : ""}"></span>
@@ -337,10 +339,26 @@ export function getGoalSessionItems(centralDate, savedWorkoutsThatDay, { canLog 
 export function getAnyDayGoalItems(savedWorkoutsOnOffer) {
   const todayDate = getTodayCentralDate();
   return getPlanGoals().filter((goal) => isAnyDayGoal(goal) && !isInStrengthWorkout(goal) && !isInRacePlan(goal)).flatMap((goal) => {
+    if (goal.savedWorkoutId) return listWorkoutGoalItems(goal).filter((item) => !item.doneWorkout).slice(0, 1);
     const doneWorkout = findGoalSessionLog(goal, todayDate);
     const session = findSessionTargetOnDate(goal, todayDate);
     if (!doneWorkout && (!session || hasExerciseOfGoal(savedWorkoutsOnOffer, goal))) return [];
     return [makeGoalSessionItem(goal, todayDate, session, { canLog: true, doneWorkout })];
+  });
+}
+
+// A goal to do one of your saved workouts (KOT Hard, 2 times a week): the race plan and your own plan already hold some of
+// the week's times. These are the ones on top of that, done ones first.
+function listWorkoutGoalItems(goal) {
+  const savedWorkout = findWorkoutOfGoal(goal);
+  if (!savedWorkout || getTodayCentralDate() > goal.deadlineDate) return [];
+  const ownPlanIds = hasPlanEnded() ? [] : [...getListIds(), ...[1, 2, 3, 4, 5, 6, 7].flatMap((dayOfWeek) => getPlanDayIds(dayOfWeek))];
+  const plannedCount = (countSavedWorkoutInRaceWeek(savedWorkout.id)?.total ?? 0) + ownPlanIds.filter((plannedId) => plannedId === savedWorkout.id).length;
+  const extraLogs = listWorkoutLogsInWeek(savedWorkout.id, getMondayOfThisCentralWeek()).slice(plannedCount);
+  return Array.from({ length: Math.max(goal.perWeek - plannedCount, 0) }, (unused, index) => {
+    const cardItem = makeSavedWorkoutCardItem(savedWorkout);
+    const doneWorkout = extraLogs[index] ?? null;
+    return { ...cardItem, id: `goal:${goal.id}:extra-${index}`, goal, isAnyDayGoal: true, doneWorkout, logAttributes: doneWorkout ? "" : cardItem.logAttributes };
   });
 }
 
@@ -350,6 +368,7 @@ export function getGoalItemsThisWeek(openWorkouts, usedWorkouts) {
   const mondayDate = getMondayOfThisCentralWeek();
   const sundayDate = addDaysToDate(mondayDate, 6);
   return getPlanGoals().filter((goal) => !isInStrengthWorkout(goal) && !isInRacePlan(goal)).flatMap((goal) => {
+    if (goal.savedWorkoutId) return listWorkoutGoalItems(goal);
     const trainedWorkouts = data.workouts.filter((workout) => getCentralDate(workout.performedAt) >= mondayDate && doesWorkoutTrainGoal(goal, workout));
     const workoutByDate = new Map(trainedWorkouts.map((workout) => [getCentralDate(workout.performedAt), workout])); // one a day counts
     const doneItems = [...workoutByDate].filter(([, workout]) => !usedWorkouts.has(workout))
@@ -364,6 +383,7 @@ export function getGoalItemsThisWeek(openWorkouts, usedWorkouts) {
 }
 
 function logGoalSession(goal) {
+  if (goal.savedWorkoutId) { openLogScreen({ startingWorkout: findWorkoutOfGoal(goal) }); return; }
   const session = findSessionTargetOnDate(goal, getTodayCentralDate()) ?? buildSessionTargets(goal)[0]; // Today offers the week's other days too
   const activityTypeId = goal.exerciseName ? "lift" : goal.activityTypeId === "any" ? "other" : goal.activityTypeId;
   openLogSheetPrefilled({

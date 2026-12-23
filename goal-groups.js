@@ -5,8 +5,8 @@
 // data.goalGroups = { [groupId]: { name, subtitle, isRemoved } } holds what you changed, and the groups you made.
 // goal.groupId: a group you picked, null = on its own, missing = the built-in group that fits its sport.
 import { data, saveData, newId, SPORT_COLORS } from "./store.js";
-import { getCentralDate, getMondayOfThisCentralWeek } from "./dates.js";
-import { getGoalSubjectName, getGoalColor } from "./goals.js";
+import { getMondayOfThisCentralWeek } from "./dates.js";
+import { getGoalSubjectName, getGoalColor, listWorkoutLogsInWeek } from "./goals.js";
 import { getGoalMoveId } from "./goal-screens.js";
 import { buildIconSvg } from "./icons.js";
 import { getListIds, getPlanDayIds } from "./plan-schedule.js";
@@ -45,6 +45,7 @@ export function getGoalGroup(groupId) {
 
 export function getGroupIdOfGoal(goal) {
   const groupId = goal.groupId !== undefined ? goal.groupId
+    : goal.savedWorkoutId && isTherapyWorkout(getGoalSubjectName(goal)) ? "therapy"
     : goal.exerciseName ? "lifting"
     : TRIATHLON_SPORTS.includes(goal.activityTypeId) ? "triathlon" : null;
   return listGroupIds().includes(groupId) ? groupId : null;
@@ -77,7 +78,7 @@ export function rememberGroups() {
 
 // The app only makes a group by itself from two goals or more, and a triathlon from two sports. One you picked or changed always counts.
 function isGroupReal(groupId, members) {
-  if (getOwnGroups()[groupId] || members.some((goal) => goal.groupId === groupId)) return true;
+  if (getOwnGroups()[groupId] || members.some((goal) => goal.groupId === groupId || goal.savedWorkoutId)) return true;
   return (groupId === "triathlon" ? new Set(members.map((goal) => goal.activityTypeId)).size : members.length) > 1;
 }
 
@@ -156,20 +157,25 @@ document.addEventListener("click", (event) => {
 
 // ---------- Physical therapy: your KOT workouts this week ----------
 
-// [{ savedWorkout, doneCount, totalCount }]. totalCount is 0 for one that isn't on any plan.
+// [{ savedWorkout, goal, doneCount, totalCount }]. goal is null until you give it a number of times a week and a date.
+// totalCount is 0 for one that isn't on any plan.
 export function listTherapyWorkouts() {
   if (isGroupRemoved("therapy")) return [];
   const mondayDate = getMondayOfThisCentralWeek();
   const plannedIds = [...getListIds(), ...[1, 2, 3, 4, 5, 6, 7].flatMap((dayOfWeek) => getPlanDayIds(dayOfWeek))];
   return data.savedWorkouts.filter((savedWorkout) => isTherapyWorkout(savedWorkout.name)).map((savedWorkout) => {
     const raceCount = countSavedWorkoutInRaceWeek(savedWorkout.id);
+    const goal = findGoalOfWorkout(savedWorkout.id);
+    const loggedCount = listWorkoutLogsInWeek(savedWorkout.id, mondayDate).length;
     return {
-      savedWorkout,
-      doneCount: raceCount?.done ?? data.workouts.filter((workout) => workout.savedWorkoutId === savedWorkout.id && getCentralDate(workout.performedAt) >= mondayDate).length,
-      totalCount: raceCount?.total ?? plannedIds.filter((plannedId) => plannedId === savedWorkout.id).length,
+      savedWorkout, goal,
+      doneCount: goal ? loggedCount : raceCount?.done ?? loggedCount,
+      totalCount: goal?.perWeek ?? raceCount?.total ?? plannedIds.filter((plannedId) => plannedId === savedWorkout.id).length,
     };
   });
 }
+
+export const findGoalOfWorkout = (savedWorkoutId) => (data.goals ?? []).find((goal) => !goal.completedDate && goal.savedWorkoutId === savedWorkoutId) ?? null;
 
 // "1 of 2 this week"
 export const describeTherapyCount = ({ doneCount, totalCount }) => (totalCount ? `${Math.min(doneCount, totalCount)} of ${totalCount} this week` : `${doneCount} this week`);

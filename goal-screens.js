@@ -2,12 +2,13 @@
 // Making and changing a goal is in goal-builder.js.
 import { data, saveData, findActivityType } from "./store.js";
 import { buildIconSvg, buildActionRowHtml } from "./icons.js";
-import { getTodayCentralDate } from "./dates.js";
+import { getTodayCentralDate, getMondayOfThisCentralWeek, countDaysBetween } from "./dates.js";
 import { buildFigureSvg, findMoveIdForActivityType, findMoveIdForExercise } from "./figures.js";
 import {
   GOAL_KINDS, findGoalKind, getGoalColor, getGoalSubjectName, hasStartingPoint, getGoalProgress, formatGoalValue,
   formatMinutesAsClock, computeAwardLadders, getEarnedAwardKeys, findPersonalRecords, getConditionsForGoal, getGoalUnitLabel,
   describeGoalDistance, getTimeNow, isDistanceUnderTime, canAlreadyGoTheDistance, makeBestTimeGoal,
+  findWorkoutOfGoal, getGoalWeekMondays, listWorkoutLogsInWeek,
 } from "./goals.js";
 import { formatWeight, toShownWeight } from "./units.js";
 import { buildFigureStageHtml, redrawCurrentTab, getMoveIdForSavedWorkout, makeSavedWorkoutCardItem } from "./app.js";
@@ -42,6 +43,7 @@ function findGoal(goalId) {
 // The figure for a goal: the lift itself, the activity type, or the kind's own figure.
 export function getGoalMoveId(goal) {
   if (goal.exerciseName) return findMoveIdForExercise(goal.exerciseName);
+  if (findWorkoutOfGoal(goal)) return getMoveIdForSavedWorkout(findWorkoutOfGoal(goal));
   if (goal.activityTypeId && goal.activityTypeId !== "any") {
     return findMoveIdForActivityType(goal.activityTypeId, findActivityType(goal.activityTypeId)?.name);
   }
@@ -82,6 +84,7 @@ function describeGoalConditions(goal) {
 }
 
 function getScopeTag(goal) {
+  if (goal.savedWorkoutId) return `${goal.perWeek}× a week`;
   if (goal.planning) return "On plan";
   if (goal.kind === "farther" || goal.kind === "time") return goal.scope === "total" ? "Total" : "One go";
   if (goal.kind === "showup") return goal.scope === "total" ? "Total" : `${goal.perWeek}×/wk`;
@@ -134,9 +137,20 @@ function buildGoalListHtml() {
       ${isShowingDoneGoals ? buildRowsHtml(doneGoals) : ""}` : ""}`;
 }
 
-// How far along a set of goals is, all counting the same.
+// Goals to do a saved workout (Physical therapy) are counted together: { doneCount, totalCount } of every workout up to their date.
+function addUpWorkoutGoals(goals) {
+  const progresses = goals.filter((goal) => goal.savedWorkoutId).map((goal) => getGoalProgress(goal));
+  return {
+    doneCount: progresses.reduce((sum, { current, target }) => sum + Math.min(current, target), 0),
+    totalCount: progresses.reduce((sum, { target }) => sum + target, 0),
+  };
+}
+
+// How far along a set of goals is, all counting the same (the workout goals together count as one).
 function getAverageShareDone(goals) {
-  const shares = goals.map((goal) => { const progress = getGoalProgress(goal); return progress.isDone ? 1 : progress.fraction; });
+  const { doneCount, totalCount } = addUpWorkoutGoals(goals);
+  const shares = goals.filter((goal) => !goal.savedWorkoutId).map((goal) => { const progress = getGoalProgress(goal); return progress.isDone ? 1 : progress.fraction; });
+  if (totalCount) shares.push(doneCount / totalCount);
   return shares.reduce((sum, share) => sum + share, 0) / shares.length;
 }
 
@@ -149,9 +163,46 @@ function buildGoalSetHtml(groupId, goals) {
   });
 }
 
-// Your KOT workouts have no finish line, so they count this week's sessions. Goals you put in this group come after them.
+// "Healed by Apr 9": the date your physical therapy goals share.
+const describeHealedBy = (workoutGoals) => `Healed by ${formatShortDate(workoutGoals.map((goal) => goal.deadlineDate).sort().at(-1))}`;
+
+// The workouts done and the days left, over a bar per week up to the date. A bar fills with that week's workouts.
+function buildHealingHtml(workoutGoals) {
+  const { doneCount, totalCount } = addUpWorkoutGoals(workoutGoals);
+  const deadlineDate = workoutGoals.map((goal) => goal.deadlineDate).sort().at(-1);
+  const daysLeft = countDaysBetween(getTodayCentralDate(), deadlineDate);
+  const thisMonday = getMondayOfThisCentralWeek();
+  const mondays = [...new Set(workoutGoals.flatMap(getGoalWeekMondays))].sort();
+  const barsHtml = mondays.map((monday) => {
+    const goalsThatWeek = workoutGoals.filter((goal) => getGoalWeekMondays(goal).includes(monday));
+    const plannedCount = goalsThatWeek.reduce((sum, goal) => sum + goal.perWeek, 0);
+    const doneThatWeek = goalsThatWeek.reduce((sum, goal) => sum + Math.min(listWorkoutLogsInWeek(goal.savedWorkoutId, monday).length, goal.perWeek), 0);
+    return `<i class="${monday === thisMonday ? "is-now" : ""}"><b style="height:${(doneThatWeek / plannedCount) * 100}%"></b></i>`;
+  }).join("");
+  return `
+    <div class="healing" style="--goal-color:${getGoalColor(workoutGoals[0])}">
+      <div class="healing-numbers">
+        <span><b>${doneCount}</b><small>of ${totalCount} workouts</small></span>
+        <span>${daysLeft < 0 ? "<small>Past its date</small>" : `<b>${daysLeft}</b><small>${daysLeft === 1 ? "day" : "days"} left</small>`}</span>
+      </div>
+      <div class="healing-weeks" aria-hidden="true">${barsHtml}</div>
+      <div class="healing-ends"><span>${formatShortDate(mondays[0])}</span><span>${buildIconSvg("flag")}${formatShortDate(deadlineDate)}</span></div>
+    </div>`;
+}
+
+// Your KOT workouts. With a goal they count toward its date; without one they count this week's sessions.
+// Other goals you put in this group come after them.
 function buildTherapySetHtml(goals) {
-  const therapyWorkouts = listTherapyWorkouts();
+  const workoutGoals = goals.filter((goal) => goal.savedWorkoutId);
+  const therapyWorkouts = listTherapyWorkouts().filter(({ goal }) => !goal);
+  if (workoutGoals.length) {
+    const shareDone = getAverageShareDone(goals);
+    return buildGoalGroupHtml({
+      place: "progress", groupId: "therapy", detail: describeHealedBy(workoutGoals), valueText: `${Math.round(shareDone * 100)}%`,
+      figureHtml: buildFigureRingHtml({ color: getGoalGroup("therapy").color, moveId: getGoalMoveId(workoutGoals[0]), shareDone, ringKey: "goal-group:therapy" }),
+      rowsHtml: buildHealingHtml(workoutGoals) + [...workoutGoals, ...goals.filter((goal) => !goal.savedWorkoutId)].map(buildGoalRowHtml).join(""),
+    });
+  }
   if (!therapyWorkouts.length) return goals.length ? buildGoalSetHtml("therapy", goals) : "";
   const { color } = getGoalGroup("therapy");
   const { doneCount, totalCount } = addUpTherapy(therapyWorkouts);
@@ -176,6 +227,14 @@ function buildTherapySetHtml(goals) {
 function buildGoalRowHtml(goal) {
   const progress = getGoalProgress(goal);
   const isCompleted = Boolean(goal.completedDate) || progress.isDone;
+  if (goal.savedWorkoutId && !isCompleted) {
+    const doneThisWeek = listWorkoutLogsInWeek(goal.savedWorkoutId, getMondayOfThisCentralWeek()).length;
+    return buildInfoRowHtml({
+      name: getGoalSubjectName(goal), detailHtml: describeTherapyCount({ doneCount: doneThisWeek, totalCount: goal.perWeek }), color: getGoalColor(goal),
+      figureHtml: buildGoalRingHtml(goal, progress, false), rightHtml: `<span class="goal-group-value">${Math.round(progress.fraction * 100)}%</span><span class="chevron">›</span>`,
+      rowId: `goal-row:${goal.id}`, attributes: `data-goal-action="open-goal" data-goal-id="${goal.id}"`,
+    });
+  }
   const daysLeftHtml = isCompleted ? `<b class="goal-days done">✓</b>`
     : progress.daysLeft == null ? `<span class="chevron">›</span>`
     : `<b class="goal-days ${progress.paceState}">${progress.daysLeft < 0 ? "Past" : `${progress.daysLeft}<small>${progress.daysLeft === 1 ? "day" : "days"}</small>`}</b>`;
@@ -210,7 +269,7 @@ function buildFigureRingHtml({ color, moveId, shareDone, ringKey }) {
 function buildGoalDetailsHtml(goal) {
   const progress = getGoalProgress(goal);
   const isCompleted = Boolean(goal.completedDate) || progress.isDone;
-  const tags = [findGoalKind(goal.kind).label, getScopeTag(goal), ...describeGoalConditions(goal),
+  const tags = [!goal.savedWorkoutId && findGoalKind(goal.kind).label, getScopeTag(goal), ...describeGoalConditions(goal),
     !isCompleted && progress.daysLeft != null && (progress.daysLeft < 0 ? "Past its date" : `${progress.daysLeft} days left`)].filter(Boolean);
   const checkpointChipsHtml = progress.checkpoints.map((checkpoint) => `
     <span class="checkpoint-chip ${checkpoint.isHit ? "hit" : ""}">
@@ -228,12 +287,14 @@ function buildGoalDetailsHtml(goal) {
 
 export function openGoalPage(goal) {
   const attributes = (action) => `data-goal-action="${action}" data-goal-id="${goal.id}" data-closes-sheet`;
+  const savedWorkout = findWorkoutOfGoal(goal);
   openInfoSheet(getGoalSubjectName(goal), `
     <div class="session-sheet" style="--type-color:${getGoalColor(goal)}">
       <span class="session-sheet-figure">${buildFigureSvg(getGoalMoveId(goal))}</span>
       ${buildGoalDetailsHtml(goal)}
       ${buildActionRowHtml([
         ...(isDistanceUnderTime(goal) ? [{ icon: "clock", label: "Track my time", attributes: attributes("track-time") }] : []),
+        ...(savedWorkout ? [{ icon: "play", label: "Workout", attributes: `data-open-session="${rememberSessionItem(makeSavedWorkoutCardItem(savedWorkout)).id}"` }] : []),
         { icon: "edit", label: "Edit", attributes: attributes("edit-goal") },
         { icon: "trash", label: "Delete", isDanger: true, attributes: attributes("delete-goal") },
       ])}
@@ -273,6 +334,11 @@ function deleteGoal(goalId) {
 
 const MOST_GOALS_ON_TODAY = 3;
 
+function describeSetOnToday(goals) {
+  const workoutGoals = goals.filter((goal) => goal.savedWorkoutId);
+  return workoutGoals.length ? describeHealedBy(workoutGoals) : nameGoals(goals);
+}
+
 // Your groups of goals first (Triathlon, Lifting, Physical therapy...), then the goals on their own, soonest first.
 // Each is a ring with how far along it is. Tap one for its page.
 function listTodayGoalRings(activeGoals) {
@@ -282,10 +348,10 @@ function listTodayGoalRings(activeGoals) {
     const { label, color } = getGoalGroup(groupId);
     return { key: `group:${groupId}`, name: label, detail, color, shareDone, attributes: `data-show-goal-group="${groupId}"` };
   };
-  const isTherapyCounted = totalCount > 0; // then its ring is this week's workouts
+  const isTherapyCounted = totalCount > 0 && !activeGoals.some((goal) => goal.savedWorkoutId); // then its ring is this week's workouts
   return [
     ...sets.filter(({ groupId }) => groupId && !(isTherapyCounted && groupId === "therapy"))
-      .map(({ groupId, members }) => makeSetRing(groupId, getGoalGroup(groupId).subtitle || nameGoals(members), getAverageShareDone(members))),
+      .map(({ groupId, members }) => makeSetRing(groupId, getGoalGroup(groupId).subtitle || describeSetOnToday(members), getAverageShareDone(members))),
     ...(isTherapyCounted ? [makeSetRing("therapy", `${doneCount} of ${totalCount} this week`, doneCount / totalCount)] : []),
     ...sets.filter(({ groupId }) => !groupId).map(({ members: [goal] }) => ({
       key: goal.id, name: getGoalSubjectName(goal), detail: describeGoalTarget(goal), color: getGoalColor(goal), shareDone: getAverageShareDone([goal]),
