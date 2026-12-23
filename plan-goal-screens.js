@@ -271,6 +271,7 @@ function makeGoalSessionItem(goal, centralDate, session, { canLog, doneWorkout =
     color: getGoalColor(goal),
     moveId: getGoalMoveId(goal),
     doneWorkout,
+    isAnyDayGoal: isAnyDayGoal(goal),
     logAttributes: canLog && !doneWorkout ? `data-plan-goal-action="log-session" data-goal-id="${goal.id}"` : "",
   };
 }
