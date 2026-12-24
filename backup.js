@@ -1,18 +1,19 @@
 // Save everything to one file, and restore it later (so deleting the Home Screen app loses nothing).
-// The file holds EVERY localStorage key as it is: workouts, plans, race plan, goals, awards, streaks,
+// The file holds EVERY localStorage key as it is (except this phone's notification switches): workouts, plans, race plan, goals, awards, streaks,
 // crew profile and secret, the Gemini key and chat history. Restore puts them all back and reloads.
 import { openInfoSheet } from "./sheets.js";
 
 const FILE_APP_NAME = "fitness-tracker";
 const FILE_FORMAT_VERSION = 1;
 const SAFETY_COPY_KEY = "fitness-before-restore-copy"; // the data we replaced, kept once, never put in a save file
+const NOTIFICATION_STORAGE_KEY = "fitness-tracker-notifications"; // same as in notifications.js, which would load the whole app too early here
 const MAIN_DATA_KEY = "fitness-tracker-data";
 
 function readEveryStoredKey() {
   const storedValues = {};
   for (let position = 0; position < localStorage.length; position++) {
     const keyName = localStorage.key(position);
-    if (keyName !== SAFETY_COPY_KEY) storedValues[keyName] = localStorage.getItem(keyName);
+    if (keyName !== SAFETY_COPY_KEY && keyName !== NOTIFICATION_STORAGE_KEY) storedValues[keyName] = localStorage.getItem(keyName);
   }
   return storedValues;
 }

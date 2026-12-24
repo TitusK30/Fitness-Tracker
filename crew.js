@@ -22,13 +22,13 @@ export function isCrewServerReady() {
 }
 
 // ---------- Talking to Supabase (plain fetch to the crew functions) ----------
-export async function callCrewFunction(functionName, functionArguments) {
+export async function callCrewFunction(functionName, functionArguments, fetchOptions = {}) {
   const headers = { "Content-Type": "application/json", apikey: CREW_SERVER.publishableKey };
   if (CREW_SERVER.publishableKey.startsWith("eyJ")) headers.Authorization = `Bearer ${CREW_SERVER.publishableKey}`;
   let response;
   try {
     response = await fetch(`${CREW_SERVER.url}/rest/v1/rpc/${functionName}`, {
-      method: "POST", headers, body: JSON.stringify(functionArguments), cache: "no-store",
+      method: "POST", headers, body: JSON.stringify(functionArguments), cache: "no-store", ...fetchOptions,
     });
   } catch {
     throw Object.assign(new Error("You're offline"), { isOffline: true });

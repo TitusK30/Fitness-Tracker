@@ -1552,6 +1552,9 @@ button.week-strip-day { font-size: calc(12px * var(--text-scale)); font-weight: 
 .settings-section > .sheet-label:first-child { margin-top: 0; }
 .settings-row { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; text-align: left; }
 .settings-row-name { flex: 1; min-width: 0; font-weight: 600; }
+.settings-row.has-detail { min-height: 58px; }
+.settings-row small { display: block; color: var(--muted); font-size: calc(14px * var(--text-scale)); font-weight: 400; }
+#notification-time { width: auto; min-height: 44px; margin: 0; padding: 6px 10px; font-size: calc(16px * var(--text-scale)); }
 .settings-dot { width: 22px; height: 22px; border-radius: 50%; }
 .settings-swatches { display: grid; grid-template-columns: repeat(6, 44px); justify-content: space-between; gap: 4px 0; padding: 4px 0 10px; }
 .settings-swatches button { width: 44px; height: 44px; display: grid; place-items: center; }

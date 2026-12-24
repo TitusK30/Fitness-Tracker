@@ -23,7 +23,8 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 - **Goal builder:** pick a type or an idea made from your own logs, then turn three wheels: now, goal, by when. A small climb shows the checkpoints, and one line says what it takes. Extra rules (reps, sets, time limit), checkpoints and "Put it on my plan" sit under it
 - **Plan:** a Mon-Sun week grid, or just a list of workouts for any order and any day. In the plan builder you tap a day to add to it, tap a workout to pick its days, and hold one to drag it. It has templates, and weeks that differ from the usual one. With a race plan it shows the week as one row per sport: tap a ring to check off the next session, tap a row for the rest
 - **Touch:** swipe a workout right for done, left for edit and delete, or press and hold for everything. Deletes have Undo and stay in Recently deleted for 30 days
-- **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size
+- **Settings** (side menu): sport colors, app color, Today cards, lb/kg, yards/meters, text size, notifications
+- **Notifications:** what's left this week (at your time), streak at risk, cheers and nudges, crew workouts, Sunday recap. Each has its own switch in Settings. They arrive with the app closed. Needs the Home Screen app on iOS 16.4 or newer
 - **Moves:** animated stick figures for each exercise. Tap any exercise to watch it, pause, or slow it down
 - **Streak:** a flame on Today with your streak in weeks. Tap it to set days a week, mark "out this week", and see milestones (4, 8, 12, 26, 52 weeks)
 - **Crew:** friends with one shared flame that fills as the week gets done. One screen: who worked out today and who hasn't, rings toward each person's goal, Mon-Sun dots, one-tap 👊 nudges, 🔥 💪 reactions, a monthly 🛟 grace pass, and a "share workout details" toggle
@@ -51,6 +52,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `row-gestures.js`, `action-menu.js`, `haptics.js` | Swipes, the press and hold menu, and the tap feel |
 | `trash.js`, `undo-toast.js` | Delete with Undo, and Recently deleted |
 | `settings-screens.js`, `units.js` | Settings, and lb/kg and yards/meters |
+| `notifications.js` | Works out this phone's reminders and keeps the server up to date |
 | `store.js` | Saved data, activity types, exercises |
 | `dates.js` | Central-time week and day helpers |
 | `figures.js` | The animated stick figures (two poses per move) |
@@ -60,7 +62,9 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 | `crew-config.js` | Supabase URL and publishable key (never the service key) |
 | `crew-screens.js` | Flame, streak sheet, Crew tab, confetti |
 | `supabase/crew.sql` | Crew tables (closed, RLS on) and the functions the app calls |
-| `sw.js` | Offline support |
+| `supabase/push.sql`, `supabase/push-schedule.sql` | Notifications: the phones, what is due, and the every-minute check. No keys in them |
+| `supabase/functions/send-push/` | Delivers the notifications |
+| `sw.js` | Offline support, and showing notifications |
 
 ## Put it online
 GitHub repo > Settings > Pages > Deploy from branch `main`, folder `/ (root)`. The link is `https://<your-name>.github.io/Fitness-Tracker/`.

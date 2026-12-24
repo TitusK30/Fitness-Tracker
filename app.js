@@ -45,6 +45,7 @@ import { buildCoachCardHtml, isCheckInShowing } from "./coach-screens.js";
 import { HURT_AREAS, listHurtSwaps } from "./hurts.js";
 import { buildRecapCardHtml, buildBestsViewHtml } from "./insights-screens.js";
 import { openSearch } from "./search.js";
+import { startNotifications } from "./notifications.js";
 import { canShareWorkouts, isWorkoutShared, setWorkoutShared } from "./shared-workouts.js";
 import { getMondayOfDate, addUpWorkouts, buildTotalsTilesHtml, buildActivityGridHtml } from "./week-stats.js";
 import { showToast, hideToast } from "./undo-toast.js";
@@ -423,7 +424,7 @@ function buildWhatIsLeftHtml() {
 
 // Every workout of this week, done or not, from every place you can plan one: the race plan, your own plan, and goals
 // you train for. Each has a kind (see week-left.js). A logged workout checks off only one of them.
-function getThisWeeksItems() {
+export function getThisWeeksItems() {
   const raceItems = getRaceItemsThisWeek();
   const usedWorkouts = new Set(raceItems.map((item) => item.doneWorkout).filter(Boolean));
   const ownItems = hasPlanEnded() ? [] : isListPlan() ? getListItems() : getWeekdayItemsThisWeek(usedWorkouts);
@@ -1621,3 +1622,4 @@ makeTherapyGoalsOnce();
 linkGoalsToRaceOnce();
 matchGoalsToRace();
 drawCurrentTab();
+startNotifications();
