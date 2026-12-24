@@ -1,9 +1,12 @@
-// Settings (side menu): colors, what Today shows, units, text size. Saved in data.settings, applied right away.
+// Settings (side menu): notifications, colors, what Today shows, units, text size. Saved in data.settings, applied right away.
 import { data, saveData, SPORT_COLORS, DEFAULT_SPORT_COLORS } from "./store.js";
 import { buildIconSvg } from "./icons.js";
 import { getWeightUnit, getSwimUnit } from "./units.js";
 import { redrawCurrentTab } from "./app.js";
 import { buzz } from "./haptics.js";
+import {
+  NOTIFICATION_KINDS, areNotificationsOn, changeNotifications, getNotificationSettings, getNotificationSupport, sendTestNotification, turnOffNotifications,
+} from "./notifications.js";
 
 const settingsSheet = document.getElementById("settings-sheet");
 const settingsBody = document.getElementById("settings-sheet-body");
@@ -139,7 +142,64 @@ function buildTextSizeHtml() {
     </div>`;
 }
 
+let notificationMessage = "";      // what the last tap did, under the switches
+let lastNotificationTask = Promise.resolve();
+
+const NOTIFICATION_HELP = {
+  "needs-home-screen": "First add the app to your Home Screen: Share, then Add to Home Screen. Open it from there and come back here.",
+  blocked: "Notifications are blocked. Turn them on in iPhone Settings > Notifications > Fitness, then come back here.",
+  unsupported: "This phone or browser can't get notifications. iPhones need iOS 16.4 or newer.",
+};
+
+function buildNotificationsHtml() {
+  const support = getNotificationSupport();
+  if (support !== "ready") return `<p class="muted">${NOTIFICATION_HELP[support]}</p>`;
+  const settings = getNotificationSettings();
+  const isOn = areNotificationsOn();
+  const switchHtml = (kindId, name, isKindOn) => `<button type="button" class="settings-switch" role="switch" aria-checked="${isKindOn}" data-notification="${kindId}" aria-label="${name}"><span class="switch ${isKindOn ? "on" : ""}"></span></button>`;
+  return `
+    <div class="settings-row"><span class="settings-row-name">Allow notifications</span>${switchHtml("all", "Allow notifications", isOn)}</div>
+    ${isOn ? `
+      ${NOTIFICATION_KINDS.map((kind) => `
+        <div class="settings-row has-detail">
+          <span class="settings-row-name">${kind.name}<small>${kind.detail}</small></span>
+          ${kind.id === "left" && settings.left ? `<input id="notification-time" type="time" value="${settings.leftTime}" aria-label="Time for ${kind.name}">` : ""}
+          ${switchHtml(kind.id, kind.name, settings[kind.id])}
+        </div>`).join("")}
+      <button type="button" class="quiet-button accent" data-notification="test">Send a test</button>` : ""}
+    ${notificationMessage ? `<p class="muted" role="status">${escapeHtml(notificationMessage)}</p>` : ""}`;
+}
+
+// One change at a time, in the order you tapped. The list is drawn again after each, so it always shows what is true.
+function runNotificationTask(task) {
+  lastNotificationTask = lastNotificationTask.then(async () => {
+    notificationMessage = await task() ?? "";
+    drawSettings();
+  });
+}
+
+settingsSheet.addEventListener("click", (event) => {
+  const tappedButton = event.target.closest("[data-notification]");
+  if (!tappedButton) return;
+  const kindId = tappedButton.dataset.notification;
+  buzz();
+  tappedButton.querySelector(".switch")?.classList.toggle("on"); // moves right away; the server answers a moment later
+  runNotificationTask(() => {
+    if (kindId === "test") return sendTestNotification();
+    if (kindId === "all") return areNotificationsOn() ? turnOffNotifications() : changeNotifications({});
+    return changeNotifications({ [kindId]: !getNotificationSettings()[kindId] });
+  });
+});
+
+// When you leave the time box, not on "change": the iPhone's time wheel fires "change" on every turn.
+settingsSheet.addEventListener("focusout", (event) => {
+  if (event.target.id !== "notification-time" || !event.target.value || event.target.value === getNotificationSettings().leftTime) return;
+  const leftTime = event.target.value;
+  runNotificationTask(() => changeNotifications({ leftTime }));
+});
+
 const SECTIONS = [
+  { id: "notifications", label: "Notifications", describe: () => (areNotificationsOn() ? "On" : "Off"), buildHtml: buildNotificationsHtml },
   { id: "colors", label: "Colors", describe: () => getAccent().name, buildHtml: buildColorsHtml },
   { id: "today", label: "Today screen", describe: () => `${getShownTodayCardIds().length} of ${TODAY_CARDS.length} cards`, buildHtml: buildTodayCardsHtml },
   { id: "units", label: "Units", describe: () => `${getWeightUnit()}, ${getSwimUnit()}`, buildHtml: buildUnitsHtml },
@@ -165,6 +225,7 @@ function drawSettings() {
 
 export function openSettings() {
   openSectionId = null;
+  notificationMessage = "";
   drawSettings();
   settingsSheet.hidden = false;
   settingsSheet.scrollTop = 0;

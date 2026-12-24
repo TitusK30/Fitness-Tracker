@@ -64,6 +64,7 @@ Object.assign(SPORT_COLORS, data.settings.sportColors);
 
 export function saveData() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  window.dispatchEvent(new Event("fitness-data-saved")); // the reminders are worked out again (notifications.js)
 }
 
 export function newId() {
