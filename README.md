@@ -4,7 +4,7 @@ A Home Screen web app for iPhone that tracks workouts. Plain HTML, CSS and JavaS
 
 ## How it works
 - **Everything lives on the phone** (localStorage), like the Holy Bible app. No sign-in. Delete the app or clear its data and the workouts go with it.
-- Share the app by sending its link. Anyone can tap Share > Add to Home Screen.
+- Share the app by sending its link. On a phone it opens with the steps to add it to the Home Screen.
 - Works offline after the first open.
 - Crews join with an 8-letter code, like the Bible app's streak circles. That is the only part that uses an online database (Supabase, `supabase/crew.sql`). No accounts: each phone keeps a private member secret.
 

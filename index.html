@@ -16,6 +16,9 @@
 </head>
 <body>
 
+  <!-- First visit in a phone's browser: how to add the app to the Home Screen (filled in by install-screen.js) -->
+  <section id="install-screen" hidden></section>
+
   <!-- The current tab is drawn in here by app.js -->
   <main id="screen"></main>
 
@@ -228,6 +231,7 @@
     </div>
   </div>
 
+  <script type="module" src="install-screen.js"></script>
   <script type="module" src="backup.js"></script>
   <script type="module" src="app.js"></script>
 </body>
